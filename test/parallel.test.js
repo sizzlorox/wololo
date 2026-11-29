@@ -137,6 +137,33 @@ if (prompt.includes('You are the planner')) {
   assert.match(git(['log', '--format=%s']).stdout, /fix: a and b together/);
 });
 
+test("a worker's agent has wololo's hooks in its worktree, even when the generated files were never committed", () => {
+  // v-sim-v2 switched to Claude and its .claude/ stayed uncommitted: worktrees (made from the last
+  // commit) had no hooks, so worker agents ran without rule checks, stop checks or the shell guard
+  writeFileSync(join(scratch, 'agent.cjs'), String.raw`
+const fs = require('node:fs');
+const { execSync } = require('node:child_process');
+const prompt = process.argv[2];
+fs.appendFileSync(process.env.PROMPT_LOG, JSON.stringify(prompt) + '\n');
+if (prompt.includes('You are the planner')) {
+  fs.writeFileSync(/Write the plan to (\S+)/.exec(prompt)[1], JSON.stringify({ tasks: [{ title: 'Add a', body: 'a', deps: [], touches: ['a.js'] }] }));
+} else if (prompt.includes('You are the builder')) {
+  const s = fs.existsSync('.claude/settings.json') ? fs.readFileSync('.claude/settings.json', 'utf8') : '';
+  fs.writeFileSync(${JSON.stringify(join(scratch, 'worker-saw.txt'))}, s.includes('hook claude pre-shell') && s.includes('hook claude stop') ? 'hooks' : 'none');
+  fs.writeFileSync('a.js', 'export const a = 1;\n');
+  execSync('git add a.js && git commit -qm "feat: a"');
+}
+`);
+  setup({ workers: 2, gapRounds: 0, verifiers: 0 });
+  // generated, never committed: remove from the commit, keep on disk
+  git(['rm', '-q', '--cached', '-r', '.claude', 'CLAUDE.md']);
+  git(['commit', '-qm', 'generated files not committed']);
+  assert.ok(existsSync(join(repo, '.claude', 'settings.json')), 'still on disk in the main checkout');
+  const r = wololo(['autopilot', '--goal', 'a', '--plan']);
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.equal(readFileSync(join(scratch, 'worker-saw.txt'), 'utf8'), 'hooks');
+});
+
 test('a plan made before parallel mode is annotated once with deps and touches, then built in parallel', async () => {
   const { writeTask } = await import('../src/features/board/store.js');
   writeFileSync(join(scratch, 'agent.cjs'), String.raw`

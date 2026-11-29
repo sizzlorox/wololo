@@ -18,6 +18,7 @@ import { count, setStatus, startStatus } from './status.js';
 import { VERSION } from '../../core/version.js';
 import { plan } from './plan.js';
 import { measureCommand } from './measure.js';
+import { runSync } from '../sync/command.js';
 import { leanLeavesOut } from '../../core/mcp-servers.js';
 import { runWorker } from './worker.js';
 import { tasteSample } from './taste.js';
@@ -119,7 +120,12 @@ export const commands = [
           return buildGroup(ctx, planned.group, opts);
         }
         if (input.group) return buildGroup(ctx, input.group, opts);
-        if (process.env.WOLOLO_WORKER && task) return runWorker(ctx, task, opts);
+        if (process.env.WOLOLO_WORKER && task) {
+          // a worktree has only what was committed: generate the harness files here (hooks, settings,
+          // CLAUDE.md), or the worker's agent runs without wololo's checks and its gate sees drift
+          runSync(ctx, {});
+          return runWorker(ctx, task, opts);
+        }
         const single = await runLoop(ctx, { ...opts, goal, task });
         count(root, single.ok ? 'landed' : 'stopped');
         if (single.ok) tasteSample(root, log);
