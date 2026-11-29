@@ -20,7 +20,7 @@ export const mcpTools = (config) => config.mcp?.tools ?? (isSmallWindow(config.a
 export const HARNESSES = /** @type {const} */ (['claude', 'codex', 'copilot', 'cursor', 'gemini', 'windsurf', 'opencode', 'amp', 'aider', 'cline', 'omp']);
 
 /**
- * @typedef {{ name: string, run?: string, app?: import('../features/verify/app/index.js').AppCheck, fast?: boolean, timeoutSec?: number }} VerifyStep  run (a command) or app (open what was built and look at it)
+ * @typedef {{ name: string, run?: string, app?: import('../features/verify/app/index.js').AppCheck, fast?: boolean, timeoutSec?: number, when?: 'always' | 'merge' }} VerifyStep  run (a command) or app (open what was built and look at it); when: merge waits for the merge gate
  * @typedef {{ name: string, run: string, kind?: string, fields?: Record<string, string> }} Source
  *
  * @typedef {object} Config
@@ -28,7 +28,7 @@ export const HARNESSES = /** @type {const} */ (['claude', 'codex', 'copilot', 'c
  * @property {string} bin
  * @property {string[]} harnesses
  * @property {string[]} ignore
- * @property {{ steps: VerifyStep[], timeoutSec: number }} verify
+ * @property {{ steps: VerifyStep[], timeoutSec: number, slowSec?: number }} verify
  * @property {{ minScore: number, requireJudgment: boolean }} gate
  * @property {{ agent: string, command?: string[], verifiers: number, maxIterations: number, workers?: number, models?: Record<string, string>, learn?: 'auto' | 'suggest' | 'off', hillClimb?: number, protectedBranches?: string[], base?: string, repos?: Record<string, { base?: string, verify?: VerifyStep[] }>, mergeCommand: string, contextWindow?: number, stuckAfter?: number, agentTimeoutMinutes?: number, stallMinutes?: number, gapRounds?: number, thinking?: string, lean?: boolean, roles?: Partial<Record<import('../features/autopilot/roles.js').Role, { models?: Record<string, string>, thinking?: string }>>, env?: Record<string, string> }} autopilot
  * @property {{ tools?: string[] }} [mcp]

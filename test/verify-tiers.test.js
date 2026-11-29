@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { loadConfig } from '../src/core/config.js';
+import { runVerify } from '../src/features/verify/command.js';
+
+// v-sim-v2's full test suite took most of an agent's 45 minutes; run on every iteration of every step
+// it cost hours per step. Small checks run on every iteration, large ones when the work merges.
+
+/** @param {any[]} steps @param {number} [slowSec] */
+function project(steps, slowSec) {
+  const root = mkdtempSync(join(tmpdir(), 'wololo-tiers-'));
+  writeFileSync(join(root, 'wololo.config.json'), JSON.stringify({ project: 't', harnesses: [], ci: { provider: 'none', setup: [] }, verify: { steps, ...(slowSec ? { slowSec } : {}) } }));
+  return /** @type {any} */ ({ root, config: loadConfig(root) });
+}
+const ran = (/** @type {{ results: { name: string }[] }} */ r) => r.results.map((x) => x.name);
+
+test('a step marked when: merge is deferred from a step gate to the merge gate, and says so', async () => {
+  const ctx = project([{ name: 'unit', run: 'node -e "0"' }, { name: 'fuzz', run: 'node -e "0"', when: 'merge' }]);
+  const step = await runVerify(ctx, { stage: 'step', record: false });
+  assert.deepEqual(ran(step), ['unit']);
+  assert.deepEqual(step.deferred, [{ name: 'fuzz', why: 'when: merge' }]);
+  assert.equal(step.ok, true);
+  assert.deepEqual(ran(await runVerify(ctx, { stage: 'merge', record: false })), ['unit', 'fuzz'], 'the merge gate runs everything');
+});
+
+test('wololo finds the slow steps itself: one that took longer than verify.slowSec waits for the merge gate', async () => {
+  const ctx = project([{ name: 'unit', run: 'node -e "0"' }, { name: 'suite', run: 'node -e "setTimeout(() => {}, 1500)"' }, { name: 'pinned', run: 'node -e "setTimeout(() => {}, 1500)"', when: 'always' }], 1);
+  assert.deepEqual(ran(await runVerify(ctx, { stage: 'step', record: false })), ['unit', 'suite', 'pinned'], 'first run: not known to be slow yet, so it runs and is timed');
+  const next = await runVerify(ctx, { stage: 'step', record: false });
+  assert.deepEqual(ran(next), ['unit', 'pinned'], 'when: always is never deferred');
+  assert.equal(next.deferred?.[0]?.name, 'suite');
+  assert.match(next.deferred?.[0]?.why ?? '', /slow: took \d+s/);
+  assert.deepEqual(ran(await runVerify(ctx, { stage: 'merge', record: false })), ['unit', 'suite', 'pinned']);
+});
+
+test('inside a parallel worker the gate is a step gate by default; elsewhere it runs everything', async () => {
+  const ctx = project([{ name: 'unit', run: 'node -e "0"' }, { name: 'fuzz', run: 'node -e "0"', when: 'merge' }]);
+  process.env.WOLOLO_WORKER = 'step-1';
+  try {
+    assert.deepEqual(ran(await runVerify(ctx, { record: false })), ['unit']);
+  } finally {
+    delete process.env.WOLOLO_WORKER;
+  }
+  assert.deepEqual(ran(await runVerify(ctx, { record: false })), ['unit', 'fuzz']);
+});

@@ -26,7 +26,12 @@ export async function runGate(ctx, opts = {}) {
   parts.push({
     name: 'verify',
     ok: verify.ok,
-    detail: verify.configured ? verify.results.filter((r) => !r.ok).map((r) => `FAIL ${r.name}\n${r.output}`) : ['no verify steps configured'],
+    detail: verify.configured
+      ? [
+          ...verify.results.filter((r) => !r.ok).map((r) => `FAIL ${r.name}\n${r.output}`),
+          ...(verify.deferred?.length ? [`deferred to the merge gate (it runs them before this lands): ${verify.deferred.map((d) => `${d.name} (${d.why})`).join(', ')}`] : []),
+        ]
+      : ['no verify steps configured'],
   });
 
   if (existsSync(wololoPath(ctx.root, 'rubric.json'))) {

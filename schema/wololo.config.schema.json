@@ -19,6 +19,7 @@
       "required": ["steps"],
       "properties": {
         "timeoutSec": { "type": "number" },
+        "slowSec": { "type": "number", "description": "A step that took longer than this (seconds, default 300) is large: inside a parallel worker it waits for the merge gate instead of running on every iteration. when: always on a step keeps it on every iteration." },
         "steps": {
           "type": "array",
           "items": {
@@ -43,6 +44,7 @@
                 }
               },
               "fast": { "type": "boolean", "description": "Cheap enough to run on every agent stop." },
+              "when": { "type": "string", "enum": ["always", "merge"], "description": "merge: a large check (fuzz suites, long runs) that waits for the gate on the merged result instead of running on every iteration inside a parallel worker; it still has to pass before anything lands. always: never deferred, even when slow. Unset: wololo defers it on its own once it takes longer than verify.slowSec." },
               "timeoutSec": { "type": "number" }
             }
           }

@@ -1,8 +1,8 @@
 import { join } from 'node:path';
 import { sh } from '../../core/exec.js';
-import { readJson } from '../../core/files.js';
+import { readJson, writeJson } from '../../core/files.js';
 import { isWorkspace, listRepos, repoDir } from '../../core/repos.js';
-import { CONFIG_FILE, recordEvent } from '../../core/state.js';
+import { CONFIG_FILE, recordEvent, statePath } from '../../core/state.js';
 import { tail } from '../../core/text.js';
 import { compare, contractOf } from '../guard/contract.js';
 import { runAppCheck } from './app/index.js';
@@ -35,9 +35,17 @@ export function allSteps(ctx) {
   ];
 }
 
+/** Seconds after which a step is large (verify.slowSec). */
+const SLOW_SEC = 300;
+/** How long each step took last time, so wololo knows which are large without being told. @param {string} root */
+const timingsFile = (root) => statePath(root, 'verify-timings.json');
+
 /**
  * @param {import('../../core/types.js').Ctx} ctx
- * @param {{ fast?: boolean, steps?: string[], bail?: boolean, record?: boolean }} opts
+ * @param {{ fast?: boolean, steps?: string[], bail?: boolean, record?: boolean, stage?: 'step' | 'merge' }} opts
+ *   stage: step = a gate inside a parallel worker, run on every iteration: large checks (when: merge, or
+ *   slower than verify.slowSec last time) wait for the merge gate. merge = everything. Default: step
+ *   inside a worker, merge elsewhere.
  */
 export async function runVerify(ctx, opts) {
   const { config, root } = ctx;
@@ -45,6 +53,20 @@ export async function runVerify(ctx, opts) {
   let steps = every;
   if (opts.fast) steps = steps.filter((s) => s.fast);
   if (opts.steps?.length) steps = steps.filter((s) => opts.steps?.includes(s.name));
+  const stage = opts.stage ?? (process.env.WOLOLO_WORKER ? 'step' : 'merge');
+  /** @type {Record<string, number>} */
+  const timings = readJson(timingsFile(root), {});
+  const slowMs = (config.verify.slowSec ?? SLOW_SEC) * 1000;
+  /** @type {{ name: string, why: string }[]} */
+  const deferred = [];
+  if (stage === 'step' && !opts.steps?.length) {
+    steps = steps.filter((s) => {
+      if (s.when === 'always') return true;
+      const why = s.when === 'merge' ? 'when: merge' : (timings[s.name] ?? 0) > slowMs ? `slow: took ${Math.round((timings[s.name] ?? 0) / 1000)}s` : '';
+      if (why) deferred.push({ name: s.name, why });
+      return !why;
+    });
+  }
   /** @type {StepResult[]} */
   const results = [];
   for (const step of steps) {
@@ -60,10 +82,12 @@ export async function runVerify(ctx, opts) {
     }
     if (!results.at(-1)?.ok && opts.bail) break;
   }
+  if (results.length) writeJson(timingsFile(root), { ...readJson(timingsFile(root), {}), ...Object.fromEntries(results.map((r) => [r.name, r.ms])) });
   const configured = every.length > 0;
-  const ok = configured && steps.length > 0 && results.every((r) => r.ok);
-  if (opts.record !== false) recordEvent(root, { type: 'verify', ok, fast: !!opts.fast, failed: results.filter((r) => !r.ok).map((r) => r.name) });
-  return { ok, configured, results };
+  // a step gate with every check deferred is still a pass: the merge gate runs them
+  const ok = configured && (steps.length > 0 || deferred.length > 0) && results.every((r) => r.ok);
+  if (opts.record !== false) recordEvent(root, { type: 'verify', ok, fast: !!opts.fast, stage, failed: results.filter((r) => !r.ok).map((r) => r.name), ...(deferred.length ? { deferred: deferred.map((d) => d.name) } : {}) });
+  return { ok, configured, results, deferred };
 }
 
 /** @type {import('../../core/types.js').Command[]} */

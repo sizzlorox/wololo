@@ -115,6 +115,7 @@ Agents take shortcuts to get a green gate. wololo makes the gate stricter on its
   - `{"app": {"start": "mytool report", "expect": "Total"}}`: a CLI. Its output is the screen; fails on a crash, no output, or missing text.
 
   wololo detects the app for Vite, Next, Electron, static sites, Rust GUI crates, pygame and Godot. A step about what people see (UI, sprites, rendering…) can't pass until some step opens the app. The judge gets the screenshots under the rubric's `looks` criterion, and they're noted on the task for you.
+- **Small checks every iteration, large ones at merge.** Inside a parallel worker, the gate skips large checks and the merge gate runs them before anything lands. A check counts as large if it's marked `"when": "merge"` (fuzz suites, long runs) or if it took longer than `verify.slowSec` (default 300) last time. wololo times every step, so it finds these itself. `"when": "always"` keeps a check on every iteration.
 - **Tools are checked before and after a step.** If the goal or a step names an MCP server ("use the `pixellab` MCP"), autopilot checks the agent it runs actually has it, for this project, before starting. Before landing, it checks the step's transcripts actually called it. A stand-in made some other way is blocked.
 
 **Parallel:** set `autopilot.workers` > 1.
