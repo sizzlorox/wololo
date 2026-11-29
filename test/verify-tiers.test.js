@@ -27,7 +27,8 @@ test('a step marked when: merge is deferred from a step gate to the merge gate, 
 });
 
 test('wololo finds the slow steps itself: one that took longer than verify.slowSec waits for the merge gate', async () => {
-  const ctx = project([{ name: 'unit', run: 'node -e "0"' }, { name: 'suite', run: 'node -e "setTimeout(() => {}, 1500)"' }, { name: 'pinned', run: 'node -e "setTimeout(() => {}, 1500)"', when: 'always' }], 1);
+  // margins wide enough for a loaded machine: a bare `node -e 0` must stay under slowSec
+  const ctx = project([{ name: 'unit', run: 'node -e "0"' }, { name: 'suite', run: 'node -e "setTimeout(() => {}, 7000)"' }, { name: 'pinned', run: 'node -e "setTimeout(() => {}, 7000)"', when: 'always' }], 5);
   assert.deepEqual(ran(await runVerify(ctx, { stage: 'step', record: false })), ['unit', 'suite', 'pinned'], 'first run: not known to be slow yet, so it runs and is timed');
   const next = await runVerify(ctx, { stage: 'step', record: false });
   assert.deepEqual(ran(next), ['unit', 'pinned'], 'when: always is never deferred');
