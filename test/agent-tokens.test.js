@@ -32,6 +32,10 @@ test('headless Claude is lean: project settings, this project\'s MCP servers, co
     const servers = JSON.parse(/** @type {string} */ (flag(argv, '--mcp-config'))).mcpServers;
     assert.deepEqual(servers.wololo.args, ['mcp', '--tools', 'gate,verify,check,task note,queue add'], "only the wololo tools an agent uses: all ~50 schemas cost 7.6k tokens a turn");
     assert.deepEqual(argv.slice(argv.indexOf('--tools') + 1, argv.indexOf('--tools') + 4), ['Bash', 'Read', 'Edit']);
+    // without ToolSearch Claude Code loads every MCP tool schema up front: PixelLab alone made a turn 139k tokens instead of 13k
+    assert.ok(argv.slice(argv.indexOf('--tools') + 1).includes('ToolSearch'), 'MCP tools stay deferred');
+    const answer = agentArgv(defaultConfig(root), 'claude', 'split this', { root, tools: false });
+    assert.deepEqual(JSON.parse(/** @type {string} */ (flag(answer, '--mcp-config'))).mcpServers, {}, 'a run that only answers gets no MCP servers: with no tools their schemas would all load (137k tokens)');
     assert.deepEqual(JSON.parse(/** @type {string} */ (flag(argv, '--settings'))), { env: { CLAUDE_CODE_USE_BEDROCK: '1' } }, 'auth settings kept, plugins and hooks not');
     const full = agentArgv({ ...defaultConfig(root), autopilot: { ...defaultConfig(root).autopilot, lean: false } }, 'claude', 'do it', { root });
     assert.ok(!full.includes('--setting-sources') && !full.includes('--tools'), 'lean: false starts it like your own sessions');

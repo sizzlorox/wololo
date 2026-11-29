@@ -64,12 +64,19 @@ export const measureCommand = {
     const full = await once(false);
     const answer = await once(true, false);
     const row = (/** @type {string} */ name, /** @type {{ tokens?: number, error: string }} */ r) => `${name.padEnd(12)} ${r.tokens !== undefined ? `${r.tokens.toLocaleString('en')} tokens` : `failed: ${r.error}`}`;
-    const ok = [lean, full, answer].every((r) => r.tokens !== undefined);
-    const saved = lean.tokens && full.tokens ? Math.round((1 - lean.tokens / full.tokens) * 100) : undefined;
+    const ran = [lean, full, answer].every((r) => r.tokens !== undefined);
+    const saved = lean.tokens && full.tokens ? Math.round((1 - lean.tokens / full.tokens) * 100) : 0;
+    // lean heavier than full means something now loads eagerly (an MCP server's schemas, once): a regression, not a saving
+    const ok = ran && saved > 0;
     const left = leanLeavesOut(ctx.root, agent);
+    const n = (/** @type {number | undefined} */ t) => t?.toLocaleString('en');
     return {
       ok,
-      summary: ok ? `lean agents start with ${lean.tokens?.toLocaleString('en')} tokens, ${saved}% less than a full start (${full.tokens?.toLocaleString('en')})` : 'a measurement failed: the agent did not start with these flags',
+      summary: !ran
+        ? 'a measurement failed: the agent did not start with these flags'
+        : saved > 0
+          ? `lean agents start with ${n(lean.tokens)} tokens, ${saved}% less than a full start (${n(full.tokens)})`
+          : `lean agents start with MORE tokens than a full start (${n(lean.tokens)} vs ${n(full.tokens)}): something loads eagerly in lean mode, likely MCP tool schemas`,
       details: [row('lean', lean), row('full', full), row('answer-only', answer), ...(left.length ? [`lean leaves out MCP servers added for every project: ${left.join(', ')}`] : [])],
       data: { lean: lean.tokens, full: full.tokens, answerOnly: answer.tokens, leftOut: left },
     };

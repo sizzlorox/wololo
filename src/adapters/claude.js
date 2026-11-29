@@ -12,7 +12,9 @@ const ours = ownedBy('claude');
  * starts by default, 13.7k lean. Lean means: project settings only (no user plugins, hooks, global
  * CLAUDE.md or personal skills), this project's MCP servers only, and the tools agents use.
  */
-const LEAN_TOOLS = ['Bash', 'Read', 'Edit', 'Write', 'Grep', 'Glob', 'WebFetch', 'WebSearch', 'TodoWrite'];
+// ToolSearch keeps MCP tools deferred (loaded when an agent looks one up): without it Claude Code puts
+// every MCP tool schema in every turn, and PixelLab alone made a turn 139k tokens instead of 13k.
+const LEAN_TOOLS = ['Bash', 'Read', 'Edit', 'Write', 'Grep', 'Glob', 'WebFetch', 'WebSearch', 'TodoWrite', 'ToolSearch'];
 /** User settings that make Claude Code reach its model at all (work setups: Bedrock, Vertex, a gateway): kept when the user's settings are skipped. */
 const AUTH_KEYS = ['env', 'apiKeyHelper', 'awsAuthRefresh', 'awsCredentialExport', 'otelHeadersHelper', 'forceLoginMethod'];
 /** wololo's reasoning levels to Claude Code's --effort. */
@@ -36,7 +38,8 @@ function leanFlags(root, tools) {
   const auth = Object.fromEntries(Object.entries(readConfigJson(join(homedir(), '.claude', 'settings.json'))).filter(([k]) => AUTH_KEYS.includes(k)));
   return [
     '--setting-sources', 'project,local',
-    '--strict-mcp-config', '--mcp-config', JSON.stringify({ mcpServers: leanMcpServers(root) }),
+    // a run that only answers has no ToolSearch to defer MCP tools with: give it no servers at all
+    '--strict-mcp-config', '--mcp-config', JSON.stringify({ mcpServers: tools ? leanMcpServers(root) : {} }),
     '--tools', ...(tools ? LEAN_TOOLS : ['']),
     ...(Object.keys(auth).length ? ['--settings', JSON.stringify(auth)] : []),
   ];
