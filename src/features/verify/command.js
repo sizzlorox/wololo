@@ -41,6 +41,28 @@ const SLOW_SEC = 300;
 const timingsFile = (root) => statePath(root, 'verify-timings.json');
 
 /**
+ * Why a step is large (it waits for the merge gate), or '' when it is not: marked when: merge, or slower
+ * than verify.slowSec the last time it ran. when: always is never large.
+ * @param {import('../../core/config.js').VerifyStep} step @param {Record<string, number>} timings @param {number} slowMs
+ */
+const largeWhy = (step, timings, slowMs) =>
+  step.when === 'always' ? '' : step.when === 'merge' ? 'when: merge' : (timings[step.name] ?? 0) > slowMs ? `slow: took ${Math.round((timings[step.name] ?? 0) / 1000)}s` : '';
+
+/**
+ * The large checks, for telling agents not to run or wait on them (the merge gate does).
+ * @param {import('../../core/types.js').Ctx} ctx
+ * @returns {{ name: string, why: string }[]}
+ */
+export function largeSteps(ctx) {
+  const timings = readJson(timingsFile(ctx.root), {});
+  const slowMs = (ctx.config.verify.slowSec ?? SLOW_SEC) * 1000;
+  return allSteps(ctx).flatMap((s) => {
+    const why = largeWhy(s, timings, slowMs);
+    return why ? [{ name: s.name, why }] : [];
+  });
+}
+
+/**
  * @param {import('../../core/types.js').Ctx} ctx
  * @param {{ fast?: boolean, steps?: string[], bail?: boolean, record?: boolean, stage?: 'step' | 'merge' }} opts
  *   stage: step = a gate inside a parallel worker, run on every iteration: large checks (when: merge, or
@@ -61,8 +83,7 @@ export async function runVerify(ctx, opts) {
   const deferred = [];
   if (stage === 'step' && !opts.steps?.length) {
     steps = steps.filter((s) => {
-      if (s.when === 'always') return true;
-      const why = s.when === 'merge' ? 'when: merge' : (timings[s.name] ?? 0) > slowMs ? `slow: took ${Math.round((timings[s.name] ?? 0) / 1000)}s` : '';
+      const why = largeWhy(s, timings, slowMs);
       if (why) deferred.push({ name: s.name, why });
       return !why;
     });

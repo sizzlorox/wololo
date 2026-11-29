@@ -7,7 +7,7 @@ import { sh } from '../../core/exec.js';
 import { recordEvent } from '../../core/state.js';
 import { shortHash, tail } from '../../core/text.js';
 import { commands as boardCommands } from '../board/command.js';
-import { allSteps } from '../verify/command.js';
+import { allSteps, largeSteps } from '../verify/command.js';
 import { clip, contextRules, failureBudget, overflowHint } from './budget.js';
 import { count, noteEverywhere, setStatus } from './status.js';
 import { builderPrompt, fixerPrompt, verifierPrompt } from './prompts.js';
@@ -151,7 +151,7 @@ export async function runLoop(ctx, opts) {
   if (absent.length) return fail(`this step needs the ${absent.join(', ')} MCP server${absent.length > 1 ? 's' : ''}, which ${opts.agent} does not have here (looked in this repo's MCP files and ${opts.agent}'s own settings for this project). Add it, then retry; if the step does not need it, edit the step so it does not name it`, { iterations: 0, findings: 0 });
   if (opts.goal) {
     log(`builder: ${opts.goal.split('\n')[0]}`);
-    let built = await spawnAgent('builder', builderPrompt(config.bin, opts.goal, { handoff: opts.handoff, rules, peers: opts.peers }));
+    let built = await spawnAgent('builder', builderPrompt(config.bin, opts.goal, { handoff: opts.handoff, rules, peers: opts.peers, large: largeSteps(ctx) }));
     /** @param {typeof built} r  out of context: a fresh agent with the same step would run out again */
     const ranOut = (r) => r.unfinished === CONTEXT_LOOP || !!overflowHint(tail(`${r.stdout}\n${r.stderr}`, 30), config.autopilot);
     // A green gate after a cut-off builder only proves the half that exists works: finish it first.
@@ -167,7 +167,7 @@ export async function runLoop(ctx, opts) {
       log(`builder did not finish (${built.unfinished}); a fresh builder continues it (${n}/${stuckAfter})`);
       await onTask('task note', { note: `autopilot: builder did not finish (${built.unfinished}); continuing (${n}/${stuckAfter})` });
       const resume = { reason: built.unfinished, landed: commitsSince(root, base), dirty: dirtyFiles(root) };
-      built = await spawnAgent('builder', builderPrompt(config.bin, opts.goal, { handoff: opts.handoff, rules, resume, peers: opts.peers }));
+      built = await spawnAgent('builder', builderPrompt(config.bin, opts.goal, { handoff: opts.handoff, rules, resume, peers: opts.peers, large: largeSteps(ctx) }));
     }
     if (built.unfinished === OUTPUT_CAP) return fail(`the builder's replies are cut off at ${built.cutoff ? `${built.cutoff} output tokens` : 'the output limit'}${config.autopilot.thinking === 'off' ? ' even with thinking off' : ''}; ${OUTPUT_CAP_FIX}`, { iterations: 0, findings: 0 });
     if (built.unfinished && built.waitingOn) return fail(slowCheck(built.waitingOn, config.autopilot.agentTimeoutMinutes), { iterations: 0, findings: 0 });
@@ -235,7 +235,7 @@ export async function runLoop(ctx, opts) {
     for (const focus of skipVerifiers ? [] : opts.focuses) {
       const before = fingerprint(root);
       log(`iteration ${i}: gate green → verifier (${focus})`);
-      await spawnAgent(`verifier (${focus})`, verifierPrompt(config.bin, focus, base));
+      await spawnAgent(`verifier (${focus})`, verifierPrompt(config.bin, focus, base, { large: largeSteps(ctx) }));
       const now = fingerprint(root);
       if (now === before) continue;
       if (seen.has(now)) return fail('stuck: verifiers returned the code to a state already seen (ping-pong)', { iterations: i, findings });

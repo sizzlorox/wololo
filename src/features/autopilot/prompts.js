@@ -29,8 +29,11 @@ export function fixerPrompt(bin, failures, opts = {}) {
   ].join('\n');
 }
 
-/** @param {string} bin @param {string} focus @param {string} [base]  commit the task started from */
-export function verifierPrompt(bin, focus, base) {
+/**
+ * @param {string} bin @param {string} focus @param {string} [base]  commit the task started from
+ * @param {{ large?: { name: string, why: string }[] }} [opts]  large: checks the merge gate runs, not the agent
+ */
+export function verifierPrompt(bin, focus, base, opts = {}) {
   return [
     `You are a verifier agent. Fuzz the current change with a focus on: ${focus}.`,
     // Without a base, "the current change" reads as the latest commit, which is the previous verifier's fix:
@@ -41,6 +44,7 @@ export function verifierPrompt(bin, focus, base) {
     'If you find a real defect: write a failing test that proves it, fix it, make the gate green, commit. Each finding is one test plus one fix.',
     `If you find nothing real, change nothing. Do not add tautological tests or cosmetic edits: a changed tree means you found something.`,
     `Gate command: ${bin} gate`,
+    ...largeLine(bin, opts.large),
   ].join('\n');
 }
 
@@ -55,7 +59,7 @@ export function verifierPrompt(bin, focus, base) {
 /**
  * @param {string} bin
  * @param {string} goal
- * @param {{ handoff?: Handoff, rules?: string[], resume?: { reason: string, landed: string[], dirty?: string[] }, peers?: Peers }} [opts]
+ * @param {{ handoff?: Handoff, rules?: string[], resume?: { reason: string, landed: string[], dirty?: string[] }, peers?: Peers, large?: { name: string, why: string }[] }} [opts]
  */
 export function builderPrompt(bin, goal, opts = {}) {
   const h = opts.handoff;
@@ -91,8 +95,19 @@ export function builderPrompt(bin, goal, opts = {}) {
     'Prove it works with the `verify-app` skill: run and use it, do not just read the code.',
     `Done when \`${bin} gate\` passes. Commit with a message that states the intent and how it was verified, then stop.`,
     'Verifier agents will try to break your change next.',
+    ...largeLine(bin, opts.large),
     ...(opts.rules ?? []),
   ].join('\n');
+}
+
+/**
+ * The large checks (fuzz suites, long runs): agents that ran and polled them themselves spent their
+ * whole time limit waiting. The merge gate runs them; agents test what they changed.
+ * @param {string} bin @param {{ name: string, why: string }[] | undefined} large
+ */
+export function largeLine(bin, large) {
+  if (!large?.length) return [];
+  return [`Large checks run in the merge gate, not by you: ${large.map((l) => `${l.name} (${l.why})`).join(', ')}. Do not run or wait on them: test what you changed with the specific test files, and use \`${bin} gate\`, which leaves them to the merge gate.`];
 }
 
 /**

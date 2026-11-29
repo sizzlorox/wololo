@@ -36,6 +36,20 @@ test('wololo finds the slow steps itself: one that took longer than verify.slowS
   assert.deepEqual(ran(await runVerify(ctx, { stage: 'merge', record: false })), ['unit', 'suite', 'pinned']);
 });
 
+test('agents are told which checks are large, so they do not sit waiting on them', async () => {
+  // two step-1 builders spent their whole 45 minutes polling v-sim-v2's full suite, then were cut off
+  const { largeSteps } = await import('../src/features/verify/command.js');
+  const { builderPrompt, verifierPrompt } = await import('../src/features/autopilot/prompts.js');
+  const ctx = project([{ name: 'unit', run: 'node -e "0"' }, { name: 'fuzz', run: 'node -e "0"', when: 'merge' }]);
+  const large = largeSteps(ctx);
+  assert.deepEqual(large, [{ name: 'fuzz', why: 'when: merge' }]);
+  for (const p of [builderPrompt('wololo', 'Add x', { large }), verifierPrompt('wololo', 'edge cases', 'abc', { large })]) {
+    assert.match(p, /Large checks run in the merge gate, not by you: fuzz/);
+    assert.match(p, /Do not run or wait on them/);
+  }
+  assert.doesNotMatch(builderPrompt('wololo', 'Add x', { large: [] }), /Large checks/, 'nothing large: nothing said');
+});
+
 test('inside a parallel worker the gate is a step gate by default; elsewhere it runs everything', async () => {
   const ctx = project([{ name: 'unit', run: 'node -e "0"' }, { name: 'fuzz', run: 'node -e "0"', when: 'merge' }]);
   process.env.WOLOLO_WORKER = 'step-1';
