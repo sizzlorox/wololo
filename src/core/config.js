@@ -79,7 +79,10 @@ export function findRoot(cwd) {
  */
 export function loadConfig(root) {
   const base = defaultConfig(root);
-  const raw = readJson(existsSync(join(root, CONFIG_FILE)) ? join(root, CONFIG_FILE) : process.env.WOLOLO_CONFIG || join(root, CONFIG_FILE), /** @type {any} */ ({}));
+  // a parallel worker follows the main checkout's config (WOLOLO_CONFIG), not its worktree's copy: a
+  // worktree has the last commit's, and v-sim-v2's switch to Claude was not committed yet
+  const main = process.env.WOLOLO_CONFIG;
+  const raw = readJson(main && existsSync(main) ? main : join(root, CONFIG_FILE), /** @type {any} */ ({}));
   const errors = validate(loadSchema('wololo.config'), raw);
   if (errors.length) throw new Error(`Invalid ${CONFIG_FILE}:\n  ${errors.join('\n  ')}`);
   return {

@@ -155,9 +155,15 @@ if (prompt.includes('You are the planner')) {
 }
 `);
   setup({ workers: 2, gapRounds: 0, verifiers: 0 });
-  // generated, never committed: remove from the commit, keep on disk
+  // committed: omp only. Uncommitted in the main checkout: switched to claude, generated files never
+  // committed. Workers must follow the main checkout's config, not the last commit's.
+  const file = join(repo, 'wololo.config.json');
+  const config = JSON.parse(readFileSync(file, 'utf8'));
+  writeFileSync(file, JSON.stringify({ ...config, harnesses: ['omp'] }, null, 2));
   git(['rm', '-q', '--cached', '-r', '.claude', 'CLAUDE.md']);
-  git(['commit', '-qm', 'generated files not committed']);
+  git(['add', 'wololo.config.json']);
+  git(['commit', '-qm', 'omp only; generated files not committed']);
+  writeFileSync(file, JSON.stringify({ ...config, harnesses: ['claude'] }, null, 2));
   assert.ok(existsSync(join(repo, '.claude', 'settings.json')), 'still on disk in the main checkout');
   const r = wololo(['autopilot', '--goal', 'a', '--plan']);
   assert.equal(r.code, 0, r.out + r.err);
