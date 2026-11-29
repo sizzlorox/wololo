@@ -58,7 +58,7 @@ export async function reviewGaps(ctx, agent, group, round) {
   const done = tasks.filter((t) => t.status === 'done' && !t.splitInto).map((t) => t.title);
   const prompt = gapReviewPrompt(config.bin, goal, done, unfinishedMarkers(root), path, { window: windowLabel(window), maxTasks: MAX_GAPS, rules: contextRules(window), size: stepSize(window) });
   log(`gap review ${round}: checking the goal against what landed`);
-  await runAgent(ctx, agentArgv(config, agent, prompt, { root: ctx.root }), 'gap reviewer', log);
+  await runAgent(ctx, agentArgv(config, agent, prompt, { root: ctx.root, role: 'gap reviewer' }), 'gap reviewer', log);
 
   const raw = existsSync(path) ? readJson(path, /** @type {any} */ (null)) : null;
   if (!Array.isArray(raw?.tasks)) {

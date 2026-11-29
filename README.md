@@ -94,6 +94,15 @@ It stops when stuck and blocks that step; press `r` to retry or `s` to skip. Res
 
 Headless agents run with full permissions (e.g. Claude `bypassPermissions`). Use autopilot only on code and machines you're willing to let an agent change.
 
+## Token use
+
+Agent tokens are almost all input: every turn re-sends the whole context. Output is about 1%, so making agents terser (caveman and the like) barely helps. What helps is a smaller fixed context, fewer agents, and cheaper models for routine roles.
+
+- **Lean agents (on by default).** Headless Claude Code loads only project settings, this project's MCP servers (wololo serving just the tools agents use) and core tools. That leaves out your plugins, hooks, global CLAUDE.md and personal skills. Measured in this repo: 51.6k → 15k tokens before the agent does anything, saved again on every turn. `wololo autopilot measure` measures your own setup with the real agent, and names the MCP servers lean leaves out. Auth settings (`env`, `apiKeyHelper`) are kept. `"lean": false` starts agents like your own sessions.
+- **A model and thinking level per role:** `"roles": {"verifier": {"models": {"claude": "haiku"}, "thinking": "low"}, "judge": {"models": {"claude": "sonnet"}}}`. Models are per agent CLI, like `autopilot.models`. The roles are planner, builder, fixer, verifier, judge, improver, merger, gap reviewer, annotator, splitter and skill writer; a misspelled role is a config error.
+- **Fewer agents per step.** Each agent pays the fixed cost and rebuilds its context. `verifiers: 0`, `hillClimb: 0` (a judge plus an improver each round), `gapRounds: 0` and `learn: "off"` (the skill writer) cut a step down to builder and fixers.
+- **A compressing proxy:** `"env": {"ANTHROPIC_BASE_URL": "http://127.0.0.1:8787"}` sends every agent through headroom or a similar proxy.
+
 ## Verification grows, never shrinks
 
 Agents take shortcuts to get a green gate. wololo makes the gate stricter on its own as the project grows, and only you can make it weaker.
@@ -164,7 +173,9 @@ Autopilot tidies `.wololo/state` when it starts: logs over 5MB rotate (`autopilo
 
 ```sh
 npm install
+git config core.hooksPath .githooks   # the gate runs before every push; a red gate never reaches main
 node bin/wololo.js gate
+npm run test:tui -- 3m                # fuzz the TUI with Bombadil (random keys, pastes, resizes); Docker on Windows
 ```
 
 `src/core` shared code (child processes via `proc.js`) · `src/features/<name>` one feature per folder · `src/adapters/<agent>.js` one per agent.

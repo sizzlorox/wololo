@@ -29,7 +29,7 @@ import { wrap } from './layout.js';
  *
  * @typedef {object} Io
  * @property {NodeJS.ReadableStream & { isTTY?: boolean, setRawMode?: (on: boolean) => void }} stdin
- * @property {{ write: (s: string) => any, columns?: number, rows?: number, on?: Function, off?: Function }} stdout
+ * @property {{ write: (s: string) => any, columns?: number, rows?: number, _refreshSize?: () => void, on?: Function, off?: Function }} stdout
  */
 
 // help first: when a screen has many keys the footer is cut at the right, and ? lists them all
@@ -152,7 +152,15 @@ export async function runApp(ctx, opts) {
 
   /** the last frame written: unchanged frames are skipped */
   let last = '';
+  /**
+   * Ask the terminal its size (one ioctl); a change emits 'resize'. ponytail: Node's own _refreshSize,
+   * the only call that asks (getWindowSize returns the cached size); drop it when Node exposes one.
+   */
+  const refreshSize = () => /** @type {{ _refreshSize?: () => void }} */ (out)._refreshSize?.();
   const draw = () => {
+    // the terminal's size now, not as of the last resize signal: under a stream of keys a frame was
+    // drawn for the old size before the signal was handled (see sizeWatch below)
+    refreshSize();
     // Some terminals and multiplexers do not report a size: never assume wider than is likely there
     const w = out.columns || Number(process.env.COLUMNS) || 80;
     const h = out.rows || Number(process.env.LINES) || 24;
@@ -167,8 +175,13 @@ export async function runApp(ctx, opts) {
       data = null;
       lines = [c('31', ` ${screen.title} failed to load: ${/** @type {Error} */ (e).message}`)];
     }
-    const tabs = screens.map((s, i) => (i === active ? c('7', ` ${(i + 1) % 10} ${s.title} `) : c('2', ` ${(i + 1) % 10} ${s.title} `))).join('');
-    const head = `${c('1', ' wololo ')} ${tabs}`;
+    // one row, whatever the width: a wrapped tab bar pushed every row down. Tabs left of the active
+    // one give way first, so the active tab stays in view; then the rest is cut.
+    const tab = (/** @type {Screen} */ s, /** @type {number} */ i) => (i === active ? c('7', ` ${(i + 1) % 10} ${s.title} `) : c('2', ` ${(i + 1) % 10} ${s.title} `));
+    let from = 0;
+    const bar = () => `${c('1', ' wololo ')} ${from ? c('2', '‹') : ''}${screens.slice(from).map((s, i) => tab(s, from + i)).join('')}`;
+    while (from < active && width(bar()) > w) from++;
+    const head = wrap(bar(), w)[0] ?? '';
     let body = lines.slice(0, h - 3);
     while (body.length < h - 3) body.push('');
     const pw = Math.min(w - 4, 90);
@@ -200,12 +213,16 @@ export async function runApp(ctx, opts) {
     const status = busy ? c('33', ` ⟳ ${busy}…`) : message ? ` ${message}` : '';
     const keys = asking || confirming ? [] : [GLOBAL[0], ...(data ? screen.keys(data, ui) : []), ...GLOBAL.slice(1)];
     const footer = keys.map((k) => `${c('7', ` ${k.key} `)} ${k.label}`).join(' ');
-    const frame = [head, ...body.map((l) => fit(l, w)), fit(status, w), fit(footer, w)].join('\x1b[K\n');
+    // clear each line before writing it, never after: in xterm, erase-to-end while the cursor waits in
+    // the last column (pending wrap) erases that column too, the boxes' right border. (Bombadil's
+    // terminal does not do this, so the fuzzer cannot show it; xterm documents it.)
+    const frame = [head, ...body.map((l) => fit(l, w)), fit(status, w), fit(footer, w)].map((l) => `\x1b[2K${l}`).join('\n');
     if (frame === last) return; // most ticks change nothing: writing it anyway is what flickers
     last = frame;
     // Overwrite in place (home, clear each line's leftover, clear below) instead of clearing the
     // screen first; the synchronized-update brackets make the terminal show the frame all at once.
-    out.write(`\x1b[?2026h\x1b[H${frame}\x1b[K\x1b[J\x1b[?2026l`);
+    // every row is in the frame (body padded to the height) and clears itself first: nothing to erase after it
+    out.write(`\x1b[?2026h\x1b[H${frame}\x1b[?2026l`);
   };
 
   /** @param {string} key */
@@ -267,17 +284,31 @@ export async function runApp(ctx, opts) {
   out.write('\x1b[?1049h\x1b[?25l\x1b[?2004h');
   draw();
   const timer = setInterval(draw, Math.max(0.2, opts.interval ?? 1) * 1000);
-  // a resize reflows everything: clear once, then redraw
-  const resized = () => {
+  // columns/rows only change when the resize signal arrives, and the fuzzer saw signals that never
+  // did: with nobody typing, nothing redraws. Ask the terminal every 50ms too.
+  const sizeWatch = setInterval(refreshSize, 50);
+  // a resize reflows everything: clear once, then redraw. Then repaint once more when the terminal has
+  // settled: some apply their own resize after our redraw arrived and reflow it into a broken layout,
+  // and an unchanged frame is never written again on its own.
+  /** @type {NodeJS.Timeout | undefined} */
+  let settled;
+  const repaint = () => {
     last = '';
     out.write('\x1b[2J');
     draw();
+  };
+  const resized = () => {
+    repaint();
+    clearTimeout(settled);
+    settled = setTimeout(repaint, 120);
   };
   out.on?.('resize', resized);
   await new Promise((done) => {
     const stdin = io.stdin;
     const quit = () => {
       clearInterval(timer);
+      clearInterval(sizeWatch);
+      clearTimeout(settled);
       out.off?.('resize', resized);
       stdin.setRawMode?.(false);
       stdin.pause();

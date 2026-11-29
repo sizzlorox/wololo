@@ -8,6 +8,8 @@ import { readQueue } from '../queue/store.js';
 import { generatedPaths } from '../sync/manifest.js';
 import { computeTrust } from '../trust/compute.js';
 import { runVerify } from '../verify/command.js';
+import { testFirstQuestion } from './tdd.js';
+import { shellEditProblem } from './shell.js';
 
 /**
  * Pull file paths out of any harness's hook payload (Claude, Copilot, Cursor, Gemini…).
@@ -68,11 +70,11 @@ function feedback(harness, event, message, payload) {
 export const commands = [
   {
     name: 'hook',
-    summary: 'Harness hook entrypoint (post-edit, stop, session-start). Puts rules in front of the agent at the moment they matter.',
+    summary: 'Harness hook entrypoint (pre-shell, post-edit, stop, session-start). Puts rules in front of the agent at the moment they matter.',
     mcp: false,
     args: [
       { name: 'harness', description: 'claude | copilot | cursor | gemini | …', required: true },
-      { name: 'event', description: 'post-edit | stop | session-start', required: true },
+      { name: 'event', description: 'pre-shell | post-edit | stop | session-start', required: true },
     ],
     async run(input, ctx) {
       const raw = await ctx.readStdin();
@@ -91,6 +93,13 @@ export const commands = [
         const open = readQueue(ctx.root).filter((i) => i.status === 'open').length;
         const text = `[wololo] trust L${t.level} (${t.name}). Board: ${mine.length} open task(s), ${open} queued finding(s). Verify with \`${ctx.config.bin} verify\`; merge only when \`${ctx.config.bin} gate\` passes.`;
         return { ok: true, summary: '', stdout: harness === 'claude' ? text : '', exitCode: 0 };
+      }
+
+      if (event === 'pre-shell') {
+        const command = String(payload?.tool_input?.command ?? '');
+        const problem = shellEditProblem(command);
+        recordEvent(ctx.root, { type: 'hook', ok: !problem, harness, event });
+        return problem ? feedback(harness, event, problem, payload) : { ok: true, summary: '', stdout: '', exitCode: 0 };
       }
 
       if (event === 'post-edit') {
@@ -116,7 +125,10 @@ export const commands = [
         const check = runCheck(ctx, { changed: true, record: false });
         const verify = ctx.config.verify.steps.some((s) => s.fast) ? await runVerify(ctx, { fast: true, bail: true }) : { ok: true, results: [] };
         recordEvent(ctx.root, { type: 'hook', ok: check.ok && verify.ok, harness, event });
-        if (check.ok && verify.ok) return { ok: true, summary: '', stdout: '', exitCode: 0 };
+        if (check.ok && verify.ok) {
+          const ask = testFirstQuestion(ctx.root);
+          return ask ? feedback(harness, event, ask, payload) : { ok: true, summary: '', stdout: '', exitCode: 0 };
+        }
         const lines = [
           ...check.violations.filter((v) => v.severity === 'error').map(formatViolation),
           ...verify.results.filter((s) => !s.ok).map((s) => `verify step ${s.name} failed:\n${s.output}`),

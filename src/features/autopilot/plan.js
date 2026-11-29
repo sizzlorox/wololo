@@ -35,7 +35,7 @@ export async function plan(ctx, agent, goal) {
   const window = config.autopilot.contextWindow;
   /** @param {boolean} blind */
   const attempt = async (blind) => {
-    const argv = agentArgv(config, agent, plannerPrompt(config.bin, goal, path, { window: windowLabel(window), maxTasks: MAX_TASKS, rules: contextRules(window), blind, size: stepSize(window), parallel: config.autopilot.workers ?? 1 }), { root });
+    const argv = agentArgv(config, agent, plannerPrompt(config.bin, goal, path, { window: windowLabel(window), maxTasks: MAX_TASKS, rules: contextRules(window), blind, size: stepSize(window), parallel: config.autopilot.workers ?? 1 }), { root, role: 'planner' });
     return { argv, r: await runAgent(ctx, argv, 'planner', log) };
   };
   let { argv, r } = await attempt(false);

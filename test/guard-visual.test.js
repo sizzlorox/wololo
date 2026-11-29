@@ -48,3 +48,10 @@ test('autopilot adds the default rubric when there is none: without it no judge 
   assert.match(readFileSync(rubric, 'utf8'), /"looks"/);
   assert.ok(prompts().some((x) => x.includes('You are the builder')));
 });
+
+test('a failed gate records which tests failed, so a flake seen once can be found later', async () => {
+  const { failureLines } = await import('../src/features/gate/command.js');
+  const detail = ['FAIL test\n> node --test\n....\n✖ a parallel run: independent steps build at once (31491ms)\n  AssertionError [ERR_ASSERTION]: 2/3 step(s) landed\n    at TestContext.<anonymous> (file:///x.js:52:10)'];
+  assert.deepEqual(failureLines(detail), ['FAIL test', '✖ a parallel run: independent steps build at once (31491ms)', 'AssertionError [ERR_ASSERTION]: 2/3 step(s) landed']);
+  assert.deepEqual(failureLines(['drift: AGENTS.md']), ['drift: AGENTS.md'], 'nothing test-shaped: the first lines');
+});

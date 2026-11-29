@@ -120,7 +120,7 @@ export async function runLoop(ctx, opts) {
   const spawnAgent = async (role, prompt) => {
     const t = opts.task;
     const learned = learnedFor(root, { role, touches: t?.touches ?? [], text: t ? `${t.title}\n${t.body}` : (opts.goal ?? '') });
-    const argv = agentArgv(config, opts.agent, prompt + learned.text, { root });
+    const argv = agentArgv(config, opts.agent, prompt + learned.text, { root, role });
     const r = await runAgent(ctx, argv, role, log, { task: t?.id, learned: learned.ids });
     const output = tail(`${r.stdout}\n${r.stderr}`, 15);
     const overflow = overflowHint(output, config.autopilot);
@@ -147,7 +147,7 @@ export async function runLoop(ctx, opts) {
   // a tool the step depends on must be there, or the agent writes a stand-in and calls it done
   const goalServers = mcpMentions(goalText(root, task?.goal ?? opts.goal ?? ''));
   const servers = stepTools(task ?? { title: opts.goal ?? '' }, goalServers);
-  const absent = missingServers(servers, root, opts.agent);
+  const absent = missingServers(servers, root, opts.agent, config.autopilot.lean ?? true);
   if (absent.length) return fail(`this step needs the ${absent.join(', ')} MCP server${absent.length > 1 ? 's' : ''}, which ${opts.agent} does not have here (looked in this repo's MCP files and ${opts.agent}'s own settings for this project). Add it, then retry; if the step does not need it, edit the step so it does not name it`, { iterations: 0, findings: 0 });
   if (opts.goal) {
     log(`builder: ${opts.goal.split('\n')[0]}`);

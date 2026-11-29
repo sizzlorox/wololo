@@ -271,7 +271,7 @@ export async function runParallel(ctx, group, opts) {
         ctx = refreshConfig(ctx, log);
         // only the config: anything else uncommitted in the main checkout is not ours to commit
         if (gitOut(root, ['status', '--porcelain', '--', CONFIG_FILE])) git(root, ['commit', '-qm', 'wololo: verification grew with the project', '--', CONFIG_FILE]);
-        const gate = await judgedGate(ctx, { goal: [t.title, t.body].filter(Boolean).join('\n\n'), base: before, spawn: (role, prompt) => runAgent(ctx, agentArgv(ctx.config, opts.agent, prompt, { root }), `${role} · ${t.title}`, log) });
+        const gate = await judgedGate(ctx, { goal: [t.title, t.body].filter(Boolean).join('\n\n'), base: before, spawn: (role, prompt) => runAgent(ctx, agentArgv(ctx.config, opts.agent, prompt, { root, role }), `${role} · ${t.title}`, log) });
         if (!gate.ok) {
           resetTo(root, before); // uncommitted work was committed before the merge: this only undoes the merge
           problem = { conflicts: [], failures: clip(gateFailures(gate), failureBudget(ctx.config.autopilot.contextWindow)) };
@@ -301,7 +301,7 @@ export async function runParallel(ctx, group, opts) {
         if (inTree.status !== 0) conflicts.push(...git(w, ['diff', '--name-only', '--diff-filter=U']).stdout.split('\n').filter(Boolean).map((f) => (r === '.' ? f : `${r}/${f}`)));
       }
       const wctx = { ...ctx, root: dir };
-      await runAgent(wctx, agentArgv(ctx.config, opts.agent, mergerPrompt(ctx.config.bin, { title: t.title, main: mains(), conflicts, failures: problem.failures, landed }), { root: dir }), `merger · ${t.title}`, log);
+      await runAgent(wctx, agentArgv(ctx.config, opts.agent, mergerPrompt(ctx.config.bin, { title: t.title, main: mains(), conflicts, failures: problem.failures, landed }), { root: dir, role: 'merger' }), `merger · ${t.title}`, log);
       const unfinished = repos.filter((r) => git(wt(id, r), ['rev-parse', '-q', '--verify', 'MERGE_HEAD']).status === 0);
       if (unfinished.length) {
         for (const r of unfinished) git(wt(id, r), ['merge', '--abort']);

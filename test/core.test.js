@@ -31,6 +31,11 @@ test('tautology detector catches literal and same-sided assertions', () => {
   assert.equal(findTautologies('test("real", () => expect(add(1, 2)).toBe(3));').length, 0);
 });
 
+test('a regex .test() call is not a test declaration: a property spec without test() blocks is not "a test with no assertions"', () => {
+  assert.deepEqual(findTautologies('export const ok = always(() => !/^ error: /.test(row));\n'), []);
+  assert.equal(findTautologies("test('empty', () => {});\n").length, 1, 'a real test() without assertions still fails');
+});
+
 test('transcript parser extracts messages and identifies human corrections', () => {
   const messages = parseMessages(
     [

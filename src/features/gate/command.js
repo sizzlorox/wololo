@@ -55,8 +55,20 @@ export async function runGate(ctx, opts = {}) {
   parts.push({ name: 'ratchet', ok: r.ok, detail: r.ok ? [] : [...r.weakened, 'Verification only grows. If this weakening is intended, a human accepts it: wololo verify approve (or the TUI: Health → a). Otherwise put the checks back.'] });
 
   const ok = parts.every((p) => p.ok);
-  recordEvent(ctx.root, { type: 'gate', ok, failed: parts.filter((p) => !p.ok).map((p) => p.name) });
+  // which tests and lines failed, not just which part: a flaky test seen once is otherwise unfindable
+  const failures = Object.fromEntries(parts.filter((p) => !p.ok).map((p) => [p.name, failureLines(p.detail)]));
+  recordEvent(ctx.root, { type: 'gate', ok, failed: parts.filter((p) => !p.ok).map((p) => p.name), failures });
   return { ok, parts };
+}
+
+/**
+ * The lines that name what failed (test runners' ✖ / not ok / FAIL, errors), at most 8.
+ * @param {string[]} detail
+ */
+export function failureLines(detail) {
+  const lines = detail.flatMap((d) => d.split('\n')).map((l) => l.trim());
+  const named = lines.filter((l) => /^(✖|not ok\b|FAIL\b|×|--- FAIL)|\b\w*Error\b|AssertionError/.test(l));
+  return [...new Set(named.length ? named : lines.filter(Boolean))].slice(0, 8).map((l) => l.slice(0, 200));
 }
 
 /** @type {import('../../core/types.js').Command[]} */

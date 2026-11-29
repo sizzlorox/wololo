@@ -136,7 +136,9 @@ const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 
 if (prompt.includes('You are the builder')) {
   say({ type: 'tool_execution_start', toolName: 'bash', toolCallId: '1', args: { command: 'cargo test' } });
   say({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'Looking around' }], usage: { input: 20000 }, stopReason: 'toolUse' } });
-  sleep(400);
+  // wait until autopilot has recorded the turn (up to 10s): a fixed 400ms sleep failed under load
+  const status = () => { try { return fs.readFileSync('.wololo/state/autopilot.json', 'utf8'); } catch { return ''; } };
+  for (const end = Date.now() + 10000; Date.now() < end && !status().includes('20000'); ) sleep(25);
   fs.writeFileSync(process.env.MID, require('node:child_process').execFileSync(process.execPath, [process.env.BIN, 'watch', '--once'], { encoding: 'utf8' }));
   fs.writeFileSync('feature.js', 'export const f = 1;\\n');
   execSync('git add -A && git commit -qm "feat: f"');

@@ -45,7 +45,8 @@ export function cut(plain, w) {
 /** Truncate by screen columns; a cut line loses its colours rather than leak them. @param {string} s @param {number} w */
 export function fit(s, w) {
   if (w <= 0) return '';
-  const tidy = clean(s);
+  // one line, always: a line break inside (a message quoting a pasted goal) grew the frame and scrolled the screen
+  const tidy = clean(s.replace(/\s*[\r\n]+\s*/g, ' '));
   if (width(tidy) <= w) return tidy;
   return `${cut(tidy.replace(ANSI, ''), w - 1)}…`;
 }

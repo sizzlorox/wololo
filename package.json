@@ -23,7 +23,8 @@
     "test": "node --test --test-reporter=dot \"test/**/*.test.js\"",
     "typecheck": "tsc -p tsconfig.json",
     "verify": "node bin/wololo.js verify",
-    "gate": "node bin/wololo.js gate"
+    "gate": "node bin/wololo.js gate",
+    "test:tui": "node test/tui-fuzz/run.js"
   },
   "keywords": [
     "ai",
@@ -39,6 +40,7 @@
   ],
   "license": "MIT",
   "devDependencies": {
+    "@antithesishq/bombadil": "0.8.0",
     "@types/node": "^22.20.5",
     "typescript": "^5.9.3"
   }

@@ -1,0 +1,115 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { defaultConfig } from '../src/core/config.js';
+import { agentArgv } from '../src/features/autopilot/argv.js';
+import { ROLES, roleOf } from '../src/features/autopilot/roles.js';
+
+const flag = (/** @type {string[]} */ argv, /** @type {string} */ name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
+
+/** A project with its own MCP server, and a home whose Claude Code has a global one, one for this project and one for another. */
+function setup() {
+  const root = mkdtempSync(join(tmpdir(), 'wololo-tokens-'));
+  const home = mkdtempSync(join(tmpdir(), 'wololo-home-'));
+  writeFileSync(join(root, '.mcp.json'), JSON.stringify({ mcpServers: { wololo: { command: 'wololo', args: ['mcp'] } } }));
+  writeFileSync(join(home, '.claude.json'), JSON.stringify({ mcpServers: { blender: {} }, projects: { [root]: { mcpServers: { pixellab: { type: 'http' } } }, 'D:/other': { mcpServers: { figma: {} } } } }));
+  mkdirSync(join(home, '.claude'));
+  writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify({ env: { CLAUDE_CODE_USE_BEDROCK: '1' }, enabledPlugins: { 'caveman@x': true }, hooks: { Stop: [] } }));
+  const was = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  process.env.HOME = process.env.USERPROFILE = home;
+  return { root, restore: () => Object.assign(process.env, was) };
+}
+
+test('headless Claude is lean: project settings, this project\'s MCP servers, core tools; auth survives', () => {
+  const { root, restore } = setup();
+  try {
+    const argv = agentArgv(defaultConfig(root), 'claude', 'do it', { root });
+    assert.equal(flag(argv, '--setting-sources'), 'project,local', 'no user plugins, hooks or global CLAUDE.md');
+    assert.ok(argv.includes('--strict-mcp-config'));
+    assert.deepEqual(Object.keys(JSON.parse(/** @type {string} */ (flag(argv, '--mcp-config'))).mcpServers).sort(), ['pixellab', 'wololo'], "the repo's and this project's servers; not the global blender or another project's figma");
+    const servers = JSON.parse(/** @type {string} */ (flag(argv, '--mcp-config'))).mcpServers;
+    assert.deepEqual(servers.wololo.args, ['mcp', '--tools', 'gate,verify,check,task note,queue add'], "only the wololo tools an agent uses: all ~50 schemas cost 7.6k tokens a turn");
+    assert.deepEqual(argv.slice(argv.indexOf('--tools') + 1, argv.indexOf('--tools') + 4), ['Bash', 'Read', 'Edit']);
+    assert.deepEqual(JSON.parse(/** @type {string} */ (flag(argv, '--settings'))), { env: { CLAUDE_CODE_USE_BEDROCK: '1' } }, 'auth settings kept, plugins and hooks not');
+    const full = agentArgv({ ...defaultConfig(root), autopilot: { ...defaultConfig(root).autopilot, lean: false } }, 'claude', 'do it', { root });
+    assert.ok(!full.includes('--setting-sources') && !full.includes('--tools'), 'lean: false starts it like your own sessions');
+  } finally {
+    restore();
+  }
+});
+
+test('roles pick a model per agent CLI and a thinking level; the rest keep the defaults', () => {
+  const { root, restore } = setup();
+  try {
+    const config = defaultConfig(root);
+    config.autopilot.models = { claude: 'opus' };
+    config.autopilot.roles = { verifier: { models: { claude: 'haiku' }, thinking: 'low' }, judge: { thinking: 'high' } };
+    assert.equal(roleOf('verifier (edge cases and invalid input) · Add login'), 'verifier');
+    assert.throws(() => roleOf('reviewer'), /unknown agent role/, 'a role without an id cannot ship');
+    const v = agentArgv(config, 'claude', 'p', { root, role: 'verifier (edge cases)' });
+    assert.equal(flag(v, '--model'), 'haiku');
+    assert.equal(flag(v, '--effort'), 'low');
+    const j = agentArgv(config, 'claude', 'p', { role: 'judge · Art pass' });
+    assert.equal(flag(j, '--model'), 'opus', 'no model for the judge: the harness default');
+    assert.equal(flag(j, '--effort'), 'high');
+    const b = agentArgv(config, 'claude', 'p', { role: 'builder' });
+    assert.equal(flag(b, '--model'), 'opus');
+    assert.equal(flag(b, '--effort'), undefined);
+    const omp = agentArgv(config, 'omp', 'p', { role: 'verifier' });
+    assert.ok(!omp.some((a) => a.includes('haiku')), "the verifier's Claude model is never handed to omp");
+    assert.equal(flag(omp, '--thinking'), 'low', 'the thinking level applies to any agent');
+    config.autopilot.roles.verifier = { models: { claude: 'haiku', omp: 'local-gpu/muse-glimmer' } };
+    assert.ok(agentArgv(config, 'omp', 'p', { role: 'verifier' }).includes('--model=local-gpu/muse-glimmer'));
+  } finally {
+    restore();
+  }
+});
+
+test('a parallel worker gets one --settings: its peer hooks and the lean auth settings together', () => {
+  const { root, restore } = setup();
+  process.env.WOLOLO_WORKER = 'step-1';
+  try {
+    const argv = agentArgv(defaultConfig(root), 'claude', 'p', { root });
+    assert.equal(argv.filter((a) => a === '--settings').length, 1);
+    const s = JSON.parse(/** @type {string} */ (flag(argv, '--settings')));
+    assert.ok(s.hooks.PreToolUse && s.env.CLAUDE_CODE_USE_BEDROCK);
+  } finally {
+    delete process.env.WOLOLO_WORKER;
+    restore();
+  }
+});
+
+test('autopilot.env reaches every agent process (a compressing proxy, a gateway)', async () => {
+  const { runAgent } = await import('../src/features/autopilot/agent.js');
+  const root = mkdtempSync(join(tmpdir(), 'wololo-env-'));
+  const { spawnSync } = await import('node:child_process');
+  spawnSync('git', ['init', '-q'], { cwd: root });
+  const out = join(root, 'env.txt');
+  const config = defaultConfig(root);
+  config.autopilot.env = { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' };
+  await runAgent(/** @type {any} */ ({ root, config }), [process.execPath, '-e', `require('fs').writeFileSync(${JSON.stringify(out)}, process.env.ANTHROPIC_BASE_URL + ' ' + process.env.WOLOLO_AGENT)`], 'builder', () => {});
+  assert.equal(readFileSync(out, 'utf8'), 'http://127.0.0.1:8787 1');
+});
+
+test('the schema lists exactly the roles autopilot starts, and a misspelled role is a config error', async () => {
+  const { readFileSync, writeFileSync, mkdtempSync } = await import('node:fs');
+  const { loadConfig } = await import('../src/core/config.js');
+  const schema = JSON.parse(readFileSync('schema/wololo.config.schema.json', 'utf8'));
+  assert.deepEqual(Object.keys(schema.properties.autopilot.properties.roles.properties), [...ROLES]);
+  const root = mkdtempSync(join(tmpdir(), 'wololo-roles-'));
+  writeFileSync(join(root, 'wololo.config.json'), JSON.stringify({ autopilot: { roles: { verifiers: { thinking: 'low' } } } }));
+  assert.throws(() => loadConfig(root), /unknown key "verifiers"/);
+  writeFileSync(join(root, 'wololo.config.json'), JSON.stringify({ autopilot: { roles: { verifier: { model: 'haiku' } } } }));
+  assert.throws(() => loadConfig(root), /unknown key "model"/, 'models are per agent CLI: {"models": {"claude": "haiku"}}');
+});
+
+test('autopilot measure runs the real autopilot command, answering once in JSON, and reads the first turn', async () => {
+  const { measureArgv, firstTurnTokens } = await import('../src/features/autopilot/measure.js');
+  const argv = ['claude', '-p', 'x', '--tools', 'Bash', '--model', 'opus', '--output-format', 'stream-json', '--verbose'];
+  assert.deepEqual(measureArgv(argv, 'haiku'), ['claude', '-p', 'x', '--tools', 'Bash', '--model', 'haiku', '--output-format', 'json']);
+  assert.deepEqual(measureArgv(['claude', '-p', 'x'], 'haiku'), ['claude', '-p', 'x', '--model', 'haiku']);
+  assert.equal(firstTurnTokens(JSON.stringify({ usage: { input_tokens: 4, cache_read_input_tokens: 10000, cache_creation_input_tokens: 5076 } })), 15080);
+  assert.equal(firstTurnTokens('Error: unknown option'), undefined);
+});

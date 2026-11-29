@@ -17,6 +17,8 @@ import { gateFailures, log, runLoop } from './loop.js';
 import { count, setStatus, startStatus } from './status.js';
 import { VERSION } from '../../core/version.js';
 import { plan } from './plan.js';
+import { measureCommand } from './measure.js';
+import { leanLeavesOut } from '../../core/mcp-servers.js';
 import { runWorker } from './worker.js';
 import { tasteSample } from './taste.js';
 import { clean } from '../clean/clean.js';
@@ -94,13 +96,16 @@ export const commands = [
       startStatus(root, { goal, group: input.group, task: task && { id: task.id, title: task.title, started: new Date().toISOString() }, contextWindow: window, agentCli: agent, workers: config.autopilot.workers ?? 1, version: VERSION, stallMinutes: config.autopilot.stallMinutes ?? DEFAULT_STALL_MINUTES });
       log(`watch it live: ${config.bin} watch`);
       for (const problem of checkMcpFiles(ctx.root)) log(`warning: ${problem}`);
+      // lean agents do not get servers added for every project: say which, so a missing tool is never a mystery
+      const leftOut = !process.env.WOLOLO_WORKER && (config.autopilot.lean ?? true) ? leanLeavesOut(root, agent) : [];
+      if (leftOut.length) log(`lean agents leave out MCP servers added for every project: ${leftOut.join(', ')}. An agent that needs one: add it to .mcp.json, or set autopilot.lean to false`);
       // no rubric means no judge: nobody ever looks at what was built. Start from the default one.
       if (!process.env.WOLOLO_WORKER && !existsSync(wololoPath(root, 'rubric.json'))) {
         cpSync(templatePath('rubric.json'), wololoPath(root, 'rubric.json'));
         log('no .wololo/rubric.json: added the default one, so a judge scores intent, craft and how it looks');
       }
       // the goal's tools before anything is planned: two days of building around a missing image generator is the failure this stops
-      const blocked = goal && !process.env.WOLOLO_WORKER ? goalBlocker(root, goal, agent) : undefined;
+      const blocked = goal && !process.env.WOLOLO_WORKER ? goalBlocker(root, goal, agent, config.autopilot.lean ?? true) : undefined;
       if (blocked) {
         setStatus(root, { state: 'stopped', summary: blocked, agent: null });
         return { ok: false, summary: blocked, exitCode: 2 };
@@ -124,4 +129,5 @@ export const commands = [
       return r;
     },
   },
+  measureCommand,
 ];

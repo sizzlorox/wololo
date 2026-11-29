@@ -88,7 +88,8 @@ export function snapshot(root) {
  */
 export function dirty(root) {
   return listRepos(root).flatMap((r) =>
-    gitOut(repoDir(root, r), ['status', '--short', '--untracked-files=all', '--', '.', ':(exclude).wololo'])
+    // raw output, not gitOut: trimming took the leading space of " M path", and slice(3) then ate the path's first letter
+    (git(repoDir(root, r), ['status', '--short', '--untracked-files=all', '--', '.', ':(exclude).wololo']).stdout ?? '')
       .split('\n')
       .filter(Boolean)
       .map((l) => `${l.slice(0, 3)}${prefixed(r, l.slice(3))}`),

@@ -30,7 +30,7 @@ export const HARNESSES = /** @type {const} */ (['claude', 'codex', 'copilot', 'c
  * @property {string[]} ignore
  * @property {{ steps: VerifyStep[], timeoutSec: number }} verify
  * @property {{ minScore: number, requireJudgment: boolean }} gate
- * @property {{ agent: string, command?: string[], verifiers: number, maxIterations: number, workers?: number, models?: Record<string, string>, learn?: 'auto' | 'suggest' | 'off', hillClimb?: number, protectedBranches?: string[], base?: string, repos?: Record<string, { base?: string, verify?: VerifyStep[] }>, mergeCommand: string, contextWindow?: number, stuckAfter?: number, agentTimeoutMinutes?: number, stallMinutes?: number, gapRounds?: number, thinking?: string }} autopilot
+ * @property {{ agent: string, command?: string[], verifiers: number, maxIterations: number, workers?: number, models?: Record<string, string>, learn?: 'auto' | 'suggest' | 'off', hillClimb?: number, protectedBranches?: string[], base?: string, repos?: Record<string, { base?: string, verify?: VerifyStep[] }>, mergeCommand: string, contextWindow?: number, stuckAfter?: number, agentTimeoutMinutes?: number, stallMinutes?: number, gapRounds?: number, thinking?: string, lean?: boolean, roles?: Partial<Record<import('../features/autopilot/roles.js').Role, { models?: Record<string, string>, thinking?: string }>>, env?: Record<string, string> }} autopilot
  * @property {{ tools?: string[] }} [mcp]
  * @property {Source[]} sources
  * @property {{ provider: 'github' | 'none', setup: string[] }} ci

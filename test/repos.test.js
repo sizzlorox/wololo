@@ -81,3 +81,14 @@ test('listRepos finds a repo on disk without starting git: the TUI asks every fr
     syncBuiltinESMExports();
   }
 });
+
+test('dirty keeps the first path whole when it is a modified tracked file (a status line that starts with a space)', () => {
+  const root = workspace();
+  writeFileSync(join(root, 'frontend', 'README.md'), 'changed');
+  const lines = dirty(root);
+  assert.deepEqual(lines, [' M frontend/README.md']);
+  assert.equal(lines[0].slice(3), 'frontend/README.md');
+  const single = join(root, 'backend');
+  writeFileSync(join(single, 'README.md'), 'changed too');
+  assert.deepEqual(dirty(single).map((l) => l.slice(3)), ['README.md'], 'a single repo too');
+});

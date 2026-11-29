@@ -38,7 +38,7 @@ export async function annotate(ctx, agent, group) {
     workers: config.autopilot.workers ?? 1,
     rules: contextRules(config.autopilot.contextWindow),
   });
-  await runAgent(ctx, agentArgv(config, agent, prompt, { root }), 'annotator', log);
+  await runAgent(ctx, agentArgv(config, agent, prompt, { root, role: 'annotator' }), 'annotator', log);
   /** @type {Map<string, { deps?: unknown, touches?: unknown }>} */
   const given = new Map((readJson(path, /** @type {any} */ ({}))?.tasks ?? []).filter((/** @type {any} */ a) => typeof a?.id === 'string').map((/** @type {any} */ a) => [a.id, a]));
   if (!existsSync(path)) log('the annotator wrote nothing; the steps stay serial');

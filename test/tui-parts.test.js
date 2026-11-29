@@ -265,3 +265,95 @@ test('the goal form shows a long pasted goal wrapped over many lines, not one cu
     await done;
   }
 });
+
+test('a narrow terminal: the tab bar fits on one row and still shows the active tab; no line clears past its last column', async () => {
+  const { PassThrough } = await import('node:stream');
+  const { runApp } = await import('../src/features/tui/app.js');
+  const stdin = Object.assign(new PassThrough(), { isTTY: true, setRawMode() {} });
+  let frame = '';
+  const stdout = { columns: 50, rows: 12, write: (/** @type {string} */ s) => (s.includes('\x1b[?2026h') ? (frame = s) : 0) };
+  /** @param {string} title @returns {import('../src/features/tui/app.js').Screen} */
+  const screen = (title) => ({ id: title, title, load: () => 0, keys: () => [], render: () => ['body'], handle: () => {} });
+  const screens = ['Autopilot', 'Transcript', 'Board', 'Queue', 'Review', 'Learned', 'Health', 'Usage', 'Config', 'Commands'].map(screen);
+  const done = runApp(/** @type {any} */ ({ root: '.' }), { screens, tab: 'Config', io: /** @type {any} */ ({ stdin, stdout }), interval: 60 });
+  await new Promise((r) => setTimeout(r, 40));
+  try {
+    const body = frame.slice(frame.indexOf('\x1b[H') + 3);
+    const first = body.split('\n')[0].replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, '');
+    assert.ok(width(first) <= 50, `tab bar is ${width(first)} wide on a 50-column terminal: it wraps and shifts every row`);
+    assert.match(first, /Config/, 'the active tab stays in view');
+    // erase-to-end after a full-width line wipes the last column in xterm-like terminals (the right border)
+    assert.doesNotMatch(frame, /\x1b\[K\n/, 'lines are cleared before they are written, not after');
+  } finally {
+    stdin.write('q');
+    await done;
+  }
+});
+
+test('fit makes one line: a message carrying a pasted multi-line goal must not grow the frame', () => {
+  const c = painter(true);
+  for (const s of ['started: Finish it.\n\n1. Make it green.\r\n2. ship', c('33', 'a\nb')]) {
+    const out = fitTo(s, 40);
+    assert.ok(!/[\r\n]/.test(out), JSON.stringify(out));
+  }
+  assert.equal(fitTo('a\nb', 10), 'a b');
+});
+
+test('a resize whose signal never arrives: the TUI asks the terminal and redraws for its real size', async () => {
+  const { PassThrough } = await import('node:stream');
+  const { runApp } = await import('../src/features/tui/app.js');
+  const stdin = Object.assign(new PassThrough(), { isTTY: true, setRawMode() {} });
+  const { EventEmitter } = await import('node:events');
+  let frame = '';
+  let real = [193, 30];
+  // like Node's tty.WriteStream: columns/rows change only when _refreshSize asks the terminal (on
+  // SIGWINCH, normally), which then emits 'resize'
+  const stdout = Object.assign(new EventEmitter(), {
+    columns: 193,
+    rows: 30,
+    write: (/** @type {string} */ s) => (s.includes('\x1b[?2026h') ? (frame = s) : 0),
+  });
+  Object.assign(stdout, {
+    _refreshSize() {
+      if (real[0] === stdout.columns && real[1] === stdout.rows) return;
+      [stdout.columns, stdout.rows] = real;
+      stdout.emit('resize');
+    },
+  });
+  /** @type {import('../src/features/tui/app.js').Screen} */
+  const screen = { id: 's', title: 'S', load: () => 0, keys: () => [], render: (_d, _ui, w) => [`width ${w}`], handle: () => {} };
+  const done = runApp(/** @type {any} */ ({ root: '.' }), { screens: [screen], io: /** @type {any} */ ({ stdin, stdout }), interval: 60 });
+  await new Promise((r) => setTimeout(r, 30));
+  try {
+    real = [121, 30]; // the terminal shrank; its signal never arrives, and nobody presses a key
+    await new Promise((r) => setTimeout(r, 150));
+    assert.match(frame, /width 121\b/, 'redrawn for the size the terminal has, within the 50ms check');
+  } finally {
+    stdin.write('q');
+    await done;
+  }
+});
+
+test('after a resize the screen is repainted once more, for terminals that reflow it after the first redraw', async () => {
+  const { PassThrough } = await import('node:stream');
+  const { EventEmitter } = await import('node:events');
+  const { runApp } = await import('../src/features/tui/app.js');
+  const stdin = Object.assign(new PassThrough(), { isTTY: true, setRawMode() {} });
+  let frames = 0;
+  const stdout = Object.assign(new EventEmitter(), { columns: 120, rows: 30, write: (/** @type {string} */ s) => void (s.includes('\x1b[?2026h') && frames++) });
+  /** @type {import('../src/features/tui/app.js').Screen} */
+  const screen = { id: 's', title: 'S', load: () => 0, keys: () => [], render: () => ['same content'], handle: () => {} };
+  const done = runApp(/** @type {any} */ ({ root: '.' }), { screens: [screen], io: /** @type {any} */ ({ stdin, stdout }), interval: 60 });
+  await new Promise((r) => setTimeout(r, 30));
+  try {
+    stdout.columns = 90;
+    frames = 0;
+    stdout.emit('resize');
+    assert.equal(frames, 1, 'redrawn at once');
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal(frames, 2, 'and once more after the terminal settled, although nothing changed');
+  } finally {
+    stdin.write('q');
+    await done;
+  }
+});

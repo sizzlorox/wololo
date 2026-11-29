@@ -30,7 +30,9 @@
  * @typedef {object} HeadlessOpts
  * @property {number} [contextWindow]
  * @property {boolean} [tools]     false: a run that only answers (the splitter); harnesses that can turn tools off do
- * @property {string} [thinking]   reasoning level (autopilot.thinking), for harnesses that take one
+ * @property {string} [thinking]   reasoning level (autopilot.roles[role].thinking, else autopilot.thinking), for harnesses that take one
+ * @property {boolean} [lean]      load only what the project needs (autopilot.lean, default true), for harnesses that can
+ * @property {string} [root]       the project root
  */
 
 import { stringifyFrontmatter } from '../core/frontmatter.js';

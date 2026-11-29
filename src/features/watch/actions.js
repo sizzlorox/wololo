@@ -92,7 +92,8 @@ export async function act(key, v, ctx, text) {
   if (key === 'n') {
     if (!text?.trim()) return '';
     // check here, before launching: a run that stops at once in the background looked like nothing happened
-    const blocked = goalBlocker(ctx.root, text.trim(), (ctx.config ?? loadConfig(ctx.root)).autopilot.agent);
+    const { autopilot } = (ctx.config ?? loadConfig(ctx.root));
+    const blocked = goalBlocker(ctx.root, text.trim(), autopilot.agent, autopilot.lean ?? true);
     if (blocked) return blocked;
     run(['autopilot', '--goal', text.trim(), '--plan']);
     return `started: ${text.trim()}`;

@@ -109,7 +109,7 @@ export async function splitTask(ctx, agent, task, why) {
   const prompt = splitterPrompt(step, { window: windowLabel(window), maxSteps: MAX_STEPS, rules: contextRules(window), ...(window ? { size: stepSize(window) } : {}) });
   // Tool-free where the harness allows it: everything the splitter needs is in the prompt, and an
   // agent with tools on a small window goes exploring and runs out of room before it answers.
-  const r = await runAgent(ctx, agentArgv(config, agent, prompt, { tools: false, root }), 'splitter', log);
+  const r = await runAgent(ctx, agentArgv(config, agent, prompt, { tools: false, root, role: 'splitter' }), 'splitter', log);
 
   /** @type {{ title: string, body: string }[]} */
   let steps = (stepsFrom(r.stdout) ?? stepsFrom(r.raw) ?? [])

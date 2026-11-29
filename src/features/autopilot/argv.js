@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { ADAPTERS } from '../../adapters/index.js';
 import { loadConfig } from '../../core/config.js';
+import { roleOf } from './roles.js';
 
 /** @param {string} root @returns {Record<string, string> | undefined} */
 function currentModels(root) {
@@ -32,18 +33,39 @@ export function peerArgs(agent) {
 }
 
 /**
+ * Several `--settings` flags (lean auth settings, a parallel worker's peer hooks) become one: the
+ * CLI keeps only one of them.
+ * @param {string[]} argv
+ */
+function mergeSettings(argv) {
+  const at = argv.flatMap((a, i) => (a === '--settings' ? [i] : []));
+  if (at.length < 2) return argv;
+  const merged = at.reduce((o, i) => {
+    const s = JSON.parse(argv[i + 1]);
+    return { ...o, ...s, hooks: { ...o.hooks, ...s.hooks } };
+  }, /** @type {any} */ ({}));
+  if (!Object.keys(merged.hooks).length) delete merged.hooks;
+  return [...argv.filter((_, i) => !at.includes(i) && !at.includes(i - 1)), '--settings', JSON.stringify(merged)];
+}
+
+/**
  * The argv that runs one headless agent turn with this prompt.
  * @param {import('../../core/config.js').Config} config
  * @param {string} agent
  * @param {string} prompt
- * @param {{ tools?: boolean, root?: string }} [opts]  tools: false for a run that only answers;
- *   root: read the model from wololo.config.json now (the TUI can change it while autopilot runs)
+ * @param {{ tools?: boolean, root?: string, role?: string }} [opts]  tools: false for a run that only answers;
+ *   root: read the model from wololo.config.json now (the TUI can change it while autopilot runs);
+ *   role: the run's role id or label ("verifier (edge cases)"), picking autopilot.roles[role]: a cheaper model or less thinking for routine roles
  */
 export function agentArgv(config, agent, prompt, opts = {}) {
   if (config.autopilot.command?.length) return config.autopilot.command.map((a) => a.replaceAll('{prompt}', prompt));
   const adapter = ADAPTERS[agent];
   if (!adapter?.headless) throw new Error(`agent "${agent}" has no headless mode; set autopilot.command in wololo.config.json`);
-  // the file as it is now wins, including a model cleared back to the default
-  const model = ((opts.root && currentModels(opts.root)) || config.autopilot.models || {})[agent];
-  return [...adapter.headless(prompt, { contextWindow: config.autopilot.contextWindow, thinking: config.autopilot.thinking, ...opts }), ...(model && adapter.model ? adapter.model(model) : []), ...(adapter.stream ?? []), ...peerArgs(agent)];
+  const role = opts.role ? config.autopilot.roles?.[roleOf(opts.role)] : undefined;
+  // a role's model is per agent CLI, like autopilot.models: "haiku" means nothing to omp.
+  // The file as it is now wins, including a model cleared back to the default.
+  const model = role?.models?.[agent] ?? ((opts.root && currentModels(opts.root)) || config.autopilot.models || {})[agent];
+  const { role: _role, ...rest } = opts;
+  const headless = adapter.headless(prompt, { contextWindow: config.autopilot.contextWindow, thinking: role?.thinking ?? config.autopilot.thinking, lean: config.autopilot.lean ?? true, ...rest });
+  return mergeSettings([...headless, ...(model && adapter.model ? adapter.model(model) : []), ...(adapter.stream ?? []), ...peerArgs(agent)]);
 }

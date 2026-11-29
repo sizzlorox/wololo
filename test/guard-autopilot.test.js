@@ -12,7 +12,7 @@ test('a goal that needs an MCP server nobody configured stops before any agent r
   git(['commit', '-qm', 'brief']);
   const r = wololo(['autopilot', '--goal', 'Read BRIEF.md and add alpha', '--json']);
   assert.equal(r.code, 2, r.out + r.err);
-  assert.match(JSON.parse(r.out).summary, /not started: the goal needs the pixellab MCP server, but claude does not have it for this project\. Add it to \.mcp\.json or ~\/\.claude\.json/);
+  assert.match(JSON.parse(r.out).summary, /not started: the goal needs the pixellab MCP server, but claude does not have it for this project\. Add it to \.mcp\.json \(or `claude mcp add` in this project, without --scope user\)/);
   assert.deepEqual(prompts(), [], 'no agent spent anything');
 });
 

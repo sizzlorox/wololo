@@ -1,8 +1,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-/** MCP config files that agent CLIs read, relative to the repo root. */
-export const MCP_FILES = ['.mcp.json', '.cursor/mcp.json', '.vscode/mcp.json', '.gemini/settings.json'];
+import { MCP_FILES } from '../../core/mcp-servers.js';
+
+export { MCP_FILES };
 
 /**
  * Remote servers pasted as `claude mcp add name <url> -t http -H ...` often end up as a stdio `command`,

@@ -180,16 +180,24 @@ test('tools: what a goal and its steps need, what is configured, and whether a s
   const was = { USERPROFILE: process.env.USERPROFILE, HOME: process.env.HOME };
   process.env.USERPROFILE = process.env.HOME = home;
   try {
-    assert.deepEqual(missingServers(['pixellab'], p.root, 'omp'), ['pixellab']);
+    assert.deepEqual(missingServers(['pixellab'], p.root, 'omp', true), ['pixellab']);
     // set up for Claude Code, in another project and in this one: neither is omp's
     writeFileSync(join(home, '.claude.json'), JSON.stringify({ projects: { 'D:/elsewhere': { mcpServers: { pixellab: {} } }, [p.root]: { mcpServers: { pixellab: {} } } } }));
-    assert.deepEqual(missingServers(['pixellab'], p.root, 'omp'), ['pixellab'], "another CLI's server does not count");
-    assert.deepEqual(missingServers(['pixellab'], p.root, 'claude'), [], 'Claude Code has it for this project');
+    assert.deepEqual(missingServers(['pixellab'], p.root, 'omp', true), ['pixellab'], "another CLI's server does not count");
+    assert.deepEqual(missingServers(['pixellab'], p.root, 'claude', true), [], 'Claude Code has it for this project');
     writeFileSync(join(home, '.claude.json'), JSON.stringify({ projects: { 'D:/elsewhere': { mcpServers: { pixellab: {} } } } }));
-    assert.deepEqual(missingServers(['pixellab'], p.root, 'claude'), ['pixellab'], "another project's server does not count");
+    assert.deepEqual(missingServers(['pixellab'], p.root, 'claude', true), ['pixellab'], "another project's server does not count");
+    // added for every project: a full Claude Code run has it, a lean one does not (the check must agree with what the agent gets)
+    writeFileSync(join(home, '.claude.json'), JSON.stringify({ mcpServers: { pixellab: {} } }));
+    assert.deepEqual(missingServers(['pixellab'], p.root, 'claude', false), []);
+    assert.deepEqual(missingServers(['pixellab'], p.root, 'claude', true), ['pixellab'], 'lean leaves user-scope servers out, so the check does too');
+    const { leanLeavesOut } = await import('../src/core/mcp-servers.js');
+    assert.deepEqual(leanLeavesOut(p.root, 'claude'), ['pixellab']);
+    const { leanMcpServers } = await import('../src/adapters/claude.js');
+    assert.ok(!('pixellab' in leanMcpServers(p.root)), 'and the lean flags leave out exactly that');
     mkdirSync(join(home, '.omp', 'agent'), { recursive: true });
     writeFileSync(join(home, '.omp', 'agent', 'mcp.json'), JSON.stringify({ mcpServers: { PixelLab: { command: 'x' } } }));
-    assert.deepEqual(missingServers(['pixellab'], p.root, 'omp'), [], "found in omp's own settings");
+    assert.deepEqual(missingServers(['pixellab'], p.root, 'omp', true), [], "found in omp's own settings");
   } finally {
     Object.assign(process.env, was);
   }

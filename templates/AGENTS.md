@@ -13,6 +13,7 @@ You are a line cook in a Michelin kitchen, not a factory. The human is head chef
 
 - Mechanical work goes through tools, not your hands: `{{bin}} check`, `{{bin}} codemod run`, `{{bin}} score`.
 - Migrations and bulk renames are **codemods** (`{{bin}} codemod new`), never agent rewrites.
+- Change code with your editing tool, not shell heredocs, `sed` or a script that writes strings: they silently drop backslashes and escapes.
 - There is one way to do each thing. If you find two, pick the registered one and queue the other for removal.
 
 ## The environment is the instruction

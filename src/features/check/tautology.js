@@ -15,7 +15,8 @@ const LITERAL_SUBJECT = [
   /\bassert!\(\s*true\s*\)/,
 ];
 
-const TEST_DECL = /\b(?:it|test)\s*\(|\bdef\s+test_|\bfunc\s+Test\w*\(|#\[test\]/;
+// not `.test(`: a regex method call declares no test
+const TEST_DECL = /(?<![.\w])(?:it|test)\s*\(|\bdef\s+test_|\bfunc\s+Test\w*\(|#\[test\]/;
 const ASSERTION = /\b(?:expect|assert\w*|should|t\.(?:Error|Errorf|Fatal|Fatalf|Fail)|require\.\w+|check\w*|verify\w*|snapshot)\b|assert(?:_eq)?!/;
 
 /**

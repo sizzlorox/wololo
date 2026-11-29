@@ -1,0 +1,22 @@
+{
+  "$schema": "../../node_modules/wololo/schema/rule.schema.json",
+  "id": "no-lost-escapes",
+  "kind": "forbid",
+  "severity": "error",
+  "files": [
+    "**/*.{js,jsx,ts,tsx,mjs,cjs}"
+  ],
+  "pattern": "\\(/\\\\/g[,)]|/\\.\\([a-z0-9|]+\\)\\$/",
+  "why": "Code written through a shell heredoc, sed or a script string loses backslashes: /\\\\/g becomes /\\/g (a regex that never matches what was meant) and /\\.(png)$/ becomes /.(png)$/ (any character, not a dot). Both still parse, so only a test notices.",
+  "fix": "Write the escape back (/\\\\/g, /\\.(png|txt)$/), and change code with your editing tool, not shell heredocs or sed.",
+  "examples": {
+    "bad": [
+      { "path": "src/a.js", "content": "const k = p.replace(/\\/g, '/');\n" },
+      { "path": "src/b.js", "content": "const shots = files.filter((f) => /.(png|txt)$/.test(f));\n" }
+    ],
+    "good": [
+      { "path": "src/a.js", "content": "const k = p.replace(/\\\\/g, '/');\n" },
+      { "path": "src/b.js", "content": "const shots = files.filter((f) => /\\.(png|txt)$/.test(f));\n" }
+    ]
+  }
+}

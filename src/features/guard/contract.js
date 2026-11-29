@@ -23,7 +23,7 @@ import { allSteps } from '../verify/command.js';
 
 /** Test-runner and compiler configs: one line in them (an exclude, a lowered strictness) silently skips checks. */
 const RUNNER_CONFIGS = /^(vitest|vite|jest|playwright|cypress|karma|ava|mocha|babel)\.config\.[cm]?[jt]s$|^(tsconfig[\w.-]*\.json|pytest\.ini|tox\.ini|setup\.cfg|\.mocharc\.[\w]+|\.c8rc(\.json)?|\.nycrc(\.json)?)$/;
-const TEST_FILE = /(^|\/)(tests?|__tests__|spec)\/|[._-](test|spec)\.[cm]?[jt]sx?$|(^|\/)test_[^/]*\.py$|_test\.(py|go)$/;
+export const TEST_FILE = /(^|\/)(tests?|__tests__|spec)\/|[._-](test|spec)\.[cm]?[jt]sx?$|(^|\/)test_[^/]*\.py$|_test\.(py|go)$/;
 /** Calls that assert something, across the common runners. ponytail: a count, not a parse; an agent could swap one assertion for a weaker one and keep the count. */
 const ASSERTION = /\b(expect|assert(?:\.\w+)?|assert_eq!?|assert_ne!?|assert!|t\.(?:is|deepEqual|true|false|throws)|should)\s*\(|^[ \t]*assert[ \t]+[^\s=(]/gm;
 

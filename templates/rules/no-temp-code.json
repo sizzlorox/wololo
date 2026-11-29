@@ -1,0 +1,22 @@
+{
+  "$schema": "../../node_modules/wololo/schema/rule.schema.json",
+  "id": "no-temp-code",
+  "kind": "forbid",
+  "severity": "error",
+  "files": [
+    "**/*.{js,jsx,ts,tsx,mjs,cjs,py,go,rs}"
+  ],
+  "pattern": "(?://|/\\*|#)\\s*TEMP(?:ORARY)?\\b",
+  "flags": "m",
+  "why": "Debug logging and probes added to measure something are easy to forget, and they ship. Marked TEMP, they cannot: the stop check refuses to finish while one is left.",
+  "fix": "Remove the temporary code (and anything it set up, like an env var in a test runner) before finishing. Mark every probe you add with a // TEMP comment so this rule finds it.",
+  "examples": {
+    "bad": [
+      { "path": "src/a.js", "content": "// TEMP instrumentation: log stalls\nappendFileSync(log, ms + '\\n');\n" },
+      { "path": "src/b.py", "content": "# TEMPORARY: print timings\nprint(t)\n" }
+    ],
+    "good": [
+      { "path": "src/a.js", "content": "// temperature in kelvin\nconst t = 300;\n" }
+    ]
+  }
+}

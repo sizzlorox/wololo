@@ -144,7 +144,7 @@ export async function learn(ctx, agent, log) {
   const path = statePath(root, 'learn-draft.json');
   ensureDir(statePath(root));
   rmSync(path, { force: true });
-  await runAgent(ctx, agentArgv(config, agent, drafterPrompt(p, { path }), { root }), 'skill writer', log);
+  await runAgent(ctx, agentArgv(config, agent, drafterPrompt(p, { path }), { root, role: 'skill writer' }), 'skill writer', log);
   let draft = null;
   try {
     draft = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null;
