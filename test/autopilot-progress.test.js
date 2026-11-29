@@ -131,6 +131,27 @@ if (prompt.includes('You are the builder')) {
   assert.match(r.err, /speculative decoding/i, 'says what to change on the server');
 });
 
+test('a Claude agent waiting on a hung command is a stall: its heartbeats are not progress', () => {
+  // claude -p prints a tool_progress heartbeat every 30s while a Bash call runs; a hung test suite
+  // once kept a planner "making progress" for 15 minutes until a human killed the suite
+  const hung = `
+const prompt = process.argv[2];
+const say = (e) => process.stdout.write(JSON.stringify(e) + '\\n');
+if (prompt.includes('You are the builder')) {
+  say({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'npx vitest run' } }] } });
+  let n = 0;
+  setInterval(() => say({ type: 'tool_progress', tool_use_id: 't1-heartbeat-' + ++n, tool_name: 'Bash', elapsed_time_seconds: n * 30, heartbeat: true }), 200);
+}`;
+  writeFileSync(join(scratch, 'agent.cjs'), hung);
+  setup({ stallMinutes: 0.02, stuckAfter: 1 });
+  const started = Date.now();
+  const r = wololo(['autopilot', '--goal', 'Add alpha']);
+  assert.ok(Date.now() - started < 30_000, 'killed long before the 45m limit');
+  assert.equal(r.code, 1);
+  assert.match(r.err, /builder stalled: no progress for 0\.02m/);
+  assert.match(r.out + r.err, /npx vitest run/, 'says which command it hung on');
+});
+
 test('an agent stuck compacting (overflow, compact, overflow…) is killed at once and a fresh builder continues', () => {
   const loop = `
 const fs = require('node:fs');

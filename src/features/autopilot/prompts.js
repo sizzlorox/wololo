@@ -109,6 +109,7 @@ export function plannerPrompt(bin, goal, planPath, opts) {
     goal,
     '',
     'Read just enough of the repo to understand it (search, do not read everything), then split the goal into small, ordered steps.',
+    'Do not run the test suite, the build or the app: knowing that they fail is enough to plan the step that fixes them, and the steps you plan run them (each one is checked by the gate). A suite that hangs would only cost you the plan.',
     ...(opts.window
       ? [
           'Do not browse the web, fetch docs or research now: your context is small. If the goal needs research (a game, an engine, an API), make it the first step(s), each writing short notes to docs/notes/<topic>.md (under 100 lines) that later steps read.',

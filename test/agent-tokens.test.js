@@ -109,6 +109,14 @@ test('the schema lists exactly the roles autopilot starts, and a misspelled role
   assert.throws(() => loadConfig(root), /unknown key "model"/, 'models are per agent CLI: {"models": {"claude": "haiku"}}');
 });
 
+test('the planner plans from what it reads; it does not run the suite, the build or the app', async () => {
+  // a planner ran a hung test suite again and again, 25 turns and 1.2M tokens without a plan
+  const { plannerPrompt } = await import('../src/features/autopilot/prompts.js');
+  const p = plannerPrompt('wololo', 'Finish the game', '.wololo/state/plan.json', { maxTasks: 30 });
+  assert.match(p, /Do not run the test suite, the build or the app/);
+  assert.match(p, /the steps you plan run them/);
+});
+
 test('autopilot measure runs the real autopilot command, answering once in JSON, and reads the first turn', async () => {
   const { measureArgv, firstTurnTokens } = await import('../src/features/autopilot/measure.js');
   const argv = ['claude', '-p', 'x', '--tools', 'Bash', '--model', 'opus', '--output-format', 'stream-json', '--verbose'];

@@ -172,6 +172,8 @@ export async function runAgent(ctx, argv, role, log, meta = {}) {
     if (a.tool) show({ calls: (shown.calls ?? 0) + 1, edits: (shown.edits ?? 0) + (EDIT_TOOL.test(a.tool) ? 1 : 0), idleSince: new Date(lastProgress).toISOString() });
     if (a.kind === 'compact' && a.say?.startsWith('compacting')) show({ compactions: (shown.compactions ?? 0) + 1 });
     if (a.kind === 'work') compactions = capped = 0;
+    // a heartbeat while a command runs is waiting on it: if the agent stalls, that command is what it hung on
+    if (a.kind === 'wait') waits++;
     if (a.tool && a.say) {
       // waiting on a background job (omp wait, claude BashOutput, sleep) is waiting on the last command it started
       if (WAIT_TOOL.test(a.tool) || /^(bash|shell): sleep\b/i.test(a.say)) waits++;
