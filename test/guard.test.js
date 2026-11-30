@@ -206,6 +206,15 @@ test('tools: what a goal and its steps need, what is configured, and whether a s
     writeFileSync(join(home, '.claude.json'), JSON.stringify({ projects: { 'D:/elsewhere': { mcpServers: { pixellab: {} } }, [p.root]: { mcpServers: { pixellab: {} } } } }));
     assert.deepEqual(missingServers(['pixellab'], p.root, 'omp', true), ['pixellab'], "another CLI's server does not count");
     assert.deepEqual(missingServers(['pixellab'], p.root, 'claude', true), [], 'Claude Code has it for this project');
+    // v-sim-v2: added for the main checkout, so a parallel worker's worktree of it (another path) has it too
+    const g = (/** @type {string[]} */ a) => spawnSync('git', a, { cwd: p.root, encoding: 'utf8' });
+    g(['add', '-A']);
+    g(['commit', '-qm', 'base']);
+    const tree = join(mkdtempSync(join(tmpdir(), 'wololo-wt-')), 'step-01');
+    assert.equal(g(['worktree', 'add', '-q', tree]).status, 0);
+    assert.deepEqual(missingServers(['pixellab'], tree, 'claude', true), [], "a worktree has its main checkout's servers");
+    const { leanMcpServers: lean } = await import('../src/adapters/claude.js');
+    assert.ok('pixellab' in lean(tree), 'and the agent there is given them');
     writeFileSync(join(home, '.claude.json'), JSON.stringify({ projects: { 'D:/elsewhere': { mcpServers: { pixellab: {} } } } }));
     assert.deepEqual(missingServers(['pixellab'], p.root, 'claude', true), ['pixellab'], "another project's server does not count");
     // added for every project: a full Claude Code run has it, a lean one does not (the check must agree with what the agent gets)
