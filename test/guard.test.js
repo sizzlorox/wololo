@@ -193,6 +193,9 @@ test('tools: what a goal and its steps need, what is configured, and whether a s
   assert.deepEqual(mcpMentions('The `pixellab` MCP server is configured. Use the MCP server figma too; via the MCP, nothing.'), ['pixellab', 'figma']);
   assert.deepEqual(stepTools({ title: 'Art pass: PixelLab vertical slice', body: 'manifest' }, ['pixellab']), ['pixellab'], 'the goal\'s tool, named by the step');
   assert.deepEqual(stepTools({ title: 'Pathfinding', tools: ['Postgres'] }, ['pixellab']), ['postgres']);
+  // v-sim-v2: a step that deletes fake art and makes the validator demand PixelLab ids names the tool
+  // without calling it; the step's own tools list (here: none) is the answer, not its wording
+  assert.deepEqual(stepTools({ title: 'Make the validator reject assets not from PixelLab', tools: [] }, ['pixellab']), []);
 
   const p = project();
   p.w('BRIEF.md', 'Art comes from the `pixellab` MCP server.');

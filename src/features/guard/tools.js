@@ -37,14 +37,17 @@ export function goalText(root, goal) {
 }
 
 /**
- * The MCP servers one step needs: those it lists, those it names with "MCP", and the goal's servers it mentions by name
+ * The MCP servers one step needs: the ones it lists, when it lists them; otherwise those it names with "MCP", and the goal's servers it mentions by name
  * ("Art pass: PixelLab vertical slice" when the brief says the pixellab MCP server is there for art).
  * @param {{ title: string, body?: string, tools?: string[] }} step @param {string[]} goalServers
  */
 export function stepTools(step, goalServers) {
+  // a step that lists its tools says which it calls; one that only mentions a tool (a validator that
+  // checks PixelLab ids) does not need it
+  if (Array.isArray(step.tools)) return [...new Set(step.tools.map((t) => t.toLowerCase()))];
   const text = `${step.title}\n${step.body ?? ''}`;
   const named = goalServers.filter((g) => norm(text).includes(norm(g)));
-  return [...new Set([...(step.tools ?? []).map((t) => t.toLowerCase()), ...mcpMentions(text), ...named])];
+  return [...new Set([...mcpMentions(text), ...named])];
 }
 
 /** @param {string[]} servers @param {string} root @param {string} agent @param {boolean} lean  autopilot.lean */

@@ -65,13 +65,14 @@ export async function plan(ctx, agent, goal) {
       ? (Array.isArray(s.deps) ? s.deps : []).map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= i).map((n) => id(n - 1))
       : i ? [id(i - 1)] : [];
     const touches = Array.isArray(s.touches) ? s.touches.filter((t) => typeof t === 'string' && t.trim()).map((t) => t.trim()) : [];
-    const tools = Array.isArray(s.tools) ? s.tools.filter((t) => typeof t === 'string' && t.trim()).map((t) => t.trim()) : [];
+    // an empty list is an answer (this step calls no tool), kept so the step's wording does not overrule it
+    const tools = Array.isArray(s.tools) ? s.tools.filter((t) => typeof t === 'string' && t.trim()).map((t) => t.trim()) : undefined;
     writeTask(root, {
       id: id(i),
       title,
       deps,
       touches,
-      ...(tools.length ? { tools } : {}),
+      ...(tools ? { tools } : {}),
       group,
       body: typeof s.body === 'string' ? s.body : '',
       status: 'todo',
