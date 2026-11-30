@@ -19,8 +19,9 @@ const SCRATCH_ARGS = new RegExp(`\\S*(?:${SCRATCH.source})\\S*`, 'gi');
  * @returns {string | undefined}
  */
 export function shellWaitProblem(command) {
-  const loop = /\b(?:until|while)\b([\s\S]*?)\bdo\b[\s\S]*?\bsleep\b/.exec(command);
-  if (!loop || !/\b(?:grep|tail|cat|test|wc)\b|\[\s/.test(loop[1] ?? '')) return undefined;
+  // any loop shape (until, while, for) that sleeps and reads a file or log each time round
+  const loop = /\b(?:until|while|for)\b[\s\S]*?\bdo\b[\s\S]*?\bdone\b/.exec(command)?.[0] ?? '';
+  if (!/\bsleep\b/.test(loop) || !/\b(?:grep|tail|cat|test|wc)\b|\[\s/.test(loop)) return undefined;
   return 'Do not poll a background run until it finishes: it uses up your time, and a run that hangs never says why. Run the specific test files for what you changed, in the foreground, with a timeout (e.g. `timeout 300 npx vitest run tests/x.test.ts`). Large suites run in the merge gate.';
 }
 

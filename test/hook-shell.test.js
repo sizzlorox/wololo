@@ -11,12 +11,16 @@ test('polling a background run is stopped; waiting for a server to come up is no
     'while ! test -f done.flag; do sleep 5; done',
     'while [ ! -s out.log ]; do sleep 2; done',
     'until tail -1 run.log | grep -q passed; do sleep 30; done',
+    // the same poll as a for loop: the next builder's way around the rule
+    'for i in $(seq 1 55); do grep -q "^exit" "C:/Users/x/AppData/Local/Temp/claude/abc/tasks/b1.output" && break; sleep 10; done',
+    'for i in {1..30}; do sleep 20; tail -3 /tmp/s3/out.log; done',
   ];
   for (const c of blocked) assert.match(shellWaitProblem(c) ?? '', /specific test files/, c);
   const allowed = [
     'until curl -sf http://localhost:5173 >/dev/null; do sleep 1; done',
     'npx vitest run tests/sim/settlement.test.ts',
     'grep -q EXIT /tmp/vt.log && echo done',
+    'for f in tests/renderer/*.test.ts; do timeout 300 npx vitest run "$f" 2>&1 | grep -E "Tests "; done',
     'sleep 2',
   ];
   for (const c of allowed) assert.equal(shellWaitProblem(c), undefined, c);
