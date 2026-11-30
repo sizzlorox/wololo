@@ -16,12 +16,19 @@ const SCRATCH_ARGS = new RegExp(`\\S*(?:${SCRATCH.source})\\S*`, 'gi');
  * spends its whole time limit waiting, and learns nothing when the run hangs (v-sim-v2, three times).
  * Loops that wait for a server (curl, nc) are fine: those come up in seconds.
  * @param {string} command
+ * @param {boolean} [background]  the harness runs it in the background (Claude's run_in_background)
  * @returns {string | undefined}
  */
-export function shellWaitProblem(command) {
-  // any loop shape (until, while, for) that sleeps and reads a file or log each time round
+export function shellWaitProblem(command, background = false) {
+  // a commit message describing a test run is not one
+  command = command.replace(/(?:\s-[a-zA-Z]*m|--message)[\s=]+(?:"(?:[^"\\]|\\.)*"|'[^']*')/g, '');
+  // the poll needs a test run in the background first: stop that, whatever the loop looks like later
+  const tests = /\b(?:vitest|jest|mocha|pytest|cargo\s+test|go\s+test|npm\s+(?:run\s+)?test|npx\s+playwright)\b/.test(command);
+  if (tests && (background || /(?:^|[^&])&\s*(?:$|\n|;)|\bnohup\b|\bstart\s+\/b\b|Start-Process/i.test(command)))
+    return 'Do not start a test run in the background: you would only wait on it. Run the specific test files for what you changed, in the foreground, with a timeout (e.g. `timeout 300 npx vitest run tests/x.test.ts`). Large suites run in the merge gate.';
+  // any loop shape (until, while, for) that waits (sleep, ping, timeout /t) and reads a file or log each time round
   const loop = /\b(?:until|while|for)\b[\s\S]*?\bdo\b[\s\S]*?\bdone\b/.exec(command)?.[0] ?? '';
-  if (!/\bsleep\b/.test(loop) || !/\b(?:grep|tail|cat|test|wc)\b|\[\s/.test(loop)) return undefined;
+  if (!/\bsleep\b|\bping\s+-[nc]\b|\btimeout\s+\/t\b|Start-Sleep/i.test(loop) || !/\b(?:grep|tail|cat|test|wc)\b|\[\s/.test(loop)) return undefined;
   return 'Do not poll a background run until it finishes: it uses up your time, and a run that hangs never says why. Run the specific test files for what you changed, in the foreground, with a timeout (e.g. `timeout 300 npx vitest run tests/x.test.ts`). Large suites run in the merge gate.';
 }
 

@@ -9,6 +9,7 @@ import { dirname, extname } from 'node:path';
  * @property {string} stderr
  * @property {number} ms
  * @property {boolean} timedOut
+ * @property {number} [reaped]  processes it left running that were killed (run with reap)
  */
 
 /**
@@ -24,7 +25,8 @@ export function sh(command, opts) {
 /**
  * Run argv without a shell (used for agent CLIs, where prompts must not be shell-interpreted).
  * @param {string[]} argv
- * @param {{ cwd: string, timeoutMs?: number, env?: NodeJS.ProcessEnv, input?: string, onData?: (chunk: string) => void, signal?: AbortSignal }} opts
+ * @param {{ cwd: string, timeoutMs?: number, env?: NodeJS.ProcessEnv, input?: string, onData?: (chunk: string) => void, signal?: AbortSignal, reap?: boolean }} opts
+ *   reap: when it ends, kill what it started that is still running (see reaper)
  * @returns {Promise<ExecResult>}
  */
 export function run(argv, opts) {
@@ -79,7 +81,7 @@ export function fromCmdShim(text, shimPath, exists = existsSync) {
 /**
  * @param {string} file
  * @param {string[]} args
- * @param {{ cwd: string, timeoutMs?: number, env?: NodeJS.ProcessEnv, input?: string, shell: boolean, onData?: (chunk: string) => void, signal?: AbortSignal }} opts
+ * @param {{ cwd: string, timeoutMs?: number, env?: NodeJS.ProcessEnv, input?: string, shell: boolean, onData?: (chunk: string) => void, signal?: AbortSignal, reap?: boolean }} opts
  * @returns {Promise<ExecResult>}
  */
 function spawnCapture(file, args, opts) {
@@ -94,9 +96,11 @@ function spawnCapture(file, args, opts) {
     let stdout = '';
     let stderr = '';
     let timedOut = false;
+    const watch = opts.reap ? reaper(child.pid) : undefined;
     const timer = opts.timeoutMs
       ? setTimeout(() => {
           timedOut = true;
+          watch?.sample(); // what is under it now, before the tree goes
           killTree(child.pid);
         }, opts.timeoutMs)
       : undefined;
@@ -115,10 +119,47 @@ function spawnCapture(file, args, opts) {
     });
     child.on('close', (code) => {
       if (timer) clearTimeout(timer);
-      resolve({ code: code ?? 1, stdout, stderr, ms: Date.now() - started, timedOut });
+      const reaped = watch?.reap() ?? 0;
+      resolve({ code: code ?? 1, stdout, stderr, ms: Date.now() - started, timedOut, ...(reaped ? { reaped } : {}) });
     });
     child.stdin.end(opts.input ?? '');
   });
+}
+
+/**
+ * Every process: id, parent, and when it started (so a reused id is not mistaken for the old process).
+ * @returns {{ pid: number, ppid: number, started: string }[]}
+ */
+export function processes() {
+  const out =
+    process.platform === 'win32'
+      ? spawnSync('powershell', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | % { "$($_.ProcessId) $($_.ParentProcessId) $($_.CreationDate.Ticks)" }'], { encoding: 'utf8', windowsHide: true }).stdout
+      : spawnSync('ps', ['-A', '-o', 'pid=,ppid=,lstart='], { encoding: 'utf8' }).stdout;
+  return (out ?? '').split('\n').flatMap((line) => {
+    const [p, pp, ...rest] = line.trim().split(/\s+/);
+    return Number(p) ? [{ pid: Number(p), ppid: Number(pp), started: rest.join(' ') }] : [];
+  });
+}
+
+/** A process and everything under it, from a processes() list. @param {number} pid @param {ReturnType<typeof processes>} list */
+export function descendants(pid, list) {
+  /** @type {Map<number, number[]>} */
+  const kids = new Map();
+  for (const p of list) kids.set(p.ppid, [...(kids.get(p.ppid) ?? []), p.pid]);
+  const all = [pid];
+  for (let i = 0; i < all.length; i++) all.push(...(kids.get(all[i]) ?? []).filter((k) => !all.includes(k)));
+  return all;
+}
+
+/** @param {number} pid */
+function killOne(pid) {
+  if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+  else
+    try {
+      process.kill(pid, 'SIGKILL');
+    } catch {
+      // already gone
+    }
 }
 
 /**
@@ -127,26 +168,38 @@ function spawnCapture(file, args, opts) {
  */
 export function killTree(pid) {
   if (!pid) return;
-  if (process.platform === 'win32') {
-    spawnSync('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore' });
-    return;
-  }
-  const ps = spawnSync('ps', ['-A', '-o', 'pid=,ppid='], { encoding: 'utf8' }).stdout ?? '';
-  /** @type {Map<number, number[]>} */
-  const kids = new Map();
-  for (const line of ps.split('\n')) {
-    const [p, pp] = line.trim().split(/\s+/).map(Number);
-    if (p && pp) kids.set(pp, [...(kids.get(pp) ?? []), p]);
-  }
-  const all = [pid];
-  for (let i = 0; i < all.length; i++) all.push(...(kids.get(all[i]) ?? []));
-  for (const p of all) {
-    try {
-      process.kill(p, 'SIGKILL');
-    } catch {
-      // already gone
-    }
-  }
+  if (process.platform === 'win32') return killOne(pid);
+  for (const p of descendants(pid, processes())) killOne(p);
+}
+
+/**
+ * Watch what a process spawns, to kill what outlives it: an agent that started a test run in the
+ * background and then ended (or was cut off) left 96 vitest workers running in v-sim-v2.
+ * ponytail: sampled every 30s, so something started and orphaned between samples is missed.
+ * @param {number | undefined} pid
+ */
+export function reaper(pid) {
+  /** @type {Map<number, string>} */
+  const seen = new Map();
+  const sample = () => {
+    if (!pid) return;
+    const list = processes();
+    const by = new Map(list.map((p) => [p.pid, p]));
+    for (const d of descendants(pid, list)) if (d !== pid) seen.set(d, by.get(d)?.started ?? '');
+  };
+  const timer = setInterval(sample, 30_000);
+  timer.unref();
+  return {
+    sample,
+    /** Kill each process seen under it that is still running (the same process: same start time). @returns {number} how many */
+    reap() {
+      clearInterval(timer);
+      const alive = new Map(processes().map((p) => [p.pid, p.started]));
+      const left = [...seen].filter(([p, started]) => alive.get(p) === started);
+      for (const [p] of left) killOne(p);
+      return left.length;
+    },
+  };
 }
 
 /**

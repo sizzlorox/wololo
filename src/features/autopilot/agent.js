@@ -213,6 +213,7 @@ export async function runAgent(ctx, argv, role, log, meta = {}) {
     env: { ...ctx.config.autopilot.env, WOLOLO_AGENT: '1', ...(ctx.stage ? { WOLOLO_STAGE: ctx.stage } : {}) },
     timeoutMs: minutes > 0 ? minutes * 60_000 : undefined,
     signal: abort.signal,
+    reap: true,
     onData: (chunk) => {
       appendFileSync(raw, chunk);
       const lines = (pending + chunk).split(/\r?\n/);
@@ -223,6 +224,7 @@ export async function runAgent(ctx, argv, role, log, meta = {}) {
   if (pending) consume(pending);
   clearInterval(beat);
   clearInterval(watchdog);
+  if (r.reaped) log(`${role} left ${r.reaped} process(es) running (a background test run or server); stopped them`);
   setStatus(ctx.root, { agent: null });
   const failing = serverError ? ` Likely cause: the model server keeps failing: ${serverError}. ${serverHint(serverError)}` : '';
   if (circling) {

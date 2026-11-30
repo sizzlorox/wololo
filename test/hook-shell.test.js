@@ -14,8 +14,16 @@ test('polling a background run is stopped; waiting for a server to come up is no
     // the same poll as a for loop: the next builder's way around the rule
     'for i in $(seq 1 55); do grep -q "^exit" "C:/Users/x/AppData/Local/Temp/claude/abc/tasks/b1.output" && break; sleep 10; done',
     'for i in {1..30}; do sleep 20; tail -3 /tmp/s3/out.log; done',
+    // and the one after that: ping as a sleep
+    'for i in $(seq 1 55); do n=$(wc -l < /tmp/vt/s2.txt); [ "$n" -ge 8 ] && break; ping -n 11 127.0.0.1 >/dev/null; done; cat /tmp/vt/s2.txt',
+    // the poll needs a background run to start with
+    'npx vitest run > /tmp/vt.log 2>&1 &',
+    'nohup npm test > out.log 2>&1',
   ];
   for (const c of blocked) assert.match(shellWaitProblem(c) ?? '', /specific test files/, c);
+  assert.match(shellWaitProblem('npx vitest run tests/sim/settlement.test.ts > /tmp/s.log 2>&1', true) ?? '', /in the background/, "Claude's run_in_background");
+  assert.equal(shellWaitProblem('npx vite --port 5199', true), undefined, 'a dev server in the background is fine');
+  assert.equal(shellWaitProblem(`git commit -qm "fix: no background test runs (vitest &, nohup)" && git push`), undefined, 'a commit message is not a command');
   const allowed = [
     'until curl -sf http://localhost:5173 >/dev/null; do sleep 1; done',
     'npx vitest run tests/sim/settlement.test.ts',

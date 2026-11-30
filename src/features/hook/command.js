@@ -97,7 +97,7 @@ export const commands = [
 
       if (event === 'pre-shell') {
         const command = String(payload?.tool_input?.command ?? '');
-        const problem = shellEditProblem(command) ?? shellWaitProblem(command);
+        const problem = shellEditProblem(command) ?? shellWaitProblem(command, payload?.tool_input?.run_in_background === true);
         recordEvent(ctx.root, { type: 'hook', ok: !problem, harness, event });
         return problem ? feedback(harness, event, problem, payload) : { ok: true, summary: '', stdout: '', exitCode: 0 };
       }
