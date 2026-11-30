@@ -37,6 +37,8 @@ import { count, readStatus, setStatus } from './status.js';
 const board = Object.fromEntries(boardCommands.map((c) => [c.name, c]));
 /** Merge attempts (merger agent, then retry) before a step is blocked on a human. */
 const MERGE_ATTEMPTS = 2;
+/** Undoing a merge in the main checkout: only tracked changes were committed first, so untracked files are the person's. */
+const KEEP_UNTRACKED = { clean: false };
 
 /** Split steps reuse their parent's worktree and branch, so a part continues the parent's work. @param {string} id */
 const rootId = (id) => id.replace(/(-s\d+)+$/, '');
@@ -259,7 +261,7 @@ export async function runParallel(ctx, group, opts) {
       snapshot(t.title);
       const before = heads(root);
       let { problem, refused } = mergeIn();
-      if (refused || problem) resetTo(root, before); // a step lands in every repo or in none
+      if (refused || problem) resetTo(root, before, KEEP_UNTRACKED); // a step lands in every repo or in none
       if (problem) last = problem.conflicts.length ? `conflicts in ${problem.conflicts.slice(0, 5).join(', ')}${problem.conflicts.length > 5 ? ', …' : ''}` : `the merged result fails the gate (${(problem.failures ?? '').split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 2).join('; ').slice(0, 160)})`;
       if (refused) last = `git would not start the merge: ${refused}`;
       if (refused) {
@@ -276,7 +278,7 @@ export async function runParallel(ctx, group, opts) {
         if (gitOut(root, ['status', '--porcelain', '--', CONFIG_FILE])) git(root, ['commit', '-qm', 'wololo: verification grew with the project', '--', CONFIG_FILE]);
         const gate = await judgedGate(ctx, { goal: [t.title, t.body].filter(Boolean).join('\n\n'), base: before, spawn: (role, prompt) => runAgent(ctx, agentArgv(ctx.config, opts.agent, prompt, { root, role }), `${role} · ${t.title}`, log) });
         if (!gate.ok) {
-          resetTo(root, before); // uncommitted work was committed before the merge: this only undoes the merge
+          resetTo(root, before, KEEP_UNTRACKED); // uncommitted work was committed before the merge: this only undoes the merge
           // red on main already (a suite that hangs there too) is not this step's fault: no merger, land it
           const red = await alreadyRed(ctx, gate, JSON.stringify(before));
           const again = red ? mergeIn() : null;
@@ -285,7 +287,7 @@ export async function runParallel(ctx, group, opts) {
             log(`${t.title}: ${red.join(', ')} already failed on ${main} before this merge; landing it (${main} is still red on ${red.join(', ')})`);
             post(root, group, { from: 'wololo', title: 'wololo', text: `${main} fails ${red.join(', ')}, and did before "${t.title}" merged. A step that fixes it lands normally.` });
           } else {
-            if (again) resetTo(root, before);
+            if (again) resetTo(root, before, KEEP_UNTRACKED);
             problem = { conflicts: [], failures: clip(gateFailures(gate), failureBudget(ctx.config.autopilot.contextWindow)) };
           }
         }

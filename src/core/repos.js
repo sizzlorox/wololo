@@ -140,13 +140,15 @@ export function commitAll(root, message) {
 
 /**
  * Put every repo back to `base` (a heads() value), dropping changes since. For undoing an attempt.
- * @param {string} root @param {string} base
+ * clean: also delete untracked files. Only where everything was committed at `base` (an agent's
+ * attempt): in a person's checkout, untracked files are theirs.
+ * @param {string} root @param {string} base @param {{ clean?: boolean }} [opts]
  */
-export function resetTo(root, base) {
+export function resetTo(root, base, opts = {}) {
   for (const [r, sha] of Object.entries(parseBase(base))) {
     const d = repoDir(root, r);
     git(d, ['reset', '-q', '--hard', sha]);
-    git(d, ['clean', '-fdq']); // .wololo/state is gitignored: clean leaves it
+    if (opts.clean !== false) git(d, ['clean', '-fdq']); // .wololo/state is gitignored: clean leaves it
   }
 }
 

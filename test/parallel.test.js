@@ -155,7 +155,10 @@ if (prompt.includes('You are the planner')) {
   writeFileSync(join(repo, 'broken'), 'main is red before any step\n');
   writeFileSync(join(repo, 'package.json'), JSON.stringify({ name: 'demo', scripts: { test: `node -e "process.exit(require('fs').existsSync('broken')?1:0)"` } }));
   setup({ workers: 2, gapRounds: 0, verifiers: 0 }, { verify: { steps: [{ name: 'unit', run: 'node -e "0"' }, { name: 'test', run: 'npm test', when: 'merge' }] } });
+  // v-sim-v2 lost its rubric (and any new file not yet committed) every time a merge was undone
+  writeFileSync(join(repo, 'notes.md'), 'mine, not committed yet\n');
   const r = wololo(['autopilot', '--goal', 'flags', '--plan']);
+  assert.ok(existsSync(join(repo, 'notes.md')), 'undoing a merge leaves files the person has not committed');
   assert.ok(existsSync(join(repo, 'a.flag')), `a.flag merged into main\n${r.out}${r.err}`);
   assert.ok(!prompts().some((p) => p.includes('You are the merger')), 'no merger for a failure main already had');
   assert.match(r.out + r.err, /already failed on .* before this merge/);
