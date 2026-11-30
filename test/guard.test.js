@@ -56,6 +56,11 @@ test('compare: growing verification is fine; removing, rewriting or thinning it 
 test('assertions and scripts are counted the way runners spell them', () => {
   assert.equal(assertions("expect(a).toBe(1); assert.equal(b, 2); assert.ok(c);\n  assert x == 1\nassert_eq!(a, b);"), 5);
   assert.equal(assertions('const expected = 1; // assertion-free'), 0);
+  // v-sim-v2 moved decade-long checks into describe.runIf(env): they stopped running, and the count did not drop
+  const runs = "it('a', () => { expect(a).toBe(1); });\n";
+  assert.equal(assertions(`${runs}describe.runIf(process.env.MODE === 'x')('slow', () => {\n  it('b', () => { expect(b).toBe(2); expect(c).toBe(3); });\n});\n`), 1);
+  assert.equal(assertions(`${runs}it.skip('b', () => { expect(b).toBe(2); });\nxit('c', () => { expect(c).toBe(3); });\ntest.skipIf(ci)('d', () => { assert.ok(d); });\n`), 1);
+  assert.equal(assertions(`${runs}describe.skip('e', () => { it('f', () => { expect(f).toBe(1); }); });\nit('g', () => { expect(g).toBe(1); });\n`), 2, 'only the skipped block drops out');
   assert.deepEqual(scriptsRun('npm run check && npm t', { check: 'pnpm lint && npm run unit', lint: 'eslint .', unit: 'vitest', test: 'node --test' }), { check: 'pnpm lint && npm run unit', lint: 'eslint .', unit: 'vitest', test: 'node --test' });
 });
 

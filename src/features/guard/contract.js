@@ -38,8 +38,35 @@ const read = (file) => {
   }
 };
 
-/** @param {string} text */
-export const assertions = (text) => (text.match(ASSERTION) ?? []).length;
+/** A test or suite that does not run, or runs only on a condition: it.skip, describe.runIf(…), xit, test.skipIf(…). */
+const NOT_RUN = /\b(?:(?:describe|it|test|suite)\.(?:skip|todo|runIf|skipIf)\b|x(?:it|describe|test)\s*\()/g;
+
+/**
+ * The text with every not-run block's body cut out: from the marker to the end of the first `{…}`
+ * after it, braces balanced. ponytail: braces in strings or comments inside the block can miscount.
+ * @param {string} text
+ */
+function runningPart(text) {
+  let out = '';
+  let at = 0;
+  for (const m of text.matchAll(NOT_RUN)) {
+    if ((m.index ?? 0) < at) continue; // nested in a block already cut
+    const open = text.indexOf('{', m.index);
+    if (open < 0) break;
+    let depth = 0;
+    let end = open;
+    for (; end < text.length; end++) {
+      if (text[end] === '{') depth++;
+      else if (text[end] === '}' && --depth === 0) break;
+    }
+    out += text.slice(at, m.index);
+    at = end + 1;
+  }
+  return out + text.slice(at);
+}
+
+/** Assertions that run: those in skipped or conditional tests do not count. @param {string} text */
+export const assertions = (text) => (runningPart(text).match(ASSERTION) ?? []).length;
 
 /**
  * package.json scripts a command runs, followed through scripts that run other scripts.
