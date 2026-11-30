@@ -38,6 +38,17 @@ test('anything else red (constraints, ratchet, coverage) still blocks', async ()
   assert.equal(await alreadyRed(ctx, gate([{ name: 'verify', ok: false, detail: [], failed: [] }]), 'sha1'), null);
 });
 
+test('a housekeeping commit (only .wololo/ files) keeps main known red; one that touches code does not', async () => {
+  // v-sim-v2: committing .wololo/generated.json before each merge made wololo re-prove a 40-minute red suite
+  const { carryRed } = await import('../src/features/autopilot/known-red.js');
+  const ctx = project();
+  markRed(ctx.root, ['suite'], 'old');
+  carryRed(ctx.root, 'old', 'new', ['.wololo/generated.json']);
+  assert.deepEqual(await alreadyRed(ctx, gate([verifyRed]), 'new'), ['suite'], 'carried: not run again');
+  carryRed(ctx.root, 'new', 'newer', ['.wololo/generated.json', 'src/sim.ts']);
+  assert.equal(await alreadyRed(ctx, gate([verifyRed]), 'newer'), null, 'code changed: checked again (and here it passes)');
+});
+
 test('main known red at this commit is not checked again (a hanging suite costs its whole timeout)', async () => {
   const ctx = project();
   markRed(ctx.root, ['suite'], 'sha2');

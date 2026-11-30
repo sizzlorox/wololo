@@ -11,6 +11,19 @@ export function markRed(root, names, at) {
 }
 
 /**
+ * Main moved from `from` to `to` by committing only wololo's own files (the uncommitted .wololo/
+ * changes committed before a merge): what was red at `from` is still red at `to`.
+ * @param {string} root @param {string} from @param {string} to @param {string[]} files  changed between them
+ */
+export function carryRed(root, from, to, files) {
+  if (!files.every((f) => f.startsWith('.wololo/'))) return;
+  /** @type {Record<string, string>} */
+  const known = readJson(file(root), {});
+  const red = Object.keys(known).filter((n) => known[n] === from);
+  if (red.length) markRed(root, red, to);
+}
+
+/**
  * The verify steps that made a merge gate red but were already red on main before the merge, or null
  * when the merge itself broke something. Only verify (and the rubric, which scores verify) may be red;
  * every failing step must fail on main too. Call with the checkout reset to main as it was (`base`).

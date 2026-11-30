@@ -1,7 +1,7 @@
 import { raise } from '../guard/lock.js';
 import { spawn } from '../../core/proc.js';
 import { git, gitOut } from '../../core/git.js';
-import { heads, listRepos, repoDir, resetTo } from '../../core/repos.js';
+import { heads, listRepos, parseBase, repoDir, resetTo } from '../../core/repos.js';
 import { refreshConfig } from './adopt.js';
 import { mirrorWorkspace } from './mirror.js';
 import { removeWorktree } from '../../core/worktree.js';
@@ -19,7 +19,7 @@ import { gateFailures, log, runLoop } from './loop.js';
 import { order, scaffoldIfUnverifiable } from './plan.js';
 import { mergerPrompt } from './prompts.js';
 import { judgedGate } from './climb.js';
-import { alreadyRed, markRed } from './known-red.js';
+import { alreadyRed, carryRed, markRed } from './known-red.js';
 import { largeSteps } from '../verify/command.js';
 import { overlaps } from './areas.js';
 import { overwritten, pickReady, waitReasons } from './schedule.js';
@@ -258,8 +258,15 @@ export async function runParallel(ctx, group, opts) {
       state(attempt ? `merging (attempt ${attempt + 1})` : 'merging');
       // Uncommitted work in the main checkout (a settings change, files a build regenerated) is
       // committed first, so neither the merge nor undoing it can touch it.
+      const pre = heads(root);
       snapshot(t.title);
       const before = heads(root);
+      if (pre !== before) {
+        const from = parseBase(pre);
+        const to = parseBase(before);
+        const files = Object.keys(to).flatMap((r) => (from[r] === to[r] ? [] : gitOut(repoDir(root, r), ['diff', '--name-only', from[r], to[r]]).split('\n').filter(Boolean).map((f) => (r === '.' ? f : `${r}/${f}`))));
+        carryRed(root, JSON.stringify(pre), JSON.stringify(before), files);
+      }
       let { problem, refused } = mergeIn();
       if (refused || problem) resetTo(root, before, KEEP_UNTRACKED); // a step lands in every repo or in none
       if (problem) last = problem.conflicts.length ? `conflicts in ${problem.conflicts.slice(0, 5).join(', ')}${problem.conflicts.length > 5 ? ', …' : ''}` : `the merged result fails the gate (${(problem.failures ?? '').split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 2).join('; ').slice(0, 160)})`;
