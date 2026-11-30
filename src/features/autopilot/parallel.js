@@ -19,6 +19,7 @@ import { gateFailures, log, runLoop } from './loop.js';
 import { order, scaffoldIfUnverifiable } from './plan.js';
 import { mergerPrompt } from './prompts.js';
 import { judgedGate } from './climb.js';
+import { alreadyRed, markRed } from './known-red.js';
 import { overlaps } from './areas.js';
 import { overwritten, pickReady, waitReasons } from './schedule.js';
 
@@ -219,6 +220,29 @@ export async function runParallel(ctx, group, opts) {
       mergeState[id] = s;
       publish();
     };
+    /**
+     * Merge the step's branch into every repo it is ahead in; on a conflict, abort and say where.
+     * @returns {{ problem: { conflicts: string[], failures?: string } | null, refused: string }}
+     */
+    const mergeIn = () => {
+      for (const r of repos.filter((x) => ahead(x, branch))) {
+        const d = repoDir(root, r);
+        const merge = () => git(d, ['merge', '--no-ff', '--no-edit', '-m', `Merge "${t.title}" (autopilot, parallel)`, branch]);
+        let m = merge();
+        // git refuses to start when the branch adds a file that exists untracked here: include those files too
+        const blocking = overwritten(m.stderr ?? '');
+        if (m.status !== 0 && blocking.length) {
+          snapshot(t.title, blocking.map((f) => (r === '.' ? f : `${r}/${f}`)));
+          m = merge();
+        }
+        if (m.status === 0) continue;
+        if (git(d, ['rev-parse', '-q', '--verify', 'MERGE_HEAD']).status !== 0) return { problem: null, refused: `${r === '.' ? '' : `${r}: `}${tail(m.stderr ?? '', 2)}` };
+        const conflicts = git(d, ['diff', '--name-only', '--diff-filter=U']).stdout.split('\n').filter(Boolean).map((f) => (r === '.' ? f : `${r}/${f}`));
+        git(d, ['merge', '--abort']);
+        return { problem: { conflicts }, refused: '' };
+      }
+      return { problem: null, refused: '' };
+    };
     /** What went wrong on the last attempt, for the human who has to finish it. */
     let last = '';
     for (let attempt = 0; attempt <= MERGE_ATTEMPTS; attempt++) {
@@ -233,29 +257,7 @@ export async function runParallel(ctx, group, opts) {
       // committed first, so neither the merge nor undoing it can touch it.
       snapshot(t.title);
       const before = heads(root);
-      /** @type {{ conflicts: string[], failures?: string } | null} */
-      let problem = null;
-      let refused = '';
-      for (const r of repos.filter((x) => ahead(x, branch))) {
-        const d = repoDir(root, r);
-        const merge = () => git(d, ['merge', '--no-ff', '--no-edit', '-m', `Merge "${t.title}" (autopilot, parallel)`, branch]);
-        let m = merge();
-        // git refuses to start when the branch adds a file that exists untracked here: include those files too
-        const blocking = overwritten(m.stderr ?? '');
-        if (m.status !== 0 && blocking.length) {
-          snapshot(t.title, blocking.map((f) => (r === '.' ? f : `${r}/${f}`)));
-          m = merge();
-        }
-        if (m.status === 0) continue;
-        if (git(d, ['rev-parse', '-q', '--verify', 'MERGE_HEAD']).status !== 0) {
-          refused = `${r === '.' ? '' : `${r}: `}${tail(m.stderr ?? '', 2)}`;
-          break;
-        }
-        const conflicts = git(d, ['diff', '--name-only', '--diff-filter=U']).stdout.split('\n').filter(Boolean).map((f) => (r === '.' ? f : `${r}/${f}`));
-        git(d, ['merge', '--abort']);
-        problem = { conflicts };
-        break;
-      }
+      let { problem, refused } = mergeIn();
       if (refused || problem) resetTo(root, before); // a step lands in every repo or in none
       if (problem) last = problem.conflicts.length ? `conflicts in ${problem.conflicts.slice(0, 5).join(', ')}${problem.conflicts.length > 5 ? ', …' : ''}` : `the merged result fails the gate (${(problem.failures ?? '').split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 2).join('; ').slice(0, 160)})`;
       if (refused) last = `git would not start the merge: ${refused}`;
@@ -274,7 +276,17 @@ export async function runParallel(ctx, group, opts) {
         const gate = await judgedGate(ctx, { goal: [t.title, t.body].filter(Boolean).join('\n\n'), base: before, spawn: (role, prompt) => runAgent(ctx, agentArgv(ctx.config, opts.agent, prompt, { root, role }), `${role} · ${t.title}`, log) });
         if (!gate.ok) {
           resetTo(root, before); // uncommitted work was committed before the merge: this only undoes the merge
-          problem = { conflicts: [], failures: clip(gateFailures(gate), failureBudget(ctx.config.autopilot.contextWindow)) };
+          // red on main already (a suite that hangs there too) is not this step's fault: no merger, land it
+          const red = await alreadyRed(ctx, gate, JSON.stringify(before));
+          const again = red ? mergeIn() : null;
+          if (red && again && !again.problem && !again.refused) {
+            markRed(root, red, JSON.stringify(heads(root)));
+            log(`${t.title}: ${red.join(', ')} already failed on ${main} before this merge; landing it (${main} is still red on ${red.join(', ')})`);
+            post(root, group, { from: 'wololo', title: 'wololo', text: `${main} fails ${red.join(', ')}, and did before "${t.title}" merged. A step that fixes it lands normally.` });
+          } else {
+            if (again) resetTo(root, before);
+            problem = { conflicts: [], failures: clip(gateFailures(gate), failureBudget(ctx.config.autopilot.contextWindow)) };
+          }
         }
       }
       if (!problem) {

@@ -137,6 +137,31 @@ if (prompt.includes('You are the planner')) {
   assert.match(git(['log', '--format=%s']).stdout, /fix: a and b together/);
 });
 
+test('a check main already fails is not the step\'s fault: the merge lands without a merger, and main is marked red', () => {
+  // v-sim-v2: the full suite hung on main, so every merge gate failed on it and woke a merger agent
+  writeFileSync(join(scratch, 'agent.cjs'), String.raw`
+const fs = require('node:fs');
+const { execSync } = require('node:child_process');
+const prompt = process.argv[2];
+fs.appendFileSync(process.env.PROMPT_LOG, JSON.stringify(prompt) + '\n');
+if (prompt.includes('You are the planner')) {
+  const path = /Write the plan to (\S+)/.exec(prompt)[1];
+  fs.writeFileSync(path, JSON.stringify({ tasks: [{ title: 'Add a', body: 'a', deps: [], touches: ['a.flag'] }] }));
+} else if (prompt.includes('You are the builder')) {
+  fs.writeFileSync('a.flag', '1\n');
+  execSync('git add -A && git commit -qm "feat: a"');
+}
+`);
+  writeFileSync(join(repo, 'broken'), 'main is red before any step\n');
+  writeFileSync(join(repo, 'package.json'), JSON.stringify({ name: 'demo', scripts: { test: `node -e "process.exit(require('fs').existsSync('broken')?1:0)"` } }));
+  setup({ workers: 2, gapRounds: 0, verifiers: 0 }, { verify: { steps: [{ name: 'unit', run: 'node -e "0"' }, { name: 'test', run: 'npm test', when: 'merge' }] } });
+  const r = wololo(['autopilot', '--goal', 'flags', '--plan']);
+  assert.ok(existsSync(join(repo, 'a.flag')), `a.flag merged into main\n${r.out}${r.err}`);
+  assert.ok(!prompts().some((p) => p.includes('You are the merger')), 'no merger for a failure main already had');
+  assert.match(r.out + r.err, /already failed on .* before this merge/);
+  assert.ok(readFileSync(join(repo, '.wololo', 'state', 'main-red.json'), 'utf8').includes('"test"'));
+});
+
 test("a worker's agent has wololo's hooks in its worktree, even when the generated files were never committed", () => {
   // v-sim-v2 switched to Claude and its .claude/ stayed uncommitted: worktrees (made from the last
   // commit) had no hooks, so worker agents ran without rule checks, stop checks or the shell guard

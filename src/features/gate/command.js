@@ -13,7 +13,7 @@ import { uncovered } from '../guard/coverage.js';
  * @param {{ judge?: Record<string, number>, base?: string, visual?: boolean }} [opts]  base: where this task started (a parallel worker's ratchet compares against it); visual: the step changes what people see
  */
 export async function runGate(ctx, opts = {}) {
-  /** @type {{ name: string, ok: boolean, detail: string[] }[]} */
+  /** @type {{ name: string, ok: boolean, detail: string[], failed?: string[] }[]} */
   const parts = [];
 
   const sync = runSync(ctx, { check: true });
@@ -26,6 +26,7 @@ export async function runGate(ctx, opts = {}) {
   parts.push({
     name: 'verify',
     ok: verify.ok,
+    failed: verify.results.filter((r) => !r.ok).map((r) => r.name),
     detail: verify.configured
       ? [
           ...verify.results.filter((r) => !r.ok).map((r) => `FAIL ${r.name}\n${r.output}`),

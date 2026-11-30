@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { loadConfig } from '../src/core/config.js';
+import { alreadyRed, markRed } from '../src/features/autopilot/known-red.js';
+
+// v-sim-v2: main's full test suite already hung, so every merge gate failed on it, sent an agent to
+// "reconcile" a failure the step did not cause, and blocked. A check red on main before the merge,
+// and still the only thing red after it, is not the step's fault.
+
+const FLAG = 'red.flag';
+function project() {
+  const root = mkdtempSync(join(tmpdir(), 'wololo-red-'));
+  const steps = [{ name: 'unit', run: 'node -e "0"' }, { name: 'suite', run: `node -e "process.exit(require('fs').existsSync('${FLAG}') ? 1 : 0)"` }];
+  writeFileSync(join(root, 'wololo.config.json'), JSON.stringify({ project: 't', harnesses: [], ci: { provider: 'none', setup: [] }, verify: { steps } }));
+  return /** @type {any} */ ({ root, config: loadConfig(root) });
+}
+const gate = (/** @type {any[]} */ parts) => ({ ok: false, parts });
+const verifyRed = { name: 'verify', ok: false, detail: ['FAIL suite\n...'], failed: ['suite'] };
+
+test('a check that also fails on main before the merge is pre-existing: the merge may land', async () => {
+  const ctx = project();
+  writeFileSync(join(ctx.root, FLAG), '');
+  assert.deepEqual(await alreadyRed(ctx, gate([verifyRed, { name: 'rubric', ok: false, detail: [] }]), 'sha1'), ['suite']);
+});
+
+test('a check green on main before the merge was broken by it: not pre-existing', async () => {
+  const ctx = project();
+  assert.equal(await alreadyRed(ctx, gate([verifyRed]), 'sha1'), null);
+});
+
+test('anything else red (constraints, ratchet, coverage) still blocks', async () => {
+  const ctx = project();
+  writeFileSync(join(ctx.root, FLAG), '');
+  assert.equal(await alreadyRed(ctx, gate([verifyRed, { name: 'constraints', ok: false, detail: ['x'] }]), 'sha1'), null);
+  assert.equal(await alreadyRed(ctx, gate([{ name: 'verify', ok: false, detail: [], failed: [] }]), 'sha1'), null);
+});
+
+test('main known red at this commit is not checked again (a hanging suite costs its whole timeout)', async () => {
+  const ctx = project();
+  markRed(ctx.root, ['suite'], 'sha2');
+  // the flag is absent, so running the check would pass: only the record can say red
+  assert.deepEqual(await alreadyRed(ctx, gate([verifyRed]), 'sha2'), ['suite']);
+  assert.equal(await alreadyRed(ctx, gate([verifyRed]), 'sha3'), null, 'another commit: checked again');
+  const file = join(ctx.root, '.wololo', 'state', 'main-red.json');
+  assert.ok(existsSync(file));
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).suite, 'sha2');
+  rmSync(ctx.root, { recursive: true, force: true });
+});
