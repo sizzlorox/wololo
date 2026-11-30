@@ -74,7 +74,13 @@ test('a file a step leaves out (--exclude, --ignore) is not part of the gate: ed
   const p = project();
   for (const f of ['slow', 'b', 'c']) p.w(`tests/${f}.test.ts`, "import { expect, it } from 'vitest';\nit('x', () => expect([1].length).toBe(1));\n");
   p.w('wololo.config.json', JSON.stringify({ project: 'p', harnesses: [], ci: { provider: 'none', setup: [] }, verify: { steps: [{ name: 'fast', run: 'npx vitest run --exclude "tests/slow.test.ts" --exclude=tests/b.test.ts --ignore tests/c.test.ts' }, { name: 'min', run: 'node verify.mjs' }] } }));
-  assert.deepEqual(Object.keys(contractOf(p.ctx()).files).sort(), ['verify.mjs', 'vitest.config.ts']);
+  const now = contractOf(p.ctx());
+  assert.deepEqual(Object.keys(now.files).sort(), ['verify.mjs', 'vitest.config.ts']);
+  // a lock taken before this counted them as gate files: they are not "deleted", their tests still count
+  const old = { ...now, files: { ...now.files, 'tests/slow.test.ts': 'h' } };
+  assert.deepEqual(compare(old, now).weakened, []);
+  const gone = { ...now, files: { ...now.files, 'scripts/check.mjs': 'h' } };
+  assert.match(compare(gone, now).weakened.join('\n'), /scripts\/check\.mjs, part of the gate, was deleted/, 'a gate script that is gone still counts');
   rmSync(p.root, { recursive: true, force: true });
 });
 

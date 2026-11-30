@@ -145,7 +145,10 @@ export function compare(locked, now) {
     else if (now.scripts[s] !== cmd) weakened.push(`script ${s} the gate runs was changed: ${cmd} → ${now.scripts[s]}`);
   }
   for (const [f, h] of Object.entries(locked.files)) {
-    if (!(f in now.files)) weakened.push(`${f}, part of the gate, was deleted`);
+    // a test file no step names any more (left out with --exclude) is still guarded by its assertion count below
+    if (!(f in now.files)) {
+      if (!(f in now.tests)) weakened.push(`${f}, part of the gate, was deleted`);
+    }
     else if (now.files[f] !== h) weakened.push(`${f}, part of the gate, was edited`);
   }
   for (const f of Object.keys(now.files)) if (!(f in locked.files)) added.push(f);
