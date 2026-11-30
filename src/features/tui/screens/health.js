@@ -71,7 +71,7 @@ export const health = {
       const weakened = items(gate.details ?? []).find((p) => p.head === 'FAIL ratchet')?.lines.filter((l) => l.trim() && !/^Verification only grows/.test(l)) ?? [];
       if (!weakened.length) return 'nothing is weakened now: the gate does not need an approval';
       app.confirm(`Accept a weaker gate? ${weakened.join('; ')}`, async () => {
-        const r = await app.exec(['verify', 'approve']);
+        const r = await app.exec(['verify', 'approve', '--yes']);
         return r.summary;
       });
       return;

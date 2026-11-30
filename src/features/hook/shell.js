@@ -12,6 +12,19 @@ const SCRATCH = /\$TEMP|\$TMPDIR|process\.env\.(?:TEMP|TMP|TMPDIR)|tmpdir\(\)|\/
 const SCRATCH_ARGS = new RegExp(`\\S*(?:${SCRATCH.source})\\S*`, 'gi');
 
 /**
+ * An agent that starts a long run in the background and loops until its log or a file says done
+ * spends its whole time limit waiting, and learns nothing when the run hangs (v-sim-v2, three times).
+ * Loops that wait for a server (curl, nc) are fine: those come up in seconds.
+ * @param {string} command
+ * @returns {string | undefined}
+ */
+export function shellWaitProblem(command) {
+  const loop = /\b(?:until|while)\b([\s\S]*?)\bdo\b[\s\S]*?\bsleep\b/.exec(command);
+  if (!loop || !/\b(?:grep|tail|cat|test|wc)\b|\[\s/.test(loop[1] ?? '')) return undefined;
+  return 'Do not poll a background run until it finishes: it uses up your time, and a run that hangs never says why. Run the specific test files for what you changed, in the foreground, with a timeout (e.g. `timeout 300 npx vitest run tests/x.test.ts`). Large suites run in the merge gate.';
+}
+
+/**
  * Why this shell command must not run, or undefined when it may.
  * @param {string} command
  * @returns {string | undefined}

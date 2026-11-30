@@ -1,6 +1,26 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { shellEditProblem } from '../src/features/hook/shell.js';
+import { shellEditProblem, shellWaitProblem } from '../src/features/hook/shell.js';
+
+// v-sim-v2, three times: an agent started the full suite in the background and polled its log
+// until the agent's 45 minutes ran out. The suite hung; the agent learned nothing.
+test('polling a background run is stopped; waiting for a server to come up is not', () => {
+  const blocked = [
+    `timeout 580 bash -c 'until grep -q "^EXIT" /tmp/vt.log; do sleep 10; done'`,
+    `until grep -q "^EXIT" /tmp/vt.log 2>/dev/null; do sleep 10; done; grep -vE "^\\s+at " /tmp/vt.log | tail -80`,
+    'while ! test -f done.flag; do sleep 5; done',
+    'while [ ! -s out.log ]; do sleep 2; done',
+    'until tail -1 run.log | grep -q passed; do sleep 30; done',
+  ];
+  for (const c of blocked) assert.match(shellWaitProblem(c) ?? '', /specific test files/, c);
+  const allowed = [
+    'until curl -sf http://localhost:5173 >/dev/null; do sleep 1; done',
+    'npx vitest run tests/sim/settlement.test.ts',
+    'grep -q EXIT /tmp/vt.log && echo done',
+    'sleep 2',
+  ];
+  for (const c of allowed) assert.equal(shellWaitProblem(c), undefined, c);
+});
 
 // The commands that lost escapes in one real session, and the ones that must keep working.
 test('editing code through the shell is stopped; running things and scratch files are not', () => {

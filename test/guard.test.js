@@ -107,7 +107,13 @@ test('the ratchet: the first run locks, growth raises the lock, weakening fails 
   assert.match(agent.stdout, /agents cannot approve/);
   assert.equal(ratchet(p.ctx()).ok, false);
 
-  const human = cli({ WOLOLO_AGENT: '' });
+  // v-sim-v2: approving one change silently accepted five others nobody had read
+  const look = cli({ WOLOLO_AGENT: '' });
+  assert.notEqual(look.status, 0, 'without --yes nothing is approved');
+  assert.match(JSON.parse(look.stdout).details.join('\n'), /lost assertions[\s\S]*--yes/, 'it lists what would be accepted, and how');
+  assert.equal(ratchet(p.ctx()).ok, false);
+
+  const human = spawnSync(process.execPath, [BIN, 'verify', 'approve', '--yes', '--json'], { cwd: p.root, encoding: 'utf8', env: { ...process.env, WOLOLO_AGENT: '' } });
   assert.equal(human.status, 0, human.stdout + human.stderr);
   assert.match(JSON.parse(human.stdout).details.join('\n'), /lost assertions/, 'approving shows what was accepted');
   assert.equal(ratchet(p.ctx()).ok, true, 'approved: the new contract is the lock');

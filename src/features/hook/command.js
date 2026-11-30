@@ -9,7 +9,7 @@ import { generatedPaths } from '../sync/manifest.js';
 import { computeTrust } from '../trust/compute.js';
 import { runVerify } from '../verify/command.js';
 import { testFirstQuestion } from './tdd.js';
-import { shellEditProblem } from './shell.js';
+import { shellEditProblem, shellWaitProblem } from './shell.js';
 
 /**
  * Pull file paths out of any harness's hook payload (Claude, Copilot, Cursor, Gemini…).
@@ -97,7 +97,7 @@ export const commands = [
 
       if (event === 'pre-shell') {
         const command = String(payload?.tool_input?.command ?? '');
-        const problem = shellEditProblem(command);
+        const problem = shellEditProblem(command) ?? shellWaitProblem(command);
         recordEvent(ctx.root, { type: 'hook', ok: !problem, harness, event });
         return problem ? feedback(harness, event, problem, payload) : { ok: true, summary: '', stdout: '', exitCode: 0 };
       }

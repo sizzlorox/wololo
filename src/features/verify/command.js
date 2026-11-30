@@ -154,14 +154,17 @@ commands.push({
 
 commands.push({
   name: 'verify approve',
-  summary: 'Accept the current verification as the new bar, after a change that weakened it (a step removed or changed, a gate script edited, tests deleted or thinned). Humans only.',
-  options: {},
-  async run(_input, ctx) {
+  summary: 'Accept the current verification as the new bar, after a change that weakened it (a step removed or changed, a gate script edited, tests deleted or thinned). Lists what it would accept; --yes accepts it. Humans only.',
+  options: { yes: { type: 'boolean', description: 'Accept every weakening listed (run without it first to read them)' } },
+  async run(input, ctx) {
     const no = notHuman();
     if (no) return { ok: false, summary: no, exitCode: 2 };
     const now = contractOf(ctx);
     const lock = readLock(ctx.root);
     const { weakened, added } = lock ? compare(lock.contract, now) : { weakened: [], added: [] };
+    // every pending weakening is accepted at once, so the person reads them all first
+    if (weakened.length && !input.yes)
+      return { ok: false, exitCode: 1, summary: `${weakened.length} weakening(s) pending; nothing approved yet`, details: [...weakened.map((w) => `would accept: ${w}`), 'Read each one. Put back what you did not mean to lose, then accept the rest: wololo verify approve --yes'], data: { weakened, added } };
     writeLock(ctx.root, now, 'human');
     return {
       ok: true,
