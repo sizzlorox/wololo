@@ -13,14 +13,37 @@ export function markRed(root, names, at) {
 /**
  * Main moved from `from` to `to` by committing only wololo's own files (the uncommitted .wololo/
  * changes committed before a merge): what was red at `from` is still red at `to`.
- * @param {string} root @param {string} from @param {string} to @param {string[]} files  changed between them
+ * @template [T=string]
+ * @param {string} root @param {string} from @param {string} to @param {T[]} files  changed between them
+ * @param {(f: T) => boolean} [housekeeping]  default: a path under .wololo/
  */
-export function carryRed(root, from, to, files) {
-  if (!files.every((f) => f.startsWith('.wololo/'))) return;
+export function carryRed(root, from, to, files, housekeeping = (f) => String(f).startsWith('.wololo/')) {
+  if (!files.every(housekeeping)) return;
   /** @type {Record<string, string>} */
   const known = readJson(file(root), {});
   const red = Object.keys(known).filter((n) => known[n] === from);
   if (red.length) markRed(root, red, to);
+}
+
+/**
+ * Two package-lock.json texts that differ only in wololo's own entry (updating wololo, a dev tool no
+ * test loads, rewrites it). Anything else, or a file that does not parse, is a real change.
+ * @param {string} a @param {string} b
+ */
+export function onlyWololoDiffers(a, b) {
+  /** @param {string} text */
+  const strip = (text) => {
+    const lock = JSON.parse(text);
+    delete lock.packages?.['node_modules/wololo'];
+    for (const k of ['dependencies', 'devDependencies']) delete lock.packages?.['']?.[k]?.wololo;
+    delete lock.dependencies?.wololo; // lockfile v1
+    return JSON.stringify(lock);
+  };
+  try {
+    return strip(a) === strip(b);
+  } catch {
+    return false;
+  }
 }
 
 /**

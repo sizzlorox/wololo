@@ -19,7 +19,7 @@ import { gateFailures, log, runLoop } from './loop.js';
 import { order, scaffoldIfUnverifiable } from './plan.js';
 import { mergerPrompt } from './prompts.js';
 import { judgedGate } from './climb.js';
-import { alreadyRed, carryRed, markRed } from './known-red.js';
+import { alreadyRed, carryRed, markRed, onlyWololoDiffers } from './known-red.js';
 import { largeSteps } from '../verify/command.js';
 import { overlaps } from './areas.js';
 import { overwritten, pickReady, waitReasons } from './schedule.js';
@@ -264,8 +264,11 @@ export async function runParallel(ctx, group, opts) {
       if (pre !== before) {
         const from = parseBase(pre);
         const to = parseBase(before);
-        const files = Object.keys(to).flatMap((r) => (from[r] === to[r] ? [] : gitOut(repoDir(root, r), ['diff', '--name-only', from[r], to[r]]).split('\n').filter(Boolean).map((f) => (r === '.' ? f : `${r}/${f}`))));
-        carryRed(root, JSON.stringify(pre), JSON.stringify(before), files);
+        const changed = Object.keys(to).flatMap((r) => (from[r] === to[r] ? [] : gitOut(repoDir(root, r), ['diff', '--name-only', from[r], to[r]]).split('\n').filter(Boolean).map((f) => ({ r, f }))));
+        const show = (/** @type {string} */ r, /** @type {string} */ sha, /** @type {string} */ f) => git(repoDir(root, r), ['show', `${sha}:${f}`]).stdout ?? '';
+        // wololo's own files, or a lockfile whose only change is wololo's entry
+        const housekeeping = (/** @type {{ r: string, f: string }} */ { r, f }) => f.startsWith('.wololo/') || (/(^|\/)package-lock\.json$/.test(f) && onlyWololoDiffers(show(r, from[r], f), show(r, to[r], f)));
+        carryRed(root, JSON.stringify(pre), JSON.stringify(before), changed, housekeeping);
       }
       let { problem, refused } = mergeIn();
       if (refused || problem) resetTo(root, before, KEEP_UNTRACKED); // a step lands in every repo or in none

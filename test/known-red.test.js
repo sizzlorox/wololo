@@ -49,6 +49,15 @@ test('a housekeeping commit (only .wololo/ files) keeps main known red; one that
   assert.equal(await alreadyRed(ctx, gate([verifyRed]), 'newer'), null, 'code changed: checked again (and here it passes)');
 });
 
+test('a lockfile change only in wololo\'s own entry is housekeeping; any other is not', async () => {
+  // v-sim-v2: updating wololo (a dev tool no test loads) rewrote package-lock.json before each merge
+  const { onlyWololoDiffers } = await import('../src/features/autopilot/known-red.js');
+  const lock = (/** @type {string} */ wololo, /** @type {string} */ vitest) => JSON.stringify({ lockfileVersion: 3, packages: { '': { devDependencies: { wololo: 'github:x/wololo#main', vitest: '^2' } }, 'node_modules/wololo': { resolved: `git+ssh://git@github.com/x/wololo.git#${wololo}` }, 'node_modules/vitest': { version: vitest } } });
+  assert.equal(onlyWololoDiffers(lock('aaa', '2.1.9'), lock('bbb', '2.1.9')), true);
+  assert.equal(onlyWololoDiffers(lock('aaa', '2.1.9'), lock('bbb', '2.2.0')), false, 'a test dependency changed too');
+  assert.equal(onlyWololoDiffers('not json', lock('a', '1')), false);
+});
+
 test('main known red at this commit is not checked again (a hanging suite costs its whole timeout)', async () => {
   const ctx = project();
   markRed(ctx.root, ['suite'], 'sha2');
