@@ -194,6 +194,7 @@ export function reaper(pid) {
     /** Kill each process seen under it that is still running (the same process: same start time). @returns {number} how many */
     reap() {
       clearInterval(timer);
+      if (!seen.size) return 0; // nothing seen under it: no need to list every process again
       const alive = new Map(processes().map((p) => [p.pid, p.started]));
       const left = [...seen].filter(([p, started]) => alive.get(p) === started);
       for (const [p] of left) killOne(p);
