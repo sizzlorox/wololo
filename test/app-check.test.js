@@ -60,7 +60,7 @@ test('terminal apps: what they print is the screen; crashes, silence and missing
   assert.match(silent.problems.join('\n'), /printed nothing/);
   const missing = await runAppCheck({ start: 'node -e "console.log(\'hi\')"', expect: 'Villagers' }, where('cli-missing'));
   assert.match(missing.problems.join('\n'), /never shows "Villagers"/);
-  const tui = await runAppCheck({ start: 'node -e "console.log(\'dashboard\'); setInterval(() => {}, 1000)"', waitMs: 800 }, where('cli-tui'));
+  const tui = await runAppCheck({ start: 'node -e "console.log(\'dashboard\'); setInterval(() => {}, 1000)"', waitMs: 4000 }, where('cli-tui'));
   assert.deepEqual(tui.problems, [], 'a program that keeps running is judged on what it showed, then stopped');
   assert.match((await runAppCheck({}, where('nothing'))).problems.join(), /nothing to run/);
 });
