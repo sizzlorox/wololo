@@ -67,6 +67,16 @@ test('hill-climbing is on by default (1 round); hillClimb 0 turns it off', () =>
   assert.equal(count('improver'), 1, 'one round by default');
 });
 
+test('steps people see climb by hillClimbVisual: quality there is not proven by a green gate', async () => {
+  // v-sim-v2: hillClimb 0 to save tokens, and its sprites and renderer stopped at "passes"
+  const { climbRounds } = await import('../src/features/autopilot/climb.js');
+  const a = /** @type {any} */ ({ hillClimb: 0, hillClimbVisual: 2 });
+  assert.equal(climbRounds(a, 'Render villager sprites from the PixelLab assets'), 2);
+  assert.equal(climbRounds(a, 'Make the settlement registry deterministic'), 0, 'logic steps keep hillClimb');
+  assert.equal(climbRounds(/** @type {any} */ ({ hillClimb: 0 }), 'Render villager sprites'), 0, 'unset: visual steps follow hillClimb');
+  assert.equal(climbRounds(/** @type {any} */ ({}), 'Render villager sprites'), 1, 'neither set: the default round');
+});
+
 test('hillClimb 0 runs no judge or improver', () => {
   writeFileSync(join(scratch, 'agent.cjs'), AGENT);
   setup({ verifiers: 0, gapRounds: 0, hillClimb: 0 });

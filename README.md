@@ -100,7 +100,7 @@ Agent tokens are almost all input: every turn re-sends the whole context. Output
 
 - **Lean agents (on by default).** Headless Claude Code loads only project settings, this project's MCP servers (wololo serving just the tools agents use) and core tools. That leaves out your plugins, hooks, global CLAUDE.md and personal skills. Measured in this repo: 51.6k → 15k tokens before the agent does anything, saved again on every turn. `wololo autopilot measure` measures your own setup with the real agent, and names the MCP servers lean leaves out. Auth settings (`env`, `apiKeyHelper`) are kept. `"lean": false` starts agents like your own sessions.
 - **A model and thinking level per role:** `"roles": {"verifier": {"models": {"claude": "haiku"}, "thinking": "low"}, "judge": {"models": {"claude": "sonnet"}}}`. Models are per agent CLI, like `autopilot.models`. The roles are planner, builder, fixer, verifier, judge, improver, merger, gap reviewer, annotator, splitter and skill writer; a misspelled role is a config error.
-- **Fewer agents per step.** Each agent pays the fixed cost and rebuilds its context. `verifiers: 0`, `hillClimb: 0` (a judge plus an improver each round), `gapRounds: 0` and `learn: "off"` (the skill writer) cut a step down to builder and fixers.
+- **Fewer agents per step.** Each agent pays the fixed cost and rebuilds its context. `verifiers: 0`, `hillClimb: 0` (a judge plus an improver each round; keep `hillClimbVisual` for steps people see), `gapRounds: 0` and `learn: "off"` (the skill writer) cut a step down to builder and fixers.
 - **A compressing proxy:** `"env": {"ANTHROPIC_BASE_URL": "http://127.0.0.1:8787"}` sends every agent through headroom or a similar proxy.
 
 ## Verification grows, never shrinks
@@ -151,6 +151,7 @@ The Transcript tab shows what is sent: prompts, tool results (including file con
 | `workers` | 1 | Steps built at once |
 | `learn` | auto | Learned skills: `auto`, `suggest` or `off` |
 | `hillClimb` | 1 | Rubric hill-climb rounds per step (0 = off) |
+| `hillClimbVisual` | `hillClimb` | Rounds for steps people see (UI, rendering, art): a green gate proves the app is not blank, the judge pushes it toward good. `hillClimb: 0` + `hillClimbVisual: 2` spends tokens only where looks matter |
 | `protectedBranches` | main, master, develop, stage, release/*, … | Branches autopilot never commits to; runs started on one branch out |
 | `base` | – | Single repo: the branch features start from. Required when it has more than one of main/master/develop |
 | `repos` | – | Workspace mode, per repo: `base` (required when ambiguous, as above) and `verify` (its checks) |

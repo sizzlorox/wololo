@@ -115,6 +115,16 @@ export async function judgedGate(ctx, o) {
   return runGate(ctx, { judge: judgedScores(ctx.root), base: o.base, visual: seenByPeople(o.goal ?? '') });
 }
 
+/**
+ * Hill-climb rounds for a step: autopilot.hillClimbVisual for steps people see (a green gate only
+ * proves the page is not blank, not that it looks good), else autopilot.hillClimb (default 1).
+ * @param {import('../../core/config.js').Config['autopilot']} autopilot @param {string} goal
+ */
+export function climbRounds(autopilot, goal) {
+  const rounds = autopilot.hillClimb ?? 1;
+  return seenByPeople(goal) ? (autopilot.hillClimbVisual ?? rounds) : rounds;
+}
+
 /** @param {string} bin @param {string} goal @param {{ id: string, question?: string, note: string }} c */
 export function improverPrompt(bin, goal, c) {
   return [
