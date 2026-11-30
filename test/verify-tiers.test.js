@@ -51,6 +51,21 @@ test('agents are told which checks are large, so they do not sit waiting on them
   assert.doesNotMatch(builderPrompt('wololo', 'Add x', { large: [] }), /Large checks/, 'nothing large: nothing said');
 });
 
+test('a merger fixing a step in its worktree gets a step gate too, and is told which checks are large', async () => {
+  // v-sim-v2: a merger spent its 45 minutes running the full suite that hangs; its fixer loop would have too
+  const { mergerPrompt } = await import('../src/features/autopilot/prompts.js');
+  const ctx = project([{ name: 'unit', run: 'node -e "0"' }, { name: 'fuzz', run: 'node -e "0"', when: 'merge' }]);
+  assert.deepEqual(ran(await runVerify({ ...ctx, stage: 'step' }, { record: false })), ['unit'], 'ctx.stage: an in-process loop in the worktree');
+  process.env.WOLOLO_STAGE = 'step';
+  try {
+    assert.deepEqual(ran(await runVerify(ctx, { record: false })), ['unit'], 'WOLOLO_STAGE: the gate an agent under that ctx runs');
+  } finally {
+    delete process.env.WOLOLO_STAGE;
+  }
+  const p = mergerPrompt('wololo', { title: 'x', main: 'main', conflicts: [], landed: [], large: [{ name: 'fuzz', why: 'when: merge' }] });
+  assert.match(p, /Large checks run in the merge gate, not by you: fuzz/);
+});
+
 test('inside a parallel worker the gate is a step gate by default; elsewhere it runs everything', async () => {
   const ctx = project([{ name: 'unit', run: 'node -e "0"' }, { name: 'fuzz', run: 'node -e "0"', when: 'merge' }]);
   process.env.WOLOLO_WORKER = 'step-1';

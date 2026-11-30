@@ -236,7 +236,7 @@ function peerLines(bin, p) {
 /**
  * A step's branch no longer merges cleanly into the main branch, or the merged result fails the gate.
  * @param {string} bin
- * @param {{ title: string, main: string, conflicts: string[], failures?: string, landed: string[] }} m
+ * @param {{ title: string, main: string, conflicts: string[], failures?: string, landed: string[], large?: { name: string, why: string }[] }} m
  */
 export function mergerPrompt(bin, m) {
   return [
@@ -251,6 +251,7 @@ export function mergerPrompt(bin, m) {
         ]
       : [`The branch merges, but the merged result fails the gate. \`git merge ${m.main}\` has been done here; fix the code so both this step and the landed steps work.`]),
     ...(m.failures ? ['', 'Gate output:', m.failures, ''] : []),
+    ...largeLine(bin, m.large),
     `Done when \`${bin} gate\` passes in this worktree and everything is committed. Do not start new features.`,
   ].join('\n');
 }

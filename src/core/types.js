@@ -36,6 +36,7 @@
  * @property {NodeJS.ProcessEnv} env
  * @property {(question: string, fallback?: string) => Promise<string>} [prompt]  Only set in an interactive terminal.
  * @property {(line: string) => void} [say]  Interactive-only progress text (never stdout).
+ * @property {'step' | 'merge'} [stage]  Which gate this is: step leaves large checks to the merge gate (verify's runVerify). Agents run under it inherit it as WOLOLO_STAGE.
  *
  * @typedef {object} Command
  * @property {string} name              Space separated, e.g. "queue add". MCP tool name replaces spaces with "_".

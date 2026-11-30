@@ -20,6 +20,7 @@ import { order, scaffoldIfUnverifiable } from './plan.js';
 import { mergerPrompt } from './prompts.js';
 import { judgedGate } from './climb.js';
 import { alreadyRed, markRed } from './known-red.js';
+import { largeSteps } from '../verify/command.js';
 import { overlaps } from './areas.js';
 import { overwritten, pickReady, waitReasons } from './schedule.js';
 
@@ -312,8 +313,10 @@ export async function runParallel(ctx, group, opts) {
         const inTree = git(w, ['merge', '--no-edit', mainOf(r)]);
         if (inTree.status !== 0) conflicts.push(...git(w, ['diff', '--name-only', '--diff-filter=U']).stdout.split('\n').filter(Boolean).map((f) => (r === '.' ? f : `${r}/${f}`)));
       }
-      const wctx = { ...ctx, root: dir };
-      await runAgent(wctx, agentArgv(ctx.config, opts.agent, mergerPrompt(ctx.config.bin, { title: t.title, main: mains(), conflicts, failures: problem.failures, landed }), { root: dir, role: 'merger' }), `merger · ${t.title}`, log);
+      // a step gate in the worktree, like the worker's: the large checks run when it merges again
+      /** @type {import('../../core/types.js').Ctx} */
+      const wctx = { ...ctx, root: dir, stage: 'step' };
+      await runAgent(wctx, agentArgv(ctx.config, opts.agent, mergerPrompt(ctx.config.bin, { title: t.title, main: mains(), conflicts, failures: problem.failures, landed, large: largeSteps(ctx) }), { root: dir, role: 'merger' }), `merger · ${t.title}`, log);
       const unfinished = repos.filter((r) => git(wt(id, r), ['rev-parse', '-q', '--verify', 'MERGE_HEAD']).status === 0);
       if (unfinished.length) {
         for (const r of unfinished) git(wt(id, r), ['merge', '--abort']);

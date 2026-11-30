@@ -107,7 +107,8 @@ export function contractOf(ctx, base) {
     for (const [name, cmd] of Object.entries(used)) c.scripts[`${key(join(s.cwd, 'package.json'))}#${name}`] = cmd;
     // files a command names (a verify script, a config passed with -c): editing one changes what the step checks
     for (const cmd of [run, ...Object.values(used)])
-      for (const t of cmd.split(/[\s"'=]+/)) if (/[\w-]\.[a-z]{1,5}$/i.test(t) && !/^https?:/.test(t)) addFile(s.cwd, t);
+      // a path a step leaves out (--exclude x, --ignore=x) is not one it runs
+      for (const t of cmd.replace(/--(?:exclude|ignore)(?:[\s=]+("[^"]*"|'[^']*'|\S+))/g, ' ').split(/[\s"'=]+/)) if (/[\w-]\.[a-z]{1,5}$/i.test(t) && !/^https?:/.test(t)) addFile(s.cwd, t);
   }
   addFile(root, `${WOLOLO_DIR}/rubric.json`);
   for (const [dir, src] of sources) {

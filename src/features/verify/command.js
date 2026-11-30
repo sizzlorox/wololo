@@ -75,7 +75,8 @@ export async function runVerify(ctx, opts) {
   let steps = every;
   if (opts.fast) steps = steps.filter((s) => s.fast);
   if (opts.steps?.length) steps = steps.filter((s) => opts.steps?.includes(s.name));
-  const stage = opts.stage ?? (process.env.WOLOLO_WORKER ? 'step' : 'merge');
+  const env = process.env.WOLOLO_STAGE;
+  const stage = opts.stage ?? ctx.stage ?? (env === 'step' || env === 'merge' ? env : process.env.WOLOLO_WORKER ? 'step' : 'merge');
   /** @type {Record<string, number>} */
   const timings = readJson(timingsFile(root), {});
   const slowMs = (config.verify.slowSec ?? SLOW_SEC) * 1000;

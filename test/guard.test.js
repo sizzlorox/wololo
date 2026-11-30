@@ -69,6 +69,15 @@ test('the contract of a real project: its steps, the scripts and files they run,
   rmSync(p.root, { recursive: true, force: true });
 });
 
+test('a file a step leaves out (--exclude, --ignore) is not part of the gate: editing it is not a weakening', () => {
+  // v-sim-v2: test-fast excluded slow suites by path, so each became a "gate script" and a fixture edit blocked the merge
+  const p = project();
+  for (const f of ['slow', 'b', 'c']) p.w(`tests/${f}.test.ts`, "import { expect, it } from 'vitest';\nit('x', () => expect([1].length).toBe(1));\n");
+  p.w('wololo.config.json', JSON.stringify({ project: 'p', harnesses: [], ci: { provider: 'none', setup: [] }, verify: { steps: [{ name: 'fast', run: 'npx vitest run --exclude "tests/slow.test.ts" --exclude=tests/b.test.ts --ignore tests/c.test.ts' }, { name: 'min', run: 'node verify.mjs' }] } }));
+  assert.deepEqual(Object.keys(contractOf(p.ctx()).files).sort(), ['verify.mjs', 'vitest.config.ts']);
+  rmSync(p.root, { recursive: true, force: true });
+});
+
 test('the ratchet: the first run locks, growth raises the lock, weakening fails until a human approves', () => {
   const p = project();
   assert.equal(ratchet(p.ctx()).ok, true, 'no lock yet: today is the baseline');

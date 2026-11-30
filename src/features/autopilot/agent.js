@@ -210,7 +210,7 @@ export async function runAgent(ctx, argv, role, log, meta = {}) {
   const r = await run(argv, {
     cwd: ctx.root,
     // marks everything the agent runs: it may raise the verification bar, never approve a lower one
-    env: { ...ctx.config.autopilot.env, WOLOLO_AGENT: '1' },
+    env: { ...ctx.config.autopilot.env, WOLOLO_AGENT: '1', ...(ctx.stage ? { WOLOLO_STAGE: ctx.stage } : {}) },
     timeoutMs: minutes > 0 ? minutes * 60_000 : undefined,
     signal: abort.signal,
     onData: (chunk) => {
