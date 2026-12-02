@@ -1,6 +1,6 @@
 import { commitsSince, dirty, heads, snapshot } from '../../core/repos.js';
 import { appendFileSync, writeFileSync } from 'node:fs';
-import { run } from '../../core/exec.js';
+import { reapOrphans, run } from '../../core/exec.js';
 import { ensureDir } from '../../core/files.js';
 import { rotate } from '../../core/rotate.js';
 import { statePath } from '../../core/state.js';
@@ -260,6 +260,10 @@ export async function runAgent(ctx, argv, role, log, meta = {}) {
   clearInterval(beat);
   clearInterval(watchdog);
   if (r.reaped) log(`${role} left ${r.reaped} process(es) running (a background test run or server); stopped them`);
+  // the reaper only sees what stayed in its tree; a step's worktree is wololo's, so anything left running
+  // from it with no parent is too (v-sim-v2: a vitest started through Git Bash, its chain broken)
+  const lost = process.env.WOLOLO_WORKER ? reapOrphans(ctx.root) : 0;
+  if (lost) log(`${role} left ${lost} orphaned process(es) running in its worktree; stopped them`);
   setStatus(ctx.root, { agent: null });
   const failing = serverError ? ` Likely cause: the model server keeps failing: ${serverError}. ${serverHint(serverError)}` : '';
   // back off while the API is down, so the next agents do not each sit out their time limit

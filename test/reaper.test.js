@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { processes, reaper } from '../src/core/exec.js';
+import { processes, reapOrphans, reaper } from '../src/core/exec.js';
 
 // v-sim-v2: builders started test runs in the background and ended; 96 vitest workers kept the PC busy.
 
@@ -20,6 +23,37 @@ test('what an agent started and left running is killed when the agent is gone', 
   assert.equal(watch.reap(), 1);
   await wait(1500);
   assert.ok(!alive(child), 'and was stopped');
+});
+
+test('an orphan running from a worktree is stopped; one with a live parent, or from elsewhere, is not', { timeout: 60_000 }, async () => {
+  // v-sim-v2: an agent's `npx vitest run` through Git Bash outlived the agent and the autopilot being
+  // killed: its parent chain was broken, so no tree kill reached it, and its 24 workers kept the CPU busy
+  const tree = mkdtempSync(join(tmpdir(), 'wololo-orphan-wt-'));
+  const other = mkdtempSync(join(tmpdir(), 'wololo-orphan-other-'));
+  // a launcher starts a detached child whose command line names the folder, prints its pid, and exits
+  const orphan = async (/** @type {string} */ dir) => {
+    const launcher = spawn(process.execPath, ['-e', `const c=require('child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)',${JSON.stringify(dir)}],{detached:true,stdio:'ignore'});c.unref();console.log(c.pid)`], { stdio: ['ignore', 'pipe', 'ignore'] });
+    const pid = await new Promise((resolve) => launcher.stdout.once('data', (d) => resolve(Number(String(d).trim()))));
+    await new Promise((r) => launcher.once('close', r));
+    return /** @type {number} */ (pid);
+  };
+  const lost = await orphan(tree);
+  const elsewhere = await orphan(other);
+  const parented = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)', tree], { stdio: 'ignore' });
+  try {
+    assert.equal(reapOrphans(tree), 1, 'only the orphan from the worktree');
+    await wait(1500);
+    assert.ok(!alive(lost), 'the orphan is gone');
+    assert.ok(alive(elsewhere), 'a process from another folder is not ours');
+    assert.ok(alive(/** @type {number} */ (parented.pid)), 'one whose parent is alive is still in use');
+  } finally {
+    parented.kill();
+    try {
+      process.kill(elsewhere);
+    } catch {
+      // gone
+    }
+  }
 });
 
 test('a process seen once but gone (or its id reused) is left alone', { timeout: 60_000 }, async () => {

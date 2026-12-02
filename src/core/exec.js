@@ -127,18 +127,38 @@ function spawnCapture(file, args, opts) {
 }
 
 /**
- * Every process: id, parent, and when it started (so a reused id is not mistaken for the old process).
- * @returns {{ pid: number, ppid: number, started: string }[]}
+ * Every process: id, parent, when it started (so a reused id is not mistaken for the old process)
+ * and its command line.
+ * @returns {{ pid: number, ppid: number, started: string, cmd: string }[]}
  */
 export function processes() {
-  const out =
-    process.platform === 'win32'
-      ? spawnSync('powershell', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | % { "$($_.ProcessId) $($_.ParentProcessId) $($_.CreationDate.Ticks)" }'], { encoding: 'utf8', windowsHide: true }).stdout
-      : spawnSync('ps', ['-A', '-o', 'pid=,ppid=,lstart='], { encoding: 'utf8' }).stdout;
+  const win = process.platform === 'win32';
+  const out = win
+    ? spawnSync('powershell', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | % { "$($_.ProcessId) $($_.ParentProcessId) $($_.CreationDate.Ticks) $($_.CommandLine)" }'], { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 }).stdout
+    : spawnSync('ps', ['-A', '-ww', '-o', 'pid=,ppid=,lstart=,args='], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).stdout;
+  // lstart is five words (Wed Dec  2 20:00:00 2026); the ticks one
+  const startWords = win ? 1 : 5;
   return (out ?? '').split('\n').flatMap((line) => {
     const [p, pp, ...rest] = line.trim().split(/\s+/);
-    return Number(p) ? [{ pid: Number(p), ppid: Number(pp), started: rest.join(' ') }] : [];
+    return Number(p) ? [{ pid: Number(p), ppid: Number(pp), started: rest.slice(0, startWords).join(' '), cmd: rest.slice(startWords).join(' ') }] : [];
   });
+}
+
+/**
+ * Stop processes started from `dir` (their command line names it) whose parent is gone: work an
+ * agent or a killed run left behind. Only for folders wololo owns (a step's worktree): it never
+ * judges whose a process in the person's own checkout is. Kills each orphan with what it started.
+ * @param {string} dir
+ * @returns {number} how many orphans were stopped
+ */
+export function reapOrphans(dir) {
+  const norm = (/** @type {string} */ s) => s.replace(/\\/g, '/').toLowerCase();
+  const here = norm(dir).replace(/\/$/, '');
+  const list = processes();
+  const pids = new Set(list.map((p) => p.pid));
+  const orphans = list.filter((p) => p.pid !== process.pid && !pids.has(p.ppid) && norm(p.cmd).includes(here));
+  for (const p of orphans) killTree(p.pid);
+  return orphans.length;
 }
 
 /** A process and everything under it, from a processes() list. @param {number} pid @param {ReturnType<typeof processes>} list */

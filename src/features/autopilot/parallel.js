@@ -1,5 +1,6 @@
 import { raise } from '../guard/lock.js';
 import { spawn } from '../../core/proc.js';
+import { reapOrphans } from '../../core/exec.js';
 import { git, gitOut } from '../../core/git.js';
 import { heads, listRepos, repoDir, resetTo } from '../../core/repos.js';
 import { refreshConfig } from './adopt.js';
@@ -143,6 +144,9 @@ export async function runParallel(ctx, group, opts) {
       parallel: { workers, main, running: [...running].map(([id, w]) => ({ id, title: w.title, started: w.started, dir: w.dir })), queue: unmerged.map((id) => ({ id, title: readTask(root, id)?.title ?? id, state: mergeState[id] ?? 'waiting' })), waiting: waitReasons(all(), { running: [...running.keys()], unmerged, workers }), hotspot: hotspot(all()) },
     });
   };
+  // a run that was killed leaves its agents' work running in the worktrees (tests, dev servers): stop it
+  const lost = existsSync(trees) ? reapOrphans(trees) : 0;
+  if (lost) log(`stopped ${lost} orphaned process(es) a stopped run left in ${trees}`);
   mkdirSync(statePath(root, 'claims'), { recursive: true });
   mkdirSync(statePath(root, 'workers'), { recursive: true });
 
