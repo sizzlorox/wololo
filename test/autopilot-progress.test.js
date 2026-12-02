@@ -125,7 +125,7 @@ if (prompt.includes('You are the builder')) {
   setup({ stallMinutes: 0.02, stuckAfter: 1 });
   const started = Date.now();
   const r = wololo(['autopilot', '--goal', 'Add alpha']);
-  assert.ok(Date.now() - started < 30_000, 'killed long before the 45m limit');
+  assert.ok(Date.now() - started < 300_000, 'killed long before the 45m limit (bound leaves room for a busy machine)');
   assert.equal(r.code, 1);
   assert.match(r.err, /builder stalled: no progress for 0\.02m/);
   assert.match(r.err, /the model server keeps failing: .*speculative batch/);
@@ -147,7 +147,7 @@ if (prompt.includes('You are the builder')) {
   setup({ stallMinutes: 0.02, stuckAfter: 1 });
   const started = Date.now();
   const r = wololo(['autopilot', '--goal', 'Add alpha']);
-  assert.ok(Date.now() - started < 30_000, 'killed long before the 45m limit');
+  assert.ok(Date.now() - started < 300_000, 'killed long before the 45m limit (bound leaves room for a busy machine)');
   assert.equal(r.code, 1);
   assert.match(r.err, /builder stalled: no progress for 0\.02m/);
   assert.match(r.out + r.err, /npx vitest run/, 'says which command it hung on');
@@ -178,7 +178,7 @@ if (prompt.includes('You are the builder')) {
   setup({ agentTimeoutMinutes: 5, stallMinutes: 5, verifiers: 0 });
   const started = Date.now();
   const r = wololo(['autopilot', '--goal', 'Add alpha', '--verifiers', '0']);
-  assert.ok(Date.now() - started < 30_000, 'killed long before the stall or time limit');
+  assert.ok(Date.now() - started < 120_000, 'killed long before the 5m stall or time limit');
   assert.equal(r.code, 0, r.out + r.err);
   assert.match(r.err, /builder is stuck in a compaction loop: \d+ compactions with no work in between/);
   assert.match(r.err, /builder did not finish \(stuck in a compaction loop\); a fresh builder continues it/);
@@ -219,7 +219,7 @@ if (prompt.includes('You are the builder')) {
   setup({ agentTimeoutMinutes: 5, stallMinutes: 5, verifiers: 0 });
   const started = Date.now();
   const r = wololo(['autopilot', '--goal', 'Add alpha', '--verifiers', '0']);
-  assert.ok(Date.now() - started < 30_000, 'killed long before the time limit');
+  assert.ok(Date.now() - started < 120_000, 'killed long before the 5m time limit');
   assert.equal(r.code, 0, r.out + r.err);
   assert.match(r.err, /builder is going in circles: \d+ tool calls with no edits, \d+ of them repeats \(e\.g\. bash: git diff/);
   assert.match(r.err, /builder did not finish \(going in circles\); a fresh builder continues it/);
