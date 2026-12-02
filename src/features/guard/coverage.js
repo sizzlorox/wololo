@@ -32,8 +32,11 @@ export function uncovered(root, steps) {
 /** Words that say a step changes what people see. */
 const VISUAL = /\b(render(er|ing)?|screens?|ui|hud|menus?|sprites?|assets?|art|artwork|visuals?|draw(ing|s)?|display|camera|animations?|windows?|pages?|layout|css|styles?|themes?|icons?|images?|textures?|tiles?|screenshots?|graphics|dashboard)\b/i;
 
-/** @param {string} text  a step's title and body */
-export const seenByPeople = (text) => VISUAL.test(text);
+/**
+ * Words only: file names and paths (ui.test, src/renderer/x.ts) say where code is, not that people see it.
+ * @param {string} text  a step's title and body
+ */
+export const seenByPeople = (text) => VISUAL.test(text.replace(/\S*[./]\S*/g, ' '));
 
 /**
  * Add the uncovered checks to wololo.config.json (adding is always allowed; only removing needs a human).
