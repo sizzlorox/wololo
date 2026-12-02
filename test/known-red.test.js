@@ -26,6 +26,16 @@ test('a check that also fails on main before the merge is pre-existing: the merg
   assert.deepEqual(await alreadyRed(ctx, gate([verifyRed, { name: 'rubric', ok: false, detail: [] }]), 'sha1'), ['suite']);
 });
 
+test("a step whose title is about a red check does not land while it is red", async () => {
+  // v-sim-v2: "Fix failing unit tests in npm run test" landed on main's known red suite with only a devlog
+  const ctx = project();
+  markRed(ctx.root, ['suite'], 'sha1');
+  const suite = ctx.config.verify.steps[1].run;
+  assert.equal(await alreadyRed(ctx, gate([verifyRed]), 'sha1', `Make ${suite} pass again`), null, 'names the command');
+  assert.equal(await alreadyRed(ctx, gate([verifyRed]), 'sha1', 'Fix the `suite` check'), null, 'names the step');
+  assert.deepEqual(await alreadyRed(ctx, gate([verifyRed]), 'sha1', 'Split the renderer into modules'), ['suite'], 'another step still lands');
+});
+
 test('a check green on main before the merge was broken by it: not pre-existing', async () => {
   const ctx = project();
   assert.equal(await alreadyRed(ctx, gate([verifyRed]), 'sha1'), null);

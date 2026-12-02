@@ -290,7 +290,7 @@ export async function runParallel(ctx, group, opts) {
         if (!gate.ok) {
           resetTo(root, before, KEEP_UNTRACKED); // uncommitted work was committed before the merge: this only undoes the merge
           // red on main already (a suite that hangs there too) is not this step's fault: no merger, land it
-          const red = await alreadyRed(ctx, gate, JSON.stringify(before));
+          const red = await alreadyRed(ctx, gate, JSON.stringify(before), t.title);
           const again = red ? mergeIn() : null;
           if (red && again && !again.problem && !again.refused) {
             markRed(root, red, JSON.stringify(heads(root)));

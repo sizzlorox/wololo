@@ -1,6 +1,6 @@
 import { readJson, writeJson } from '../../core/files.js';
 import { statePath } from '../../core/state.js';
-import { runVerify } from '../verify/command.js';
+import { allSteps, runVerify } from '../verify/command.js';
 
 /** Verify steps known to fail on main, with the commit they were seen failing at. @param {string} root */
 const file = (root) => statePath(root, 'main-red.json');
@@ -47,6 +47,19 @@ export function onlyWololoDiffers(a, b) {
 }
 
 /**
+ * The verify steps among `names` a title sets out to fix: it names the step's command (up to its own
+ * ` -- ` arguments) or the step as `name`. ponytail: a text match; a title that paraphrases slips by.
+ * @param {import('../../core/types.js').Ctx} ctx @param {string} title @param {string[]} names
+ */
+export function aimedAt(ctx, title, names) {
+  const t = title.toLowerCase();
+  return names.filter((n) => {
+    const cmd = (allSteps(ctx).find((s) => s.name === n)?.run ?? '').split(' -- ')[0].trim().toLowerCase();
+    return (cmd && t.includes(cmd)) || t.includes(`\`${n.toLowerCase()}\``);
+  });
+}
+
+/**
  * The verify steps that made a merge gate red but were already red on main before the merge, or null
  * when the merge itself broke something. Only verify (and the rubric, which scores verify) may be red;
  * every failing step must fail on main too. Call with the checkout reset to main as it was (`base`).
@@ -55,13 +68,14 @@ export function onlyWololoDiffers(a, b) {
  * @param {import('../../core/types.js').Ctx} ctx
  * @param {{ parts: { name: string, ok: boolean, failed?: string[] }[] }} gate
  * @param {string} base  main before the merge (a stable key, e.g. its heads as JSON)
+ * @param {string} [title]  the step's: a step about a red check is not done while it is red
  * @returns {Promise<string[] | null>}
  */
-export async function alreadyRed(ctx, gate, base) {
+export async function alreadyRed(ctx, gate, base, title = '') {
   const red = gate.parts.filter((p) => !p.ok);
   if (red.some((p) => p.name !== 'verify' && p.name !== 'rubric')) return null;
   const failed = red.find((p) => p.name === 'verify')?.failed ?? [];
-  if (!failed.length) return null;
+  if (!failed.length || aimedAt(ctx, title, failed).length) return null;
   /** @type {Record<string, string>} */
   const known = readJson(file(ctx.root), {});
   const unknown = failed.filter((n) => known[n] !== base);
