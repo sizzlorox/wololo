@@ -56,6 +56,21 @@ test('an orphan running from a worktree is stopped; one with a live parent, or f
   }
 });
 
+test('an orphan whose own command line does not name the worktree, but a process under it does, is stopped', { timeout: 60_000 }, async () => {
+  // v-sim-v2: the orphan root was Git Bash running `npx vite preview`; only the node under it named the worktree
+  const tree = mkdtempSync(join(tmpdir(), 'wololo-orphan-wt-'));
+  const inner = `require('child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)',${JSON.stringify(tree)}],{stdio:'ignore'});setInterval(()=>{},1000)`;
+  const launcher = spawn(process.execPath, ['-e', `const c=require('child_process').spawn(process.execPath,['-e',${JSON.stringify(inner)}],{detached:true,stdio:'ignore'});c.unref();console.log(c.pid)`], { stdio: ['ignore', 'pipe', 'ignore'] });
+  const root = await new Promise((resolve) => launcher.stdout.once('data', (d) => resolve(Number(String(d).trim()))));
+  await new Promise((r) => launcher.once('close', r));
+  await wait(1000); // the grandchild starts
+  assert.ok(!processes().find((p) => p.pid === root)?.cmd.includes(tree), "the root's own command line does not name it");
+  assert.equal(reapOrphans(tree), 1);
+  await wait(1500);
+  assert.ok(!alive(/** @type {number} */ (root)), 'the root is gone');
+  assert.equal(processes().filter((p) => p.cmd.includes(tree)).length, 0, 'and what ran under it');
+});
+
 test('what agents started survives on disk: after the whole run is killed, the next run stops it', { timeout: 60_000 }, async () => {
   // v-sim-v2: the autopilot was killed while an improver ran vitest in a copy of the repo outside the
   // worktrees; the reaper had seen it, but its memory died with the run
