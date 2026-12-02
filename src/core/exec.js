@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from './proc.js';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, extname } from 'node:path';
 
 /**
@@ -25,8 +25,8 @@ export function sh(command, opts) {
 /**
  * Run argv without a shell (used for agent CLIs, where prompts must not be shell-interpreted).
  * @param {string[]} argv
- * @param {{ cwd: string, timeoutMs?: number, env?: NodeJS.ProcessEnv, input?: string, onData?: (chunk: string) => void, signal?: AbortSignal, reap?: boolean }} opts
- *   reap: when it ends, kill what it started that is still running (see reaper)
+ * @param {{ cwd: string, timeoutMs?: number, env?: NodeJS.ProcessEnv, input?: string, onData?: (chunk: string) => void, signal?: AbortSignal, reap?: boolean | string }} opts
+ *   reap: when it ends, kill what it started that is still running (see reaper); a path also records it there
  * @returns {Promise<ExecResult>}
  */
 export function run(argv, opts) {
@@ -81,7 +81,7 @@ export function fromCmdShim(text, shimPath, exists = existsSync) {
 /**
  * @param {string} file
  * @param {string[]} args
- * @param {{ cwd: string, timeoutMs?: number, env?: NodeJS.ProcessEnv, input?: string, shell: boolean, onData?: (chunk: string) => void, signal?: AbortSignal, reap?: boolean }} opts
+ * @param {{ cwd: string, timeoutMs?: number, env?: NodeJS.ProcessEnv, input?: string, shell: boolean, onData?: (chunk: string) => void, signal?: AbortSignal, reap?: boolean | string }} opts
  * @returns {Promise<ExecResult>}
  */
 function spawnCapture(file, args, opts) {
@@ -96,7 +96,7 @@ function spawnCapture(file, args, opts) {
     let stdout = '';
     let stderr = '';
     let timedOut = false;
-    const watch = opts.reap ? reaper(child.pid) : undefined;
+    const watch = opts.reap ? reaper(child.pid, typeof opts.reap === 'string' ? opts.reap : undefined) : undefined;
     const timer = opts.timeoutMs
       ? setTimeout(() => {
           timedOut = true;
@@ -197,15 +197,29 @@ export function killTree(pid) {
  * background and then ended (or was cut off) left 96 vitest workers running in v-sim-v2.
  * ponytail: sampled every 30s, so something started and orphaned between samples is missed.
  * @param {number | undefined} pid
+ * @param {string} [file]  also kept here (pid → start time), so a run killed before reap() leaves the
+ *   list behind for reapRecorded(); several agents may share one file
  */
-export function reaper(pid) {
+export function reaper(pid, file) {
   /** @type {Map<number, string>} */
   const seen = new Map();
+  /** @param {(all: Record<string, string>) => void} change */
+  const record = (change) => {
+    if (!file) return;
+    const all = readRecord(file);
+    change(all);
+    try {
+      writeFileSync(file, JSON.stringify(all));
+    } catch {
+      // a record, not a reason to stop an agent
+    }
+  };
   const sample = () => {
     if (!pid) return;
     const list = processes();
     const by = new Map(list.map((p) => [p.pid, p]));
     for (const d of descendants(pid, list)) if (d !== pid) seen.set(d, by.get(d)?.started ?? '');
+    if (seen.size) record((all) => Object.assign(all, Object.fromEntries(seen)));
   };
   const timer = setInterval(sample, 30_000);
   timer.unref();
@@ -218,9 +232,41 @@ export function reaper(pid) {
       const alive = new Map(processes().map((p) => [p.pid, p.started]));
       const left = [...seen].filter(([p, started]) => alive.get(p) === started);
       for (const [p] of left) killOne(p);
+      record((all) => {
+        for (const p of seen.keys()) delete all[p];
+      });
       return left.length;
     },
   };
+}
+
+/** @param {string} file @returns {Record<string, string>} */
+function readRecord(file) {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'));
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Kill what a reaper recorded in `file` and is still running (same pid and start time): what agents of a
+ * run that was killed started. Clears the file.
+ * @param {string} file
+ * @returns {number} how many were stopped
+ */
+export function reapRecorded(file) {
+  const all = readRecord(file);
+  if (!Object.keys(all).length) return 0;
+  const alive = new Map(processes().map((p) => [p.pid, p.started]));
+  const left = Object.entries(all).filter(([p, started]) => alive.get(Number(p)) === started);
+  for (const [p] of left) killOne(Number(p));
+  try {
+    writeFileSync(file, '{}');
+  } catch {
+    // tried
+  }
+  return left.length;
 }
 
 /**

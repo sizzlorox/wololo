@@ -4,7 +4,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { processes, reapOrphans, reaper } from '../src/core/exec.js';
+import { processes, reapOrphans, reapRecorded, reaper } from '../src/core/exec.js';
 
 // v-sim-v2: builders started test runs in the background and ended; 96 vitest workers kept the PC busy.
 
@@ -54,6 +54,22 @@ test('an orphan running from a worktree is stopped; one with a live parent, or f
       // gone
     }
   }
+});
+
+test('what agents started survives on disk: after the whole run is killed, the next run stops it', { timeout: 60_000 }, async () => {
+  // v-sim-v2: the autopilot was killed while an improver ran vitest in a copy of the repo outside the
+  // worktrees; the reaper had seen it, but its memory died with the run
+  const file = join(mkdtempSync(join(tmpdir(), 'wololo-spawned-')), 'spawned.json');
+  const agent = spawn(process.execPath, ['-e', "const c=require('child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{detached:true,stdio:'ignore'});c.unref();console.log(c.pid);setInterval(()=>{},1000)"], { stdio: ['ignore', 'pipe', 'ignore'] });
+  const child = await new Promise((resolve) => agent.stdout.once('data', (d) => resolve(Number(String(d).trim()))));
+  reaper(agent.pid, file).sample(); // the run is killed before reap() can run
+  agent.kill();
+  await new Promise((r) => agent.once('close', r));
+  assert.ok(alive(child));
+  assert.equal(reapRecorded(file), 1, 'the next run finds it on the list');
+  await wait(1500);
+  assert.ok(!alive(child), 'and stops it');
+  assert.equal(reapRecorded(file), 0, 'the list is cleared');
 });
 
 test('a process seen once but gone (or its id reused) is left alone', { timeout: 60_000 }, async () => {

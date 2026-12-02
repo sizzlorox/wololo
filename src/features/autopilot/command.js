@@ -1,4 +1,4 @@
-import { onPath } from '../../core/exec.js';
+import { onPath, reapRecorded } from '../../core/exec.js';
 import { gitOut } from '../../core/git.js';
 import { launch } from '../watch/actions.js';
 
@@ -7,11 +7,11 @@ import { checkMcpFiles } from '../doctor/mcp.js';
 import { goalBlocker } from '../guard/tools.js';
 import { cpSync, existsSync } from 'node:fs';
 import { templatePath } from '../../core/templates.js';
-import { wololoPath } from '../../core/state.js';
+import { statePath, wololoPath } from '../../core/state.js';
 import { runGate } from '../gate/command.js';
 import { judgedScores } from './climb.js';
 import { agentArgv } from './argv.js';
-import { DEFAULT_STALL_MINUTES } from './agent.js';
+import { DEFAULT_STALL_MINUTES, SPAWNED } from './agent.js';
 import { contextRules, windowLabel } from './budget.js';
 import { gateFailures, log, runLoop } from './loop.js';
 import { count, setStatus, startStatus } from './status.js';
@@ -88,6 +88,9 @@ export const commands = [
       if (!process.env.WOLOLO_WORKER) {
         const tidy = clean(root);
         if (tidy.actions.length) log(`housekeeping: freed ${(tidy.freed / 1024 / 1024).toFixed(1)}MB (${tidy.actions.length} action(s); wololo clean --dry-run shows what it does)`);
+        // a run that was killed (or crashed) leaves its agents' test runs and servers going
+        const left = reapRecorded(statePath(root, SPAWNED));
+        if (left) log(`stopped ${left} process(es) the agents of an earlier run started and left running`);
       }
       if (!process.env.WOLOLO_WORKER) {
         const on = ensureBranch(root, goal ?? input.group ?? 'autopilot', { key: input.group ?? task?.group, patterns: config.autopilot.protectedBranches, bases: repoBases(config) });

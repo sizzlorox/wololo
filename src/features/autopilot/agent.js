@@ -43,6 +43,8 @@ export function serverHint(error) {
 /** How to raise the output cap itself. */
 export const OUTPUT_CAP_FIX = 'raise the output limit: omp sends the model\'s maxTokens (~/.omp/agent/models.yml, e.g. modelOverrides maxTokens: 16384), and the server has its own (llama.cpp -n / n_predict, LM Studio max tokens).';
 export const OUTPUT_CAP_HINT = `Lower the thinking level (autopilot.thinking: "minimal" or "off"; small windows default to "low") and make sure the model honours it (omp models.yml thinkingFormat, e.g. qwen-chat-template), or ${OUTPUT_CAP_FIX}`;
+/** Processes agents started, by pid and start time (see reaper): what a killed run left behind. */
+export const SPAWNED = 'spawned.json';
 /** API retries in a row, with no work between, before the agent is stopped: the API is down, not slow. */
 const API_RETRIES = 3;
 /** First wait before the next agent after the API went down; doubles each time it is still down, up to an hour. */
@@ -248,7 +250,8 @@ export async function runAgent(ctx, argv, role, log, meta = {}) {
     env: { ...ctx.config.autopilot.env, WOLOLO_AGENT: '1', ...(ctx.stage ? { WOLOLO_STAGE: ctx.stage } : {}) },
     timeoutMs: minutes > 0 ? minutes * 60_000 : undefined,
     signal: abort.signal,
-    reap: true,
+    // recorded in the state folder too: if this whole run is killed, the next one stops what is left
+    reap: statePath(ctx.root, SPAWNED),
     onData: (chunk) => {
       appendFileSync(raw, chunk);
       const lines = (pending + chunk).split(/\r?\n/);
