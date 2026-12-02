@@ -71,6 +71,24 @@ test('an orphan whose own command line does not name the worktree, but a process
   assert.equal(processes().filter((p) => p.cmd.includes(tree)).length, 0, 'and what ran under it');
 });
 
+test("never the tree it runs in: a parentless ancestor of this process is not an orphan to stop", { timeout: 60_000 }, async () => {
+  // under Git Bash the test runner's own shell looked parentless, and a child naming the folder made
+  // reapOrphans kill the whole test run, itself included
+  const tree = mkdtempSync(join(tmpdir(), 'wololo-orphan-self-'));
+  const mine = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)', tree], { stdio: 'ignore' });
+  try {
+    await wait(500);
+    const list = processes();
+    const ancestors = [];
+    for (let p = list.find((x) => x.pid === process.pid); p; p = list.find((x) => x.pid === p?.ppid)) ancestors.push(p.pid);
+    assert.equal(reapOrphans(tree), 0, 'our own child has a live parent: us');
+    assert.ok(alive(/** @type {number} */ (mine.pid)));
+    assert.ok(ancestors.every((a) => alive(a)), 'and every ancestor of ours still runs');
+  } finally {
+    mine.kill();
+  }
+});
+
 test('what agents started survives on disk: after the whole run is killed, the next run stops it', { timeout: 60_000 }, async () => {
   // v-sim-v2: the autopilot was killed while an improver ran vitest in a copy of the repo outside the
   // worktrees; the reaper had seen it, but its memory died with the run

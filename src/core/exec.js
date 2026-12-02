@@ -159,8 +159,13 @@ export function reapOrphans(dir) {
   const by = new Map(list.map((p) => [p.pid, p]));
   const mine = new Set(descendants(process.pid, list));
   // an orphan root counts when anything in its tree runs from dir: through Git Bash the root is
-  // `bash … npx vite preview`, and only the node under it names the worktree
-  const orphans = list.filter((p) => !mine.has(p.pid) && !pids.has(p.ppid) && descendants(p.pid, list).some((d) => norm(by.get(d)?.cmd ?? '').includes(here)));
+  // `bash … npx vite preview`, and only the node under it names the worktree. Never a tree this process
+  // is in: Git Bash's own shells look parentless too, and one of them may be our ancestor.
+  const orphans = list.filter((p) => {
+    if (mine.has(p.pid) || pids.has(p.ppid)) return false;
+    const tree = descendants(p.pid, list);
+    return !tree.includes(process.pid) && tree.some((d) => norm(by.get(d)?.cmd ?? '').includes(here));
+  });
   for (const p of orphans) killTree(p.pid);
   return orphans.length;
 }
