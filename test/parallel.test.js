@@ -69,7 +69,7 @@ if (prompt.includes('You are the planner')) {
   // worker took longer than the sleep to start. Serial runs still wait out the 20s and fail the overlap check.
   const other = { alpha: 'beta', beta: 'alpha' }[m[2]];
   const log = ${JSON.stringify(join(scratch, 'timeline.log'))};
-  for (let end = Date.now() + 20000; other && Date.now() < end && !fs.readFileSync(log, 'utf8').includes('start ' + other + ' '); ) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+  for (let end = Date.now() + 60000; other && Date.now() < end && !fs.readFileSync(log, 'utf8').includes('start ' + other + ' '); ) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
   if (m[1] === 'Add') fs.writeFileSync(m[2] + '.js', 'export const ' + m[2] + ' = 1;\n');
   else fs.writeFileSync('shared.txt', 'from ' + m[2] + '\n');

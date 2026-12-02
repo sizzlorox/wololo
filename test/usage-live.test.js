@@ -26,7 +26,8 @@ setInterval(() => {}, 1000);
 `);
   setup();
   const run = spawn(process.execPath, [BIN, 'autopilot', '--goal', 'anything', '--plan'], { cwd: repo, env: { ...process.env, WOLOLO_DETACHED: '1' } });
-  const deadline = Date.now() + 20000;
+  // waits on the condition; the bound only stops a broken run (20s ran out while another suite used every core)
+  const deadline = Date.now() + 60000;
   let live;
   while (Date.now() < deadline && !(live = readRuns(repo).find((r) => r.turns === 1))) await new Promise((r) => setTimeout(r, 100));
   assert.ok(live, 'the planner\'s usage is saved while it runs');
