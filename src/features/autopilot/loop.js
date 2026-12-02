@@ -2,7 +2,8 @@ import { statSync } from 'node:fs';
 import { raise } from '../guard/lock.js';
 import { listShots } from '../verify/app/run.js';
 import { goalText, mcpMentions, missingServers, stepTools, unusedServers } from '../guard/tools.js';
-import { changedSince, commitAll, commitsSince as since, dirty, heads, snapshot } from '../../core/repos.js';
+import { changedSince, commitAll, commitsSince as since, dirty, heads, listRepos, mainHeads, snapshot } from '../../core/repos.js';
+import { gitOut } from '../../core/git.js';
 import { sh } from '../../core/exec.js';
 import { recordEvent } from '../../core/state.js';
 import { shortHash, tail } from '../../core/text.js';
@@ -85,6 +86,28 @@ const redSummary = (gate) =>
 export const slowCheck = (command, minutes) =>
   `the builder kept waiting on \`${command.slice(0, 160)}\`, which takes longer than an agent may run (autopilot.agentTimeoutMinutes = ${minutes ?? 45}). Make that check faster (fewer seeds or years, a coarser tick, a smaller sample) or raise the limit`;
 
+/**
+ * Commits this checkout has that its main checkout's branch does not: 0 outside a worker's worktree,
+ * or in a workspace of several repos.
+ * ponytail: single repo only; a workspace step is built again on resume.
+ * @param {string} root
+ */
+function aheadOfMain(root) {
+  if (!process.env.WOLOLO_WORKER || listRepos(root).join() !== '.') return 0;
+  return Number(gitOut(root, ['rev-list', '--count', `${mainHeads(root)}..HEAD`])) || 0;
+}
+
+/**
+ * A step's builder already finished and nothing reopened it since (a block), so a resumed run goes
+ * straight to the gate. ponytail: read from the notes autopilot writes; a release leaves no note, so it
+ * does not force a rebuild.
+ * @param {string[]} notes
+ */
+export function builtAlready(notes) {
+  const last = notes.findLast((s) => / autopilot: builder\b| blocked: /.test(s)) ?? '';
+  return / autopilot: builder \(\S+\) finished$/.test(last);
+}
+
 /** @param {{ parts: { name: string, ok: boolean, detail: string[] }[] }} gate */
 export const gateFailures = (gate) => gate.parts.filter((p) => !p.ok).flatMap((p) => [p.name, ...p.detail]).join('\n');
 
@@ -149,7 +172,10 @@ export async function runLoop(ctx, opts) {
   const servers = stepTools(task ?? { title: opts.goal ?? '' }, goalServers);
   const absent = missingServers(servers, root, opts.agent, config.autopilot.lean ?? true);
   if (absent.length) return fail(`this step needs the ${absent.join(', ')} MCP server${absent.length > 1 ? 's' : ''}, which ${opts.agent} does not have here (looked in this repo's MCP files and ${opts.agent}'s own settings for this project). Add it, then retry; if the step does not need it, edit the step so it does not name it`, { iterations: 0, findings: 0 });
-  if (opts.goal) {
+  // resumed after its builder finished (a restart, a crash): the work is on the branch, the gate is next
+  const resumed = task && builtAlready(task.notes ?? []) && aheadOfMain(root);
+  if (resumed) log(`${task.title}: its builder already finished (${aheadOfMain(root)} commit(s) on the branch); going on to the gate`);
+  if (opts.goal && !resumed) {
     log(`builder: ${opts.goal.split('\n')[0]}`);
     let built = await spawnAgent('builder', builderPrompt(config.bin, opts.goal, { handoff: opts.handoff, rules, peers: opts.peers, large: largeSteps(ctx) }));
     /** @param {typeof built} r  out of context: a fresh agent with the same step would run out again */
