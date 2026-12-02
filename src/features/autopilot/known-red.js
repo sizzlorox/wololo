@@ -1,4 +1,6 @@
 import { readJson, writeJson } from '../../core/files.js';
+import { git, gitOut } from '../../core/git.js';
+import { parseBase, repoDir } from '../../core/repos.js';
 import { statePath } from '../../core/state.js';
 import { allSteps, runVerify } from '../verify/command.js';
 
@@ -23,6 +25,22 @@ export function carryRed(root, from, to, files, housekeeping = (f) => String(f).
   const known = readJson(file(root), {});
   const red = Object.keys(known).filter((n) => known[n] === from);
   if (red.length) markRed(root, red, to);
+}
+
+/**
+ * The main checkout's uncommitted changes were committed before a merge (heads `pre` → `before`):
+ * when they were only housekeeping (wololo's own files, or a lockfile whose only change is wololo's
+ * entry), main is still as red as it was.
+ * @param {string} root @param {string} pre @param {string} before  heads() values
+ */
+export function carryCommitted(root, pre, before) {
+  if (pre === before) return;
+  const from = parseBase(pre);
+  const to = parseBase(before);
+  const changed = Object.keys(to).flatMap((r) => (from[r] === to[r] ? [] : gitOut(repoDir(root, r), ['diff', '--name-only', from[r], to[r]]).split('\n').filter(Boolean).map((f) => ({ r, f }))));
+  const show = (/** @type {string} */ r, /** @type {string} */ sha, /** @type {string} */ f) => git(repoDir(root, r), ['show', `${sha}:${f}`]).stdout ?? '';
+  const housekeeping = (/** @type {{ r: string, f: string }} */ { r, f }) => f.startsWith('.wololo/') || (/(^|\/)package-lock\.json$/.test(f) && onlyWololoDiffers(show(r, from[r], f), show(r, to[r], f)));
+  carryRed(root, JSON.stringify(pre), JSON.stringify(before), changed, housekeeping);
 }
 
 /**
