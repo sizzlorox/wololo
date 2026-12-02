@@ -6,7 +6,35 @@ import { deflateSync } from 'node:zlib';
 import { test } from 'node:test';
 import { kindOf, runAppCheck } from '../src/features/verify/app/index.js';
 import { blankness } from '../src/features/verify/app/png.js';
-import { findBrowser } from '../src/features/verify/app/web.js';
+import { chromiumFrom, findBrowser, launch } from '../src/features/verify/app/web.js';
+
+test("the user's default browser is used when it speaks the DevTools protocol", () => {
+  // Brave was the default, but wololo went for Edge because Chrome was not installed
+  const yes = () => true;
+  assert.equal(chromiumFrom('"C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe" --single-argument %1', yes), 'C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe');
+  assert.equal(chromiumFrom('C:\\Apps\\Vivaldi\\vivaldi.exe %1', yes), 'C:\\Apps\\Vivaldi\\vivaldi.exe');
+  assert.equal(chromiumFrom('"C:\\Program Files\\Mozilla Firefox\\firefox.exe" -osint -url "%1"', yes), undefined, 'Firefox does not speak it: fall back');
+  assert.equal(chromiumFrom('"C:\\gone\\brave.exe" %1', () => false), undefined, 'not installed any more');
+  assert.equal(chromiumFrom('', yes), undefined);
+});
+
+test('a stopped browser is gone: its real process, not just the launcher wololo started', { skip: !findBrowser() && 'no browser installed' }, async () => {
+  // Edge 158's msedge.exe hands off to the real browser and exits: killing the launcher left every
+  // headless browser running, each rendering WebGL on the CPU, until v-sim-v2 used all of it
+  const b = await launch(/** @type {string} */ (findBrowser()));
+  assert.ok(b.pid, 'it knows the real browser process');
+  const alive = () => {
+    try {
+      process.kill(/** @type {number} */ (b.pid), 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  assert.equal(alive(), true);
+  await b.stop();
+  assert.equal(alive(), false, 'stop() returns only once the browser is gone');
+});
 
 const dir = mkdtempSync(join(tmpdir(), 'wololo-app-'));
 const page = (/** @type {string} */ name, /** @type {string} */ body) => writeFileSync(join(dir, name), `<!doctype html><html><body style="margin:0">${body}</body></html>`);

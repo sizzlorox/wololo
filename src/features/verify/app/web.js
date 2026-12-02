@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { killTree, onPath } from '../../../core/exec.js';
-import { spawn } from '../../../core/proc.js';
+import { spawn, spawnSync } from '../../../core/proc.js';
 import { tail } from '../../../core/text.js';
 import { blankness } from './png.js';
 import { shotPath, sleep, startApp } from './run.js';
@@ -20,9 +20,37 @@ const CANDIDATES = {
   linux: ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'microsoft-edge'],
 };
 
-/** Chrome, Chromium or Edge: WOLOLO_BROWSER, else the usual install places. */
+/** Browsers built on Chromium: they speak the DevTools protocol wololo drives. */
+const CHROMIUM = /(chrome|chromium|brave|msedge|vivaldi|opera|thorium|yandex)\.exe$/i;
+
+/**
+ * The browser a shell open command starts, when it is a Chromium one that exists.
+ * @param {string} command  e.g. `"C:\…\brave.exe" --single-argument %1`
+ * @param {(p: string) => boolean} [exists]
+ */
+export function chromiumFrom(command, exists = existsSync) {
+  const exe = (/^"([^"]+)"/.exec(command)?.[1] ?? command.split(/\s+/)[0] ?? '').trim();
+  return exe && CHROMIUM.test(exe) && exists(exe) ? exe : undefined;
+}
+
+/**
+ * The user's default browser, when it is a Chromium one (Windows: the https handler).
+ * ponytail: Windows only; macOS and Linux fall through to the usual install places.
+ */
+function defaultBrowser() {
+  if (process.platform !== 'win32') return undefined;
+  const reg = (/** @type {string[]} */ args) => spawnSync('reg', ['query', ...args], { encoding: 'utf8', windowsHide: true }).stdout ?? '';
+  const prog = /ProgId\s+REG_SZ\s+(\S+)/.exec(reg(['HKCU\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\https\\UserChoice', '/v', 'ProgId']))?.[1];
+  if (!prog) return undefined;
+  const cmd = /REG_SZ\s+(.+)/.exec(reg([`HKCR\\${prog}\\shell\\open\\command`, '/ve']))?.[1] ?? '';
+  return chromiumFrom(cmd.trim());
+}
+
+/** Chrome, Chromium, Edge or Brave: WOLOLO_BROWSER, else the user's default browser when it is one of them, else the usual install places. */
 export function findBrowser() {
   if (process.env.WOLOLO_BROWSER) return process.env.WOLOLO_BROWSER;
+  const preferred = defaultBrowser();
+  if (preferred) return preferred;
   const local = process.env.LOCALAPPDATA ? [join(process.env.LOCALAPPDATA, 'Google/Chrome/Application/chrome.exe')] : [];
   const list = [...local, ...(CANDIDATES[/** @type {keyof typeof CANDIDATES} */ (process.platform)] ?? CANDIDATES.linux)];
   return list.find((p) => (isAbsolute(p) ? existsSync(p) : onPath(p)));
@@ -83,7 +111,7 @@ async function connect(wsUrl) {
  * Start the browser headless with a fresh profile and return its DevTools page socket.
  * @param {string} bin
  */
-async function launch(bin) {
+export async function launch(bin) {
   const profile = mkdtempSync(join(tmpdir(), 'wololo-browser-'));
   // swiftshader: WebGL renders without a GPU, so a canvas game draws in CI and over SSH too
   const args = ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--window-size=1280,800', 'about:blank'];
@@ -106,12 +134,28 @@ async function launch(bin) {
     killTree(child.pid);
     throw failed ?? new Error(`the browser did not start: ${err.slice(-300)}`);
   }
-  const targets = /** @type {any[]} */ (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json());
+  const http = `http://127.0.0.1:${port}`;
+  const targets = /** @type {any[]} */ (await (await fetch(`${http}/json/list`)).json());
   const page = targets.find((/** @type {any} */ t) => t.type === 'page');
+  // The process wololo spawned may be a launcher that already exited (Edge 158's msedge.exe): ask the
+  // browser itself for its process, so stop() can make sure that one is gone.
+  const version = /** @type {{ webSocketDebuggerUrl: string }} */ (await (await fetch(`${http}/json/version`)).json());
+  const control = await connect(version.webSocketDebuggerUrl);
+  /** @type {number | undefined} */
+  const pid = (await control.send('SystemInfo.getProcessInfo').catch(() => null))?.processInfo?.find((/** @type {any} */ p) => p.type === 'browser')?.id ?? child.pid;
   return {
     ws: /** @type {string} */ (page.webSocketDebuggerUrl),
-    stop: () => {
-      killTree(child.pid);
+    pid,
+    /** Close the browser and return once its process is gone (killed if it does not close). */
+    stop: async () => {
+      await Promise.race([control.send('Browser.close').catch(() => {}), sleep(3000)]);
+      control.close();
+      for (const id of new Set([pid, child.pid])) {
+        for (let i = 0; i < 30 && alive(id); i++) await sleep(100);
+        if (alive(id)) killTree(id);
+      }
+      for (let i = 0; i < 50 && alive(pid); i++) await sleep(100);
+      if (alive(pid)) throw new Error(`the browser (pid ${pid}) would not stop`);
       try {
         rmSync(profile, { recursive: true, force: true });
       } catch {
@@ -119,6 +163,17 @@ async function launch(bin) {
       }
     },
   };
+}
+
+/** @param {number | undefined} pid */
+function alive(pid) {
+  if (!pid) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -180,7 +235,7 @@ export async function runWeb(check, where) {
   } catch (e) {
     return { ok: false, problems: [...problems, `could not open the app: ${/** @type {Error} */ (e).message}`] };
   } finally {
-    browser?.stop();
+    await browser?.stop();
     server?.stop();
   }
 }
