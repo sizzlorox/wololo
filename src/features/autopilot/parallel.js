@@ -1,6 +1,7 @@
 import { raise } from '../guard/lock.js';
 import { spawn } from '../../core/proc.js';
 import { reapOrphans } from '../../core/exec.js';
+import { resolveGenerated } from './resolve.js';
 import { git, gitOut } from '../../core/git.js';
 import { heads, listRepos, repoDir, resetTo } from '../../core/repos.js';
 import { refreshConfig } from './adopt.js';
@@ -244,7 +245,13 @@ export async function runParallel(ctx, group, opts) {
         }
         if (m.status === 0) continue;
         if (git(d, ['rev-parse', '-q', '--verify', 'MERGE_HEAD']).status !== 0) return { problem: null, refused: `${r === '.' ? '' : `${r}: `}${tail(m.stderr ?? '', 2)}` };
-        const conflicts = git(d, ['diff', '--name-only', '--diff-filter=U']).stdout.split('\n').filter(Boolean).map((f) => (r === '.' ? f : `${r}/${f}`));
+        const unmerged = git(d, ['diff', '--name-only', '--diff-filter=U']).stdout.split('\n').filter(Boolean);
+        // only wololo's generated files: regenerate them, no agent needed
+        if (resolveGenerated(ctx, d, unmerged)) {
+          log(`${t.title}: conflicts only in wololo's generated files (${unmerged.join(', ')}); took ${main}'s and ran wololo sync`);
+          continue;
+        }
+        const conflicts = unmerged.map((f) => (r === '.' ? f : `${r}/${f}`));
         git(d, ['merge', '--abort']);
         return { problem: { conflicts }, refused: '' };
       }
