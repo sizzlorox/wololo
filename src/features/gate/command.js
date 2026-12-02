@@ -58,7 +58,15 @@ export async function runGate(ctx, opts = {}) {
 
   // checks may grow with the project; a weaker gate passes nothing until a human accepts it
   const r = ratchet(ctx, { base: opts.base });
-  parts.push({ name: 'ratchet', ok: r.ok, detail: r.ok ? [] : [...r.weakened, 'Verification only grows. If this weakening is intended, a human reads and accepts it: wololo verify approve, then --yes (or the TUI: Health → a). Otherwise put the checks back.'] });
+  const accept = 'a human reads and accepts it: wololo verify approve, then --yes (or the TUI: Health → a)';
+  parts.push({
+    name: 'ratchet',
+    ok: r.ok,
+    detail: [
+      ...(r.ok ? [] : [...r.weakened, `Verification only grows. If this weakening is intended, ${accept}. Otherwise put the checks back.`]),
+      ...(r.inherited.length ? [`main already had these weakenings before this step (not this step's; the lock stays until ${accept}):`, ...r.inherited.map((w) => `  ${w}`)] : []),
+    ],
+  });
 
   const ok = parts.every((p) => p.ok);
   // which tests and lines failed, not just which part: a flaky test seen once is otherwise unfindable

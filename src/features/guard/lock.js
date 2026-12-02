@@ -1,4 +1,5 @@
 import { readJson, writeJson } from '../../core/files.js';
+import { mainHeads } from '../../core/repos.js';
 import { statePath } from '../../core/state.js';
 import { compare, contractOf } from './contract.js';
 
@@ -30,22 +31,32 @@ export const notHuman = () => (process.env.WOLOLO_AGENT ? 'agents cannot approve
  * A parallel worker checks against its branch's base commit instead: its branch predates steps
  * merged since, whose tests it simply does not have yet. The merged result is checked against the
  * lock by the main process, so nothing slips through between the two.
+ *
+ * Only a step's own weakenings fail its gate. Ones main already had (`inherited`: merged into a
+ * worker's branch, or on main before this merge) are main's: they keep the lock where it is and fail
+ * every gate run without a base (a human's, the pre-push hook's) until a human accepts them, but they
+ * do not block every step in the meantime. v-sim-v2: one unapproved weakening on main sent each
+ * step to a merger agent and then to a human.
  * @param {import('../../core/types.js').Ctx} ctx @param {{ base?: string }} [opts]
- * @returns {{ ok: boolean, weakened: string[], added: string[], contract: import('./contract.js').Contract }}
+ * @returns {{ ok: boolean, weakened: string[], inherited: string[], added: string[], contract: import('./contract.js').Contract }}
  */
 export function ratchet(ctx, opts = {}) {
   const contract = contractOf(ctx);
-  if (process.env.WOLOLO_WORKER && opts.base) {
-    const { weakened, added } = compare(contractOf(ctx, opts.base), contract);
-    return { ok: weakened.length === 0, weakened, added, contract };
-  }
+  /** @param {import('./contract.js').Contract} from @param {string} [already] heads where weakenings were already there */
+  const judge = (from, already) => {
+    const { weakened, added } = compare(from, contract);
+    const theirs = new Set(already ? compare(from, contractOf(ctx, already)).weakened : []);
+    const own = weakened.filter((w) => !theirs.has(w));
+    return { ok: own.length === 0, weakened: own, inherited: weakened.filter((w) => theirs.has(w)), added, contract };
+  };
+  // ponytail: a worker always runs in a worktree of main; outside one, mainHeads is its own HEAD and nothing would count
+  if (process.env.WOLOLO_WORKER && opts.base) return judge(contractOf(ctx, opts.base), mainHeads(ctx.root));
   const lock = readLock(ctx.root);
   if (!lock) {
     writeLock(ctx.root, contract, 'first gate run');
-    return { ok: true, weakened: [], added: [], contract };
+    return { ok: true, weakened: [], inherited: [], added: [], contract };
   }
-  const { weakened, added } = compare(lock.contract, contract);
-  return { ok: weakened.length === 0, weakened, added, contract };
+  return judge(lock.contract, opts.base);
 }
 
 /**

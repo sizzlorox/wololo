@@ -132,6 +132,51 @@ test('the ratchet: the first run locks, growth raises the lock, weakening fails 
   rmSync(p.root, { recursive: true, force: true });
 });
 
+test("the ratchet fails a step only for its own weakenings, not ones main already had", () => {
+  // v-sim-v2: one unapproved weakening on main failed every step's merge, each woke a merger agent, then blocked
+  const p = project();
+  const g = (/** @type {string[]} */ a) => spawnSync('git', a, { cwd: p.root, encoding: 'utf8' }).stdout.trim();
+  ratchet(p.ctx());
+  p.w('tests/a.test.js', "import assert from 'node:assert';\nimport { test } from 'node:test';\ntest('a', () => { assert.equal([1].length, 1); });\n");
+  g(['commit', '-qam', 'main weakens a.test.js']);
+  const before = g(['rev-parse', 'HEAD']);
+  p.w('tests/b.test.js', "import assert from 'node:assert';\nassert.ok([1].length);\n");
+  g(['add', '-A']);
+  g(['commit', '-qm', 'the step adds b']);
+
+  const step = ratchet(p.ctx(), { base: before });
+  assert.equal(step.ok, true, step.weakened.join('\n'));
+  assert.match(step.inherited.join('\n'), /a\.test\.js lost assertions: 2 → 1/);
+  assert.equal(ratchet(p.ctx()).ok, false, 'without a base (a human, the pre-push hook) it still fails');
+  assert.equal(raise(p.ctx(), 'merge').ok, false, 'and the lock does not move until a human accepts it');
+
+  p.w('verify.mjs', 'process.exit(0);\n');
+  const worse = ratchet(p.ctx(), { base: before });
+  assert.equal(worse.ok, false, "the step's own weakening still fails");
+  assert.match(worse.weakened.join('\n'), /verify\.mjs, part of the gate, was edited/);
+  assert.doesNotMatch(worse.weakened.join('\n'), /a\.test\.js/);
+
+  // a parallel worker merged main (with its weakening) into its branch: not the step's either
+  p.w('verify.mjs', "if (1 + 1 !== 2) process.exit(1);\n");
+  const start = g(['rev-list', '--max-parents=0', 'HEAD']);
+  const tree = `${p.root}-wt`;
+  g(['worktree', 'add', '-q', '-b', 'step', tree, start]);
+  const merged = spawnSync('git', ['merge', '-q', '--no-edit', g(['rev-parse', 'HEAD'])], { cwd: tree, encoding: 'utf8' });
+  assert.equal(merged.status, 0, merged.stderr);
+  process.env.WOLOLO_WORKER = 'step';
+  try {
+    const wctx = /** @type {any} */ ({ root: tree, config: loadConfig(tree) });
+    const w = ratchet(wctx, { base: start });
+    assert.equal(w.ok, true, w.weakened.join('\n'));
+    writeFileSync(join(tree, 'verify.mjs'), 'process.exit(0);\n');
+    assert.equal(ratchet(wctx, { base: start }).ok, false, "the worker's own weakening fails");
+  } finally {
+    delete process.env.WOLOLO_WORKER;
+    rmSync(tree, { recursive: true, force: true });
+    rmSync(p.root, { recursive: true, force: true });
+  }
+});
+
 test('the gate fails on a weakened contract and says how a human accepts it', () => {
   const p = project();
   const gate = () => spawnSync(process.execPath, [BIN, 'gate', '--json'], { cwd: p.root, encoding: 'utf8', env: { ...process.env, WOLOLO_AGENT: '' } });

@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
-import { gitOut } from './git.js';
+import { join } from 'node:path';
+import { mainCheckout } from './repos.js';
 
 /**
  * The one answer to "which MCP servers will this agent have, here?". The tools check and the lean
@@ -42,14 +42,6 @@ function serversIn(file, root) {
   return { ...o.mcpServers, ...o.servers, ...o.mcp, ...o['amp.mcpServers'], ...projectScope(o, root) };
 }
 
-/**
- * The main checkout of a git worktree (a parallel worker's), or the folder itself.
- * @param {string} root
- */
-function mainCheckout(root) {
-  const common = gitOut(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
-  return basename(common) === '.git' ? dirname(common) : root;
-}
 
 /**
  * ~/.claude.json keeps servers added for one project under projects[<path>]: only this repo's. A

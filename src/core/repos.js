@@ -2,7 +2,7 @@
 // Autopilot asks git questions through here, so both look the same to it. Paths and commit subjects
 // from a workspace are prefixed with their repo ("frontend/src/login.tsx", "backend: feat: auth").
 import { existsSync, readdirSync, statSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { git, gitOut } from './git.js';
 import { shortHash } from './text.js';
 
@@ -55,6 +55,27 @@ export function heads(root) {
   const repos = listRepos(root);
   if (repos.length === 1 && repos[0] === '.') return gitOut(root, ['rev-parse', 'HEAD']);
   return JSON.stringify(Object.fromEntries(repos.map((r) => [r, gitOut(repoDir(root, r), ['rev-parse', 'HEAD'])])));
+}
+
+/**
+ * The main checkout of a git worktree (a parallel worker's), or the folder itself.
+ * @param {string} dir
+ */
+export function mainCheckout(dir) {
+  const common = gitOut(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
+  return basename(common) === '.git' ? dirname(common) : dir;
+}
+
+/**
+ * heads() of the main checkout, asked from one of its worktrees: what main has now. From the main
+ * checkout itself, its own heads.
+ * @param {string} root
+ */
+export function mainHeads(root) {
+  const repos = listRepos(root);
+  const tip = (/** @type {string} */ r) => gitOut(mainCheckout(repoDir(root, r)), ['rev-parse', 'HEAD']);
+  if (repos.length === 1 && repos[0] === '.') return tip('.');
+  return JSON.stringify(Object.fromEntries(repos.map((r) => [r, tip(r)])));
 }
 
 /** @param {string} base @returns {Record<string, string>} */
