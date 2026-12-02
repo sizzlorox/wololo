@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -88,19 +88,24 @@ async function launch(bin) {
   // swiftshader: WebGL renders without a GPU, so a canvas game draws in CI and over SSH too
   const args = ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--window-size=1280,800', 'about:blank'];
   const child = spawn(bin, args, { stdio: ['ignore', 'ignore', 'pipe'] });
-  const port = await new Promise((ok, fail) => {
-    let err = '';
-    const timer = setTimeout(() => fail(new Error(`the browser did not start: ${err.slice(-300)}`)), 20000);
-    child.stderr?.on('data', (b) => {
-      err += b;
-      const m = /DevTools listening on ws:\/\/[^:]+:(\d+)\//.exec(err);
-      if (m) {
-        clearTimeout(timer);
-        ok(m[1]);
-      }
-    });
-    child.on('error', (e) => fail(e));
-  });
+  let err = '';
+  child.stderr?.on('data', (b) => (err += b));
+  /** @type {Error | undefined} */
+  let failed;
+  child.on('error', (e) => (failed = e));
+  // the port is in <profile>/DevToolsActivePort: Edge 158 no longer prints "DevTools listening on" to stderr
+  let port = '';
+  for (const end = Date.now() + 20000; !port && Date.now() < end && !failed; await sleep(100)) {
+    try {
+      port = readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0].trim();
+    } catch {
+      // not written yet
+    }
+  }
+  if (!port) {
+    killTree(child.pid);
+    throw failed ?? new Error(`the browser did not start: ${err.slice(-300)}`);
+  }
   const targets = /** @type {any[]} */ (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json());
   const page = targets.find((/** @type {any} */ t) => t.type === 'page');
   return {
