@@ -119,6 +119,34 @@ export function saveRun(root, record) {
 }
 
 /**
+ * Tokens as a budget counts them: cache reads at a tenth (they are priced that way, and every turn
+ * rereads the whole context), everything else in full.
+ * @param {{ input?: number, output?: number, cacheRead?: number, cacheWrite?: number }} u
+ */
+export const weighted = (u) => (u.input ?? 0) + (u.output ?? 0) + (u.cacheWrite ?? 0) + (u.cacheRead ?? 0) / 10;
+
+/**
+ * How long a new agent must wait before it may start: until the runs that started inside the last
+ * `hours` add up to less than `tokens` again. 0 when under budget or without one.
+ * ponytail: a run counts at its start time, whole; a long run leaves the window all at once.
+ * @param {{ ts: string, input?: number, output?: number, cacheRead?: number, cacheWrite?: number }[]} runs  oldest first
+ * @param {{ tokens: number, hours?: number } | undefined} budget
+ * @param {number} now
+ */
+export function budgetWait(runs, budget, now) {
+  if (!budget?.tokens) return 0;
+  const window = (budget.hours ?? 5) * 3_600_000;
+  const inside = runs.filter((r) => now - Date.parse(r.ts) < window);
+  let spent = inside.reduce((a, r) => a + weighted(r), 0);
+  for (const r of inside) {
+    if (spent < budget.tokens) break;
+    spent -= weighted(r);
+    if (spent < budget.tokens) return Date.parse(r.ts) + window - now;
+  }
+  return spent < budget.tokens ? 0 : window;
+}
+
+/**
  * Every agent run, oldest first: the usage files, plus runs recorded before they existed (events.jsonl).
  * @param {string} root
  * @returns {RunRecord[]}

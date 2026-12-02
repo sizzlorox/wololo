@@ -6,7 +6,7 @@ import { rotate } from '../../core/rotate.js';
 import { statePath } from '../../core/state.js';
 import { parseLine } from './activity.js';
 import { addActivity, count, setStatus } from './status.js';
-import { meter, saveRun } from './usage.js';
+import { budgetWait, meter, readRuns, saveRun } from './usage.js';
 import { readTask } from '../board/store.js';
 import { entriesOf, recorder } from './transcript.js';
 
@@ -60,6 +60,23 @@ export function progress(root, base) {
 }
 
 /**
+ * With autopilot.budget set, wait until the agents of the last few hours (every worker's: they share
+ * the usage folder) spent less than it. The agent then starts; one already running is never cut off.
+ * ponytail: checked before each agent, so one agent can overshoot by what it spends itself (bounded
+ * by agentTimeoutMinutes).
+ * @param {import('../../core/types.js').Ctx} ctx @param {string} role @param {(msg: string) => void} log
+ */
+async function underBudget(ctx, role, log) {
+  const budget = ctx.config.autopilot.budget;
+  for (let wait = budgetWait(readRuns(ctx.root), budget, Date.now()); wait > 0; wait = budgetWait(readRuns(ctx.root), budget, Date.now())) {
+    const until = new Date(Date.now() + wait);
+    log(`${role} waits for the token budget (${budget?.tokens} per ${budget?.hours ?? 5}h, autopilot.budget): it starts at about ${until.toTimeString().slice(0, 5)}`);
+    setStatus(ctx.root, { summary: `waiting for the token budget until about ${until.toTimeString().slice(0, 5)}` });
+    await new Promise((r) => setTimeout(r, Math.min(wait, 10 * 60_000)));
+  }
+}
+
+/**
  * Run one headless agent: bounded in time, its output kept in .wololo/state/autopilot.log,
  * and a heartbeat so a long run is visibly alive (or visibly stuck).
  * @param {import('../../core/types.js').Ctx} ctx
@@ -70,6 +87,7 @@ export function progress(root, base) {
  * @returns {Promise<import('../../core/exec.js').ExecResult & { unfinished?: string, raw: string, cutoff?: number, waitingOn?: string }>}  `unfinished` says why the agent did not end on its own; `raw` is stdout before streamed JSON became the answer; `cutoff` is the most output tokens a cut-off reply had
  */
 export async function runAgent(ctx, argv, role, log, meta = {}) {
+  await underBudget(ctx, role, log);
   const minutes = ctx.config.autopilot.agentTimeoutMinutes ?? DEFAULT_TIMEOUT_MINUTES;
   ensureDir(statePath(ctx.root));
   const file = statePath(ctx.root, 'autopilot.log');

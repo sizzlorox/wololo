@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parseLine } from '../src/features/autopilot/activity.js';
-import { meter, summarize } from '../src/features/autopilot/usage.js';
+import { budgetWait, meter, summarize, weighted } from '../src/features/autopilot/usage.js';
 
 const line = (/** @type {any} */ e) => JSON.stringify(e);
 
@@ -42,4 +42,17 @@ test('summarize: totals, per role, prompt-size median, cache hit rate and what t
   assert.equal(s.total.saved, 0.02);
   assert.deepEqual(s.roles.map((r) => [r.role, r.runs]), [['builder', 1], ['verifier', 1]], 'verifier focuses fold into one role');
   assert.equal(summarize([]).runs, 0);
+});
+
+test('budget: a new agent waits until the rolling window is back under the limit', () => {
+  // v-sim-v2: one builder read 4.3M cached tokens in 15 minutes; the only stop was a script outside wololo
+  assert.equal(weighted({ input: 100, output: 10, cacheRead: 1000, cacheWrite: 50 }), 260, 'cache reads count a tenth');
+  const h = 3_600_000;
+  const now = 10 * h;
+  const run = (/** @type {number} */ ago, /** @type {number} */ input) => ({ ts: new Date(now - ago).toISOString(), input, output: 0, cacheRead: 0, cacheWrite: 0 });
+  const runs = [run(6 * h, 900), run(4 * h, 500), run(1 * h, 400)];
+  assert.equal(budgetWait(runs, { tokens: 1000, hours: 5 }, now), 0, 'the run 6h ago left the window: 900 < 1000');
+  assert.equal(budgetWait(runs, { tokens: 800, hours: 5 }, now), 1 * h, 'over: wait until the 4h-old run leaves the window');
+  assert.equal(budgetWait(runs, { tokens: 300, hours: 5 }, now), 4 * h, 'both must leave');
+  assert.equal(budgetWait(runs, undefined, now), 0, 'no budget, no wait');
 });

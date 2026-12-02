@@ -160,6 +160,7 @@ The Transcript tab shows what is sent: prompts, tool results (including file con
 | `verifiers` | 1 | Verifier passes per green gate |
 | `gapRounds` | 3 | Gap reviews after a plan lands |
 | `agentTimeoutMinutes` / `stallMinutes` | 45 / 20 | Kill limits |
+| `budget` | – | Tokens for all agents together, e.g. `{"tokens": 3000000, "hours": 5}`: a new agent waits until the last 5h spent less. Cache reads count a tenth; a running agent is never cut off |
 
 Other keys: `verify.steps`, `gate.minScore`, `harnesses`, `mcp.tools`, `sources`. See `schema/wololo.config.schema.json`.
 
