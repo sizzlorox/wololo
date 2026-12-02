@@ -43,7 +43,12 @@ export function serverHint(error) {
 /** How to raise the output cap itself. */
 export const OUTPUT_CAP_FIX = 'raise the output limit: omp sends the model\'s maxTokens (~/.omp/agent/models.yml, e.g. modelOverrides maxTokens: 16384), and the server has its own (llama.cpp -n / n_predict, LM Studio max tokens).';
 export const OUTPUT_CAP_HINT = `Lower the thinking level (autopilot.thinking: "minimal" or "off"; small windows default to "low") and make sure the model honours it (omp models.yml thinkingFormat, e.g. qwen-chat-template), or ${OUTPUT_CAP_FIX}`;
-const HEARTBEAT_MS = Number(process.env.WOLOLO_HEARTBEAT_MS) || 5 * 60_000;
+/** API retries in a row, with no work between, before the agent is stopped: the API is down, not slow. */
+const API_RETRIES = 3;
+/** First wait before the next agent after the API went down; doubles each time it is still down, up to an hour. */
+const API_PAUSE_MS = Number(process.env.WOLOLO_API_PAUSE_MS) || 5 * 60_000;
+let apiPause = 0;
+const HEARTBEAT_MS =Number(process.env.WOLOLO_HEARTBEAT_MS) || 5 * 60_000;
 /** Echo each activity line to the console as it happens (WOLOLO_QUIET=1 for heartbeats only). */
 const STREAM = !process.env.WOLOLO_QUIET;
 
@@ -88,6 +93,10 @@ async function underBudget(ctx, role, log) {
  */
 export async function runAgent(ctx, argv, role, log, meta = {}) {
   await underBudget(ctx, role, log);
+  if (apiPause) {
+    log(`${role} waits ${Math.round(apiPause / 60_000) || '<1'}m: the model API was not answering`);
+    await new Promise((r) => setTimeout(r, apiPause));
+  }
   const minutes = ctx.config.autopilot.agentTimeoutMinutes ?? DEFAULT_TIMEOUT_MINUTES;
   ensureDir(statePath(ctx.root));
   const file = statePath(ctx.root, 'autopilot.log');
@@ -126,6 +135,8 @@ export async function runAgent(ctx, argv, role, log, meta = {}) {
   /** The most output tokens a reply had when it was cut off at the output cap. */
   let cutoff = 0;
   let looping = false;
+  let retries = 0;
+  let apiDown = '';
   /** Tool calls since the last edit or file change. @type {string[]} */
   let calls = [];
   let circling = '';
@@ -187,6 +198,12 @@ export async function runAgent(ctx, argv, role, log, meta = {}) {
       serverError = trimmed.slice(0, 300);
       show({ error: serverError });
     } else if (a.kind === 'work' || (!a.kind && trimmed && !SPINNER.test(trimmed))) lastProgress = Date.now();
+    if (a.kind === 'work') retries = 0;
+    if (a.kind === 'retry' && ++retries >= API_RETRIES && !apiDown) {
+      apiDown = `${retries} retries, last: ${a.error}`;
+      show({ error: `model API not answering (${apiDown})` });
+      abort.abort();
+    }
     if (a.tool) show({ calls: (shown.calls ?? 0) + 1, edits: (shown.edits ?? 0) + (EDIT_TOOL.test(a.tool) ? 1 : 0), idleSince: new Date(lastProgress).toISOString() });
     if (a.kind === 'compact' && a.say?.startsWith('compacting')) show({ compactions: (shown.compactions ?? 0) + 1 });
     if (a.kind === 'work') compactions = capped = 0;
@@ -245,7 +262,13 @@ export async function runAgent(ctx, argv, role, log, meta = {}) {
   if (r.reaped) log(`${role} left ${r.reaped} process(es) running (a background test run or server); stopped them`);
   setStatus(ctx.root, { agent: null });
   const failing = serverError ? ` Likely cause: the model server keeps failing: ${serverError}. ${serverHint(serverError)}` : '';
-  if (circling) {
+  // back off while the API is down, so the next agents do not each sit out their time limit
+  apiPause = apiDown ? Math.min(Math.max(apiPause * 2, API_PAUSE_MS), 60 * 60_000) : 0;
+  if (apiDown) {
+    const msg = `${role}: the model API is not answering (${apiDown}). Stopped (${progress(ctx.root, base)}); the next agent starts in ${Math.round(apiPause / 60_000) || '<1'}m.`;
+    appendFileSync(file, `\n[wololo] ${msg}\n`);
+    log(msg);
+  } else if (circling) {
     const msg = `${role} is going in circles: ${circling}. With a small context it forgets what it read and reads it again. Killed (${progress(ctx.root, base)}); a fresh agent continues from the files on disk.`;
     appendFileSync(file, `\n[wololo] ${msg}\n`);
     log(msg);
@@ -266,13 +289,13 @@ export async function runAgent(ctx, argv, role, log, meta = {}) {
     appendFileSync(file, `\n[wololo] ${msg}\n`);
     log(msg);
   }
-  const killed = circling ? 'circles' : looping ? 'compaction loop' : stalled ? 'stalled' : r.timedOut ? 'timeout' : '';
+  const killed = apiDown ? 'api down' : circling ? 'circles' : looping ? 'compaction loop' : stalled ? 'stalled' : r.timedOut ? 'timeout' : '';
   if (killed) count(ctx.root, `killed: ${killed}`);
   // ponytail: the prompt is the longest argv entry for every harness wololo drives; plumb it through if one ever reads it from stdin
   saveRun(ctx.root, { ...usageRecord(), live: false, ...(killed ? { killed } : {}) });
   // killed while waiting on a slow command: the command, not the agent, is the problem
   const waitingOn = (circling || looping || stalled || r.timedOut) && waits >= WAITS && lastCommand ? lastCommand : undefined;
-  const unfinished = circling ? CIRCLES : looping ? (capped >= compactions ? OUTPUT_CAP : CONTEXT_LOOP) : r.timedOut ? `timed out after ${minutes}m` : stalled ? `stalled for ${stallMinutes}m` : r.code !== 0 ? `exited ${r.code}` : undefined;
+  const unfinished = apiDown ? `the model API was not answering (${apiDown})` : circling ? CIRCLES : looping ? (capped >= compactions ? OUTPUT_CAP : CONTEXT_LOOP) : r.timedOut ? `timed out after ${minutes}m` : stalled ? `stalled for ${stallMinutes}m` : r.code !== 0 ? `exited ${r.code}` : undefined;
   // Streamed JSON is for machines; callers show the agent's answer (and stderr, where errors go).
   return { ...r, ...(streamed ? { stdout: text } : {}), raw: r.stdout, unfinished, ...(cutoff ? { cutoff } : {}), ...(waitingOn ? { waitingOn } : {}) };
 }

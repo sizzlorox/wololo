@@ -153,6 +153,30 @@ if (prompt.includes('You are the builder')) {
   assert.match(r.out + r.err, /npx vitest run/, 'says which command it hung on');
 });
 
+test('a Claude agent whose model API keeps retrying is stopped after a few retries, not at the time limit', () => {
+  // v-sim-v2: the API timed out for an hour; claude printed api_retry every 6 minutes, each counted as
+  // progress, so a verifier and then a judge each sat out the full 45 minutes
+  const down = `
+const prompt = process.argv[2];
+const say = (e) => process.stdout.write(JSON.stringify(e) + '\\n');
+if (prompt.includes('You are the builder')) {
+  say({ type: 'system', subtype: 'init' });
+  let n = 0;
+  setInterval(() => say({ type: 'system', subtype: 'api_retry', attempt: ++n, error: 'unknown' }), 200);
+}`;
+  writeFileSync(join(scratch, 'agent.cjs'), down);
+  setup({ stuckAfter: 1 });
+  process.env.WOLOLO_API_PAUSE_MS = '10';
+  try {
+    const started = Date.now();
+    const r = wololo(['autopilot', '--goal', 'Add alpha']);
+    assert.ok(Date.now() - started < 120_000, 'stopped long before the 45m limit');
+    assert.match(r.err, /builder: the model API is not answering \(3 retries, last: unknown\)/);
+  } finally {
+    delete process.env.WOLOLO_API_PAUSE_MS;
+  }
+});
+
 test('an agent stuck compacting (overflow, compact, overflow…) is killed at once and a fresh builder continues', () => {
   const loop = `
 const fs = require('node:fs');

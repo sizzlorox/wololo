@@ -8,7 +8,8 @@
  * @property {string} [text]    The agent's answer so far (replaces raw JSON as the run's output).
  * @property {number} [tokens]  Context in use after the latest model turn.
  * @property {string} [tool]   Set for tool calls: the tool's name.
- * @property {'work' | 'compact' | 'error' | 'wait'} [kind]  Tool calls and answers are work; compactions, model errors and heartbeats while a tool runs (wait) are not.
+ * @property {'work' | 'compact' | 'error' | 'wait' | 'retry'} [kind]  Tool calls and answers are work; compactions, model errors, heartbeats while a tool runs (wait) and API retries are not.
+ * @property {string} [error]  with kind retry: why the API call failed
  * @property {number} [cutoff]  The reply was cut off at the output cap after this many output tokens.
  * @property {string} [model]   The model the agent says it is running.
  * @property {import('./usage.js').TurnUsage} [usage]  Tokens this turn used (or, with `final`, the run's totals).
@@ -114,6 +115,8 @@ function claude(e) {
   // printed every 30s while a tool runs: the agent is waiting, not working. Counted as progress, a hung
   // command never stalled the agent and it sat there until the 45-minute limit
   if (e.type === 'tool_progress') return { kind: 'wait' };
+  // the API did not answer and claude is retrying: nothing is happening (v-sim-v2: an hour of these, each counted as progress)
+  if (e.type === 'system' && e.subtype === 'api_retry') return { kind: 'retry', error: String(e.error ?? e.error_status ?? 'unknown') };
   return typeof e.type === 'string' ? {} : undefined;
 }
 
