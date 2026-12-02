@@ -161,7 +161,10 @@ export async function runLoop(ctx, opts) {
     return { ok: false, summary: `${reason}: a human (or a better environment) is needed`, data };
   };
 
-  const base = heads(root);
+  // resumed after its builder finished (a restart, a crash): the work is on the branch, the gate is next,
+  // and what verifiers and judges look at is the whole step since main, not what came after the restart
+  const resumed = task && builtAlready(task.notes ?? []) ? aheadOfMain(root) : 0;
+  const base = resumed ? mainHeads(root) : heads(root);
   const started = Date.now();
   if (task) {
     const claimed = await board['task claim'].run({ id: task.id, agent: `autopilot:${opts.agent}` }, ctx);
@@ -172,9 +175,7 @@ export async function runLoop(ctx, opts) {
   const servers = stepTools(task ?? { title: opts.goal ?? '' }, goalServers);
   const absent = missingServers(servers, root, opts.agent, config.autopilot.lean ?? true);
   if (absent.length) return fail(`this step needs the ${absent.join(', ')} MCP server${absent.length > 1 ? 's' : ''}, which ${opts.agent} does not have here (looked in this repo's MCP files and ${opts.agent}'s own settings for this project). Add it, then retry; if the step does not need it, edit the step so it does not name it`, { iterations: 0, findings: 0 });
-  // resumed after its builder finished (a restart, a crash): the work is on the branch, the gate is next
-  const resumed = task && builtAlready(task.notes ?? []) && aheadOfMain(root);
-  if (resumed) log(`${task.title}: its builder already finished (${aheadOfMain(root)} commit(s) on the branch); going on to the gate`);
+  if (resumed && task) log(`${task.title}: its builder already finished (${resumed} commit(s) on the branch); going on to the gate`);
   if (opts.goal && !resumed) {
     log(`builder: ${opts.goal.split('\n')[0]}`);
     let built = await spawnAgent('builder', builderPrompt(config.bin, opts.goal, { handoff: opts.handoff, rules, peers: opts.peers, large: largeSteps(ctx) }));
