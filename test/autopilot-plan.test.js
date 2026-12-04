@@ -263,6 +263,32 @@ test('resuming a group that was blocked only because nothing was verifiable scaf
   assert.match(r.out, /landed/);
 });
 
+test('a builder that breaks wololo.config.json gets a fixer told so, not "nothing can be verified"', () => {
+  greenfield();
+  writeFileSync(join(scratch, 'agent.cjs'), `
+const fs = require('node:fs');
+const { execSync } = require('node:child_process');
+const prompt = process.argv[2];
+fs.appendFileSync(process.env.PROMPT_LOG, JSON.stringify(prompt) + '\\n');
+const text = fs.readFileSync('wololo.config.json', 'utf8');
+if (prompt.includes('You are the builder')) {
+  fs.writeFileSync('package.json', JSON.stringify({ name: 'g', scripts: { test: 'node -e "process.exit(0)"' } }));
+  fs.writeFileSync('wololo.config.json', text.replace(/\\n}\\s*$/, '\\n  "oops": 1\\n}\\n'));
+  execSync('git add -A && git commit -qm scaffold');
+} else if (prompt.includes('You are the fixer') && prompt.includes('wololo.config.json is not valid')) {
+  fs.writeFileSync('wololo.config.json', text.replace(/\\n  "oops": 1\\n}\\s*$/, '\\n}\\n'));
+  execSync('git add -A && git commit -qm "fix config"');
+}`);
+  const r = wololo(['autopilot', '--goal', 'Scaffold a node app', '--max', '3']);
+  assert.doesNotMatch(r.out + r.err, /nothing can be verified yet/);
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.ok(prompts().some((p) => p.includes('You are the fixer') && /wololo\.config\.json is not valid.*Expected/s.test(p)), 'the fixer is told what is wrong');
+  writeFileSync(join(repo, 'wololo.config.json'), '{ "x": 1 "y" }');
+  const gate = wololo(['gate']);
+  assert.notEqual(gate.code, 0);
+  assert.match(gate.out + gate.err, /wololo\.config\.json is not valid JSON/, 'the gate names the broken file, not just "Expected \',\'"');
+});
+
 test('a single goal in an empty folder stops at once instead of running fixers that cannot help', () => {
   greenfield();
   writeFileSync(join(scratch, 'agent.cjs'), GREENFIELD_AGENT.replace("step.includes('Scaffold the project')", 'false'));

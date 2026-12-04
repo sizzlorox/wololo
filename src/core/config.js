@@ -82,7 +82,13 @@ export function loadConfig(root) {
   // a parallel worker follows the main checkout's config (WOLOLO_CONFIG), not its worktree's copy: a
   // worktree has the last commit's, and v-sim-v2's switch to Claude was not committed yet
   const main = process.env.WOLOLO_CONFIG;
-  const raw = readJson(main && existsSync(main) ? main : join(root, CONFIG_FILE), /** @type {any} */ ({}));
+  const file = main && existsSync(main) ? main : join(root, CONFIG_FILE);
+  let raw;
+  try {
+    raw = readJson(file, /** @type {any} */ ({}));
+  } catch (e) {
+    throw new Error(`${CONFIG_FILE} is not valid JSON (${file}): ${/** @type {Error} */ (e).message}`);
+  }
   const errors = validate(loadSchema('wololo.config'), raw);
   if (errors.length) throw new Error(`Invalid ${CONFIG_FILE}:\n  ${errors.join('\n  ')}`);
   return {

@@ -5,14 +5,14 @@ import { goalText, mcpMentions, missingServers, stepTools, unusedServers } from 
 import { changedSince, commitAll, commitsSince as since, dirty, heads, listRepos, mainHeads, snapshot } from '../../core/repos.js';
 import { gitOut } from '../../core/git.js';
 import { sh } from '../../core/exec.js';
-import { recordEvent } from '../../core/state.js';
+import { CONFIG_FILE, recordEvent } from '../../core/state.js';
 import { shortHash, tail } from '../../core/text.js';
 import { commands as boardCommands } from '../board/command.js';
 import { allSteps, largeSteps } from '../verify/command.js';
 import { clip, contextRules, failureBudget, overflowHint } from './budget.js';
 import { count, noteEverywhere, setStatus } from './status.js';
 import { builderPrompt, fixerPrompt, verifierPrompt } from './prompts.js';
-import { refreshConfig } from './adopt.js';
+import { configProblem, refreshConfig } from './adopt.js';
 import { CONTEXT_LOOP, OUTPUT_CAP, OUTPUT_CAP_FIX, runAgent } from './agent.js';
 import { agentArgv } from './argv.js';
 import { learnedFor } from '../learn/store.js';
@@ -238,19 +238,22 @@ export async function runLoop(ctx, opts) {
   };
 
   for (let i = 1; i <= opts.max; i++) {
+    const broken = configProblem(root);
     ctx = refreshConfig(ctx, log);
     config = ctx.config;
-    const gate = await judgedGate(ctx, { goal: opts.goal, base, spawn: spawnAgent });
-    setStatus(root, { gate: gate.ok ? 'green' : `red: ${redSummary(gate)}`, gateAt: new Date().toISOString() });
-    count(root, gate.ok ? 'gate green' : 'gate red');
-    if (!gate.ok) {
-      if (!allSteps(ctx).length) return fail(UNVERIFIABLE, { iterations: i, findings });
-      const failures = gateFailures(gate);
+    const gate = broken ? undefined : await judgedGate(ctx, { goal: opts.goal, base, spawn: spawnAgent });
+    if (gate) {
+      setStatus(root, { gate: gate.ok ? 'green' : `red: ${redSummary(gate)}`, gateAt: new Date().toISOString() });
+      count(root, gate.ok ? 'gate green' : 'gate red');
+    }
+    if (!gate?.ok) {
+      if (gate && !allSteps(ctx).length) return fail(UNVERIFIABLE, { iterations: i, findings });
+      const failures = gate ? gateFailures(gate) : `${CONFIG_FILE} is not valid: ${broken}\nwololo cannot read its verify steps (nor add the project's) until it is fixed. Fix the file, then run ${config.bin} gate.`;
       const key = failureKey(failures);
       const tried = fixes.get(key) ?? 0;
       if (tried >= stuckAfter) return fail(`stuck: the same gate failure survived ${tried} fix attempt(s)`, { iterations: i, findings });
       fixes.set(key, tried + 1);
-      log(`iteration ${i}: gate red (${redSummary(gate)}) → fixer${tried ? ` (retry ${tried})` : ''}`);
+      log(`iteration ${i}: ${gate ? `gate red (${redSummary(gate)})` : `${CONFIG_FILE} is not valid`} → fixer${tried ? ` (retry ${tried})` : ''}`);
       await spawnAgent('fixer', fixerPrompt(config.bin, clip(failures, failureBudget(window)), { retry: tried > 0, rules }));
       continue;
     }

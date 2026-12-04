@@ -7,6 +7,21 @@ import { runSync } from '../sync/command.js';
 import { adoptMissing } from '../guard/coverage.js';
 
 /**
+ * Why wololo.config.json cannot be read, if it cannot: an agent that hand-edits it can leave it
+ * invalid, and until it is fixed wololo knows neither its verify steps nor the project's new ones.
+ * @param {string} root
+ * @returns {string | undefined}
+ */
+export function configProblem(root) {
+  try {
+    loadConfig(root);
+    return undefined;
+  } catch (e) {
+    return /** @type {Error} */ (e).message;
+  }
+}
+
+/**
  * Re-read the config between agent runs (agents may edit it), and let verification grow with the
  * project: every check detection finds that the gate does not run yet (a test suite the builder just
  * created, a build, an app to open) is adopted, exactly as init would have. A parallel worker leaves
