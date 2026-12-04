@@ -65,6 +65,41 @@ test('retry, redo and skip act on the selected step only; add slots a step after
   assert.deepEqual(launched.at(-1), ['autopilot', '--goal', 'Add a church', '--plan']);
 });
 
+test('a new goal that cannot start says why, and launches nothing, instead of "started"', async () => {
+  const { loadConfig } = await import('../src/core/config.js');
+  const { spawnSync } = await import('node:child_process');
+  const { mkdtempSync, readFileSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join, resolve } = await import('node:path');
+  /** @type {string[][]} */
+  const launched = [];
+  const launch = (/** @type {string[]} */ args) => launched.push(args);
+
+  const config = loadConfig(repo);
+  const noCli = { ...config, autopilot: { ...config.autopilot, agent: 'claude', command: undefined } };
+  const path = process.env.PATH;
+  process.env.PATH = mkdtempSync(join(tmpdir(), 'wololo-empty-path-'));
+  try {
+    assert.match(await act('n', v(null), /** @type {any} */ ({ root: repo, config: noCli, launch }), 'read PLAN.md'), /not started: .*claude.*not found on PATH/);
+  } finally {
+    process.env.PATH = path;
+  }
+
+  const empty = mkdtempSync(join(tmpdir(), 'wololo-unborn-'));
+  spawnSync('git', ['init', '-q'], { cwd: empty });
+  assert.match(await act('n', v(null), /** @type {any} */ ({ root: empty, config, launch }), 'read PLAN.md'), /not started: .*no commits yet.*git commit/);
+  assert.deepEqual(launched, [], 'nothing runs in the background to fail where nobody sees it');
+
+  const r = spawnSync(process.execPath, [resolve('bin/wololo.js'), 'init', '--harness', 'claude', '--ci', 'none'], { cwd: empty, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const file = join(empty, 'wololo.config.json');
+  const own = JSON.parse(readFileSync(file, 'utf8'));
+  writeFileSync(file, JSON.stringify({ ...own, autopilot: { ...own.autopilot, command: [process.execPath, '-e', '', '{prompt}'] } }));
+  const run = spawnSync(process.execPath, [resolve('bin/wololo.js'), 'autopilot', '--goal', 'read PLAN.md', '--plan'], { cwd: empty, encoding: 'utf8' });
+  assert.equal(run.status, 2);
+  assert.match(run.stdout + run.stderr, /no commits yet/, 'the CLI says the same, not "could not create branch from HEAD"');
+});
+
 test('details shows why a step is blocked and its notes, newest first, within the screen; older ones a scroll away', () => {
   const t = /** @type {any} */ ({ id: 'x', title: 'Day/night', status: 'blocked', blockedOn: 'human', body: 'Create src/time/mod.rs', notes: Array.from({ length: 50 }, (_, i) => `note ${i}`), group: 'g' });
   const out = details(t, 80, 20);

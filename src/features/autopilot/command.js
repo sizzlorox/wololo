@@ -1,4 +1,5 @@
-import { onPath, reapRecorded } from '../../core/exec.js';
+import { reapRecorded } from '../../core/exec.js';
+import { startBlocker } from './preflight.js';
 import { gitOut } from '../../core/git.js';
 import { launch } from '../watch/actions.js';
 
@@ -72,10 +73,8 @@ export const commands = [
         return { ok: true, summary: `dry run: ${head}gate ${gate.ok ? 'green → verifiers' : 'red → fixer'} using ${agent}`, details: plan.map((argv) => argv.map((a) => (a.includes(' ') ? JSON.stringify(a) : a)).join(' ')), data: { gate, plan } };
       }
 
-      const bin = config.autopilot.command?.length ? undefined : agentArgv(config, agent, '')[0];
-      if (bin && !onPath(bin)) {
-        return { ok: false, summary: `autopilot agent "${agent}" runs \`${bin}\`, which was not found on PATH. Install it, pass --agent <harness>, or set autopilot.agent / autopilot.command in wololo.config.json`, exitCode: 2 };
-      }
+      const cannot = startBlocker(root, config, agent);
+      if (cannot) return { ok: false, summary: cannot, exitCode: 2 };
 
       // In a terminal: run in the background and open the dashboard, which can retry, skip and stop it.
       if (process.stdout.isTTY && !process.env.WOLOLO_DETACHED) {

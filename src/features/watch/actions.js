@@ -5,6 +5,7 @@ import { statePath } from '../../core/state.js';
 import { commands as boardCommands } from '../board/command.js';
 import { readTask, writeTask } from '../board/store.js';
 import { goalBlocker } from '../guard/tools.js';
+import { startBlocker } from '../autopilot/preflight.js';
 import { loadConfig } from '../../core/config.js';
 
 const board = Object.fromEntries(boardCommands.map((c) => [c.name, c]));
@@ -83,8 +84,12 @@ export async function act(key, v, ctx, text) {
   const run = ctx.launch ?? ((/** @type {string[]} */ args) => launch(ctx.root, args));
   const group = v.group ?? v.status?.group ?? '';
   const t = selectedTask(v);
+  const config = () => ctx.config ?? loadConfig(ctx.root);
   const resume = () => {
     if (v.alive) return '';
+    const c = config();
+    const cannot = startBlocker(ctx.root, c, c.autopilot.agent);
+    if (cannot) return `; ${cannot}`;
     run(['autopilot', '--group', group]);
     return `; resuming ${group}`;
   };
@@ -92,8 +97,9 @@ export async function act(key, v, ctx, text) {
   if (key === 'n') {
     if (!text?.trim()) return '';
     // check here, before launching: a run that stops at once in the background looked like nothing happened
-    const { autopilot } = (ctx.config ?? loadConfig(ctx.root));
-    const blocked = goalBlocker(ctx.root, text.trim(), autopilot.agent, autopilot.lean ?? true);
+    const c = config();
+    const { autopilot } = c;
+    const blocked = startBlocker(ctx.root, c, autopilot.agent) ?? goalBlocker(ctx.root, text.trim(), autopilot.agent, autopilot.lean ?? true);
     if (blocked) return blocked;
     run(['autopilot', '--goal', text.trim(), '--plan']);
     return `started: ${text.trim()}`;
