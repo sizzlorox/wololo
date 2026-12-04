@@ -88,6 +88,8 @@ test('a new goal that cannot start says why, and launches nothing, instead of "s
   const empty = mkdtempSync(join(tmpdir(), 'wololo-unborn-'));
   spawnSync('git', ['init', '-q'], { cwd: empty });
   assert.match(await act('n', v(null), /** @type {any} */ ({ root: empty, config, launch }), 'read PLAN.md'), /not started: .*no commits yet.*git commit/);
+  const plain = mkdtempSync(join(tmpdir(), 'wololo-no-git-'));
+  assert.match(await act('n', v(null), /** @type {any} */ ({ root: plain, config, launch }), 'read PLAN.md'), /not started: this folder is not a git repo.*git init/);
   assert.deepEqual(launched, [], 'nothing runs in the background to fail where nobody sees it');
 
   const r = spawnSync(process.execPath, [resolve('bin/wololo.js'), 'init', '--harness', 'claude', '--ci', 'none'], { cwd: empty, encoding: 'utf8' });

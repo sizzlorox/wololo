@@ -110,6 +110,17 @@ test('watch shows the plan, the agent with gauges, the repo, run stats and a fee
   assert.match(render({ status: null, tasks: [], alive: false, now: 0, width: 80, height: 20, color: false }), /no run yet/);
 });
 
+test('a run that quit before it began says why on the autopilot screen, not "no run yet" alone', async () => {
+  const { view } = await import('../src/features/watch/view.js');
+  const { statePath } = await import('../src/core/state.js');
+  const { mkdirSync } = await import('node:fs');
+  mkdirSync(statePath(repo), { recursive: true });
+  writeFileSync(statePath(repo, 'autopilot.out'), 'autopilot never commits to a protected branch, and could not leave this one: this folder is not a git repo\n\n');
+  const out = render(view(repo, { width: 120, height: 20, color: false }));
+  assert.match(out, /no run yet/);
+  assert.match(out.replace(/\n/g, ' '), /last start failed: autopilot never commits .*not a git repo/);
+});
+
 test('watch lays panels side by side when wide, stacks them when narrow, and never overflows the terminal', () => {
   const wide = frame(busy, { tasks: plan, width: 160, height: 40 }).split('\n');
   assert.ok(wide.some((l) => /Plan · g/.test(l) && /Agent · fixer/.test(l)), 'plan and agent share a row');

@@ -3,6 +3,8 @@ import { readStatus } from '../autopilot/status.js';
 import { readTasks } from '../board/store.js';
 import { messages } from '../board/inbox.js';
 import { readReviews } from '../review/store.js';
+import { readText } from '../../core/files.js';
+import { statePath } from '../../core/state.js';
 
 /** Is the process still there? @param {number} pid */
 export function alive(pid) {
@@ -33,5 +35,7 @@ export function view(root, screen, ui = {}) {
   // parallel run: each worker's own status, and what the agents told each other
   const workers = running ? (status?.parallel?.running ?? []).map((w) => ({ ...w, status: readStatus(root, w.id) })) : [];
   const inbox = group ? messages(root, group).slice(-30) : [];
-  return { status, tasks, alive: running, git, now: Date.now(), groups, group: ui.group ?? (status?.group ? undefined : group), toReview: readReviews(root).items.filter((i) => i.status === 'pending').length, selected: ui.selected, workers, inbox, ...screen };
+  // a launched run that quit before writing any status printed why there and nowhere else
+  const lastOut = status ? undefined : (readText(statePath(root, 'autopilot.out')) ?? '').trim().split('\n').at(-1)?.trim() || undefined;
+  return { status, tasks, alive: running, git, now: Date.now(), groups, group: ui.group ?? (status?.group ? undefined : group), toReview: readReviews(root).items.filter((i) => i.status === 'pending').length, selected: ui.selected, workers, inbox, lastOut, ...screen };
 }

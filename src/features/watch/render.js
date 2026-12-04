@@ -21,6 +21,7 @@ import { wrap as wrapText } from '../tui/layout.js';
  * @property {{ id: string, title: string, started: string, dir: string, status: import('../autopilot/status.js').Status | null }[]} [workers]  parallel run: one per step building now
  * @property {import('../board/inbox.js').Message[]} [inbox]  what the agents told each other
  * @property {number} [toReview]  sampled commits waiting to be tasted
+ * @property {string} [lastOut]  no run yet: the last line a launched run printed before it quit (why it never began)
  */
 
 /** @param {number} ms */
@@ -47,7 +48,7 @@ const row = (label, c) => c('2', label.padEnd(8));
 export function render(v) {
   const c = painter(v.color);
   const s = v.status;
-  if (!s) return fit('no run yet · n new goal', v.width);
+  if (!s) return ['no run yet · n new goal', ...(v.lastOut ? wrapText(`last start failed: ${v.lastOut}`, v.width).map((l) => c('31', l)) : [])].map((l) => fit(l, v.width)).join('\n');
   const dead = s.state === 'running' && !v.alive;
   const stats = s.stats ?? {};
 
