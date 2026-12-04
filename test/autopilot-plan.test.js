@@ -128,7 +128,7 @@ test('omp: autopilot.thinking overrides the level, and a tool-free run keeps MCP
   assert.ok(bare.includes('--no-skills') && !bare.includes('--no-tools'), bare.join(' '));
 });
 
-test('on a small window omp compacts early: sync writes a compaction overlay and headless omp loads it', () => {
+test('on a small window omp compacts early: sync writes a compaction overlay and headless omp loads it', async () => {
   setup({ command: undefined, agent: 'omp', contextWindow: 32768 }, { harnesses: ['claude', 'omp'] });
   wololo(['sync']);
   const overlay = readFileSync(join(repo, '.omp', 'wololo-small-window.yml'), 'utf8');
@@ -138,6 +138,13 @@ test('on a small window omp compacts early: sync writes a compaction overlay and
   const plan = JSON.parse(wololo(['autopilot', '--goal', 'anything', '--plan', '--dry-run', '--json']).out).data.plan;
   assert.equal(plan[0][plan[0].indexOf('--config') + 1], '.omp/wololo-small-window.yml');
 
+  // the window set in the Config tab (or by hand) after the last sync: omp stopped with "Config overlay not found"
+  rmSync(join(repo, '.omp', 'wololo-small-window.yml'));
+  const { agentArgv } = await import('../src/features/autopilot/argv.js');
+  const { loadConfig } = await import('../src/core/config.js');
+  agentArgv(loadConfig(repo), 'omp', 'x', { root: repo, role: 'planner' });
+  assert.equal(readFileSync(join(repo, '.omp', 'wololo-small-window.yml'), 'utf8'), overlay, 'a run writes what its argv loads, as sync would');
+  assert.equal(JSON.parse(wololo(['sync', '--check', '--json']).out).ok, true, 'and leaves nothing for sync to fix');
   setup({ command: undefined, agent: 'omp', contextWindow: 200000 }, { harnesses: ['claude', 'omp'] });
   wololo(['sync']);
   assert.equal(existsSync(join(repo, '.omp', 'wololo-small-window.yml')), false, 'big windows use omp defaults');

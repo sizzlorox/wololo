@@ -73,3 +73,10 @@ test('npm .cmd shims on Windows resolve to interpreter + script so agents spawn 
   assert.deepEqual(fromCmdShim(shim, 'C:\\npm\\omp.cmd', (p) => p === 'C:\\npm\\bun.exe'), ['C:\\npm\\bun.exe', 'C:\\npm\\node_modules\\@oh-my-pi\\pi-coding-agent\\dist\\cli.js']);
   assert.equal(fromCmdShim('@echo off\r\nsomething.exe %*', 'C:\\x.cmd', () => false), null, 'unknown shims are not guessed at');
 });
+
+test('an agent that exits without reading its stdin is a failed run, not a crashed wololo', async () => {
+  const { run } = await import('../src/core/exec.js');
+  const r = await run([process.execPath, '-e', 'console.error("Config overlay not found"); process.exit(1)'], { cwd: process.cwd(), input: 'x'.repeat(4 * 1024 * 1024) });
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /Config overlay not found/);
+});

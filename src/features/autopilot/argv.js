@@ -1,7 +1,14 @@
 import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { ADAPTERS } from '../../adapters/index.js';
 import { loadConfig } from '../../core/config.js';
+import { readText, writeText } from '../../core/files.js';
 import { roleOf } from './roles.js';
+
+/** @param {string} path @param {string} content */
+const writeIfChanged = (path, content) => {
+  if (readText(path) !== content) writeText(path, content);
+};
 
 /** @param {string} root @returns {Record<string, string> | undefined} */
 function currentModels(root) {
@@ -66,6 +73,8 @@ export function agentArgv(config, agent, prompt, opts = {}) {
   // The file as it is now wins, including a model cleared back to the default.
   const model = role?.models?.[agent] ?? ((opts.root && currentModels(opts.root)) || config.autopilot.models || {})[agent];
   const { role: _role, ...rest } = opts;
-  const headless = adapter.headless(prompt, { contextWindow: config.autopilot.contextWindow, thinking: role?.thinking ?? config.autopilot.thinking, lean: config.autopilot.lean ?? true, ...rest });
+  const run = { contextWindow: config.autopilot.contextWindow, thinking: role?.thinking ?? config.autopilot.thinking, lean: config.autopilot.lean ?? true, ...rest };
+  if (opts.root) for (const f of adapter.runFiles?.(run) ?? []) writeIfChanged(join(opts.root, f.path), f.content);
+  const headless = adapter.headless(prompt, run);
   return mergeSettings([...headless, ...(model && adapter.model ? adapter.model(model) : []), ...(adapter.stream ?? []), ...peerArgs(agent)]);
 }

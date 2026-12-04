@@ -22,6 +22,7 @@
  * @property {(ctx: SyncCtx) => FileOp[]} ops
  * @property {(model: string) => string[]} [model]  Flags that pick the model for a headless run (autopilot.models[harness]).
  * @property {(prompt: string, opts: HeadlessOpts) => string[]} [headless]  Argv for one headless turn; may trim itself for small context windows.
+ * @property {(opts: HeadlessOpts) => { path: string, content: string }[]} [runFiles]  Files the headless argv loads (paths relative to the root); written before each run, so a config changed since the last sync never points at a missing file.
  * @property {string[]} [stream]       Flags that make headless output a JSON event stream, so autopilot can show what the agent is doing.
  * @property {string[]} [notes]        Manual, global-only steps the harness still needs.
  */

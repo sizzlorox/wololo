@@ -122,6 +122,9 @@ function spawnCapture(file, args, opts) {
       const reaped = watch?.reap() ?? 0;
       resolve({ code: code ?? 1, stdout, stderr, ms: Date.now() - started, timedOut, ...(reaped ? { reaped } : {}) });
     });
+    // a child that exits without reading its input (an agent that fails at startup) closes the pipe:
+    // its exit code and stderr say what happened, an unhandled EPIPE would kill this process instead
+    child.stdin.on('error', () => {});
     child.stdin.end(opts.input ?? '');
   });
 }

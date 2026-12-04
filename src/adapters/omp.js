@@ -71,6 +71,9 @@ compaction:
   keepRecentTokens: ${Math.floor(window * 0.15)}
 `;
 
+/** @param {number | undefined} contextWindow */
+const overlay = (contextWindow) => (isSmallWindow(contextWindow) ? [{ path: OVERLAY, content: compaction(/** @type {number} */ (contextWindow)) }] : []);
+
 /** @type {import('./types.js').Adapter} */
 export default {
   id: 'omp',
@@ -79,6 +82,7 @@ export default {
   skillDirs: ['.omp/skills', '.claude/skills'],
   stream: ['--mode', 'json'],
   model: (m) => [`--model=${m}`],
+  runFiles: ({ contextWindow }) => overlay(contextWindow),
   headless: (prompt, { contextWindow, tools = true, thinking } = {}) => {
     const small = isSmallWindow(contextWindow);
     const level = thinking ?? (small ? SMALL_WINDOW_THINKING : undefined);
@@ -93,6 +97,6 @@ export default {
     { kind: 'json', path: '.mcp.json', merge: (o) => ({ ...o, mcpServers: { ...o.mcpServers, wololo: mcpServer(ctx) } }) },
     { kind: 'write', path: '.omp/hooks/post/wololo.ts', content: hookModule((event) => ctx.hook('omp', event)) },
     ...agentFiles('.omp/agents', ctx.agents, (a) => ({ name: a.name, description: a.description })),
-    ...(isSmallWindow(ctx.config.autopilot.contextWindow) ? [{ kind: /** @type {const} */ ('write'), path: OVERLAY, content: compaction(/** @type {number} */ (ctx.config.autopilot.contextWindow)) }] : []),
+    ...overlay(ctx.config.autopilot.contextWindow).map((f) => ({ kind: /** @type {const} */ ('write'), ...f })),
   ],
 };
