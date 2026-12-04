@@ -4,6 +4,7 @@ import { readJson, writeJson } from '../../core/files.js';
 import { isWorkspace, listRepos, repoDir } from '../../core/repos.js';
 import { CONFIG_FILE, recordEvent, statePath } from '../../core/state.js';
 import { tail } from '../../core/text.js';
+import { loadSchema, validate } from '../../core/schema.js';
 import { compare, contractOf } from '../guard/contract.js';
 import { runAppCheck } from './app/index.js';
 import { notHuman, readLock, writeLock } from '../guard/lock.js';
@@ -128,7 +129,7 @@ export const commands = [
         return {
           ok: false,
           summary: 'no verify steps configured: an agent without verification is guessing',
-          details: ['Add steps to wololo.config.json → verify.steps, e.g. {"name":"test","run":"npm test","fast":false}'],
+          details: ['Add one with `wololo verify add <name> <command>`, e.g. wololo verify add test "npm test"'],
           data: r,
         };
       const failed = r.results.filter((s) => !s.ok);
@@ -149,6 +150,29 @@ commands.push({
   async run(_input, ctx) {
     const added = adoptMissing(ctx.root);
     return { ok: true, summary: added.length ? `the gate now also runs: ${added.map((s) => s.name).join(', ')}` : 'the gate already runs every check the project has', details: added.map((s) => `${s.name}: ${s.run ?? JSON.stringify(s.app)}`), data: added };
+  },
+});
+
+commands.push({
+  name: 'verify add',
+  summary: 'Add a verification step (a check the gate runs). The safe way to change verify.steps: it is validated before wololo.config.json is written.',
+  args: [
+    { name: 'name', description: 'Step name, e.g. clippy', required: true },
+    { name: 'run', description: 'Shell command, e.g. "cargo clippy -- -D warnings"', required: true },
+  ],
+  options: { fast: { type: 'boolean', description: 'Quick enough to run on every stop' } },
+  async run(input, ctx) {
+    const path = join(ctx.root, CONFIG_FILE);
+    const raw = readJson(path, /** @type {any} */ ({}));
+    /** @type {import('../../core/config.js').VerifyStep[]} */
+    const steps = raw.verify?.steps ?? [];
+    if (steps.some((s) => s.name === input.name)) return { ok: false, summary: `there is already a step named ${input.name}; pick another name (changing a step is a human's call)` };
+    const step = { name: input.name, run: input.run, ...(input.fast ? { fast: true } : {}) };
+    const next = { ...raw, verify: { ...raw.verify, steps: [...steps, step] } };
+    const errors = validate(loadSchema('wololo.config'), next);
+    if (errors.length) return { ok: false, summary: 'not added: the step does not fit the config schema', details: errors };
+    writeJson(path, next);
+    return { ok: true, summary: `the gate now also runs ${input.name}: ${input.run}`, data: step };
   },
 });
 

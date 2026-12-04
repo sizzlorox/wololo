@@ -22,7 +22,7 @@ import { protectedHere } from './branch.js';
 const board = Object.fromEntries(boardCommands.map((c) => [c.name, c]));
 
 export const UNVERIFIABLE =
-  'nothing can be verified yet: no verify steps and no project wololo recognises (package.json, Cargo.toml, pyproject.toml, go.mod). Scaffold the project with a test command, or set verify.steps in wololo.config.json';
+  'nothing can be verified yet: no verify steps and no project wololo recognises (package.json, Cargo.toml, pyproject.toml, go.mod). Scaffold the project with a test command, or add one with `wololo verify add <name> <command>`';
 
 /**
  * Subjects of the commits made since `base`, newest first.

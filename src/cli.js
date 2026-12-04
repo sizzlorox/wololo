@@ -1,6 +1,6 @@
 import { createInterface } from 'node:readline/promises';
 import { kebab, parseArgs } from './core/args.js';
-import { findRoot, loadConfig, mcpTools } from './core/config.js';
+import { defaultConfig, findRoot, loadConfig, mcpTools } from './core/config.js';
 import { serve } from './mcp/server.js';
 import { COMMANDS, GROUPS } from './registry.js';
 import { VERSION } from './core/version.js';
@@ -32,9 +32,10 @@ const mcpCommand = {
 
 /**
  * @param {IO} io
+ * @param {boolean} [defaults]  Use the built-in config instead of loading wololo.config.json.
  * @returns {import('./core/types.js').Ctx}
  */
-export function makeCtx(io) {
+export function makeCtx(io, defaults = false) {
   const { root, hasConfig } = findRoot(io.cwd);
   /** @type {string | undefined} */
   let stdinCache;
@@ -44,7 +45,7 @@ export function makeCtx(io) {
     cwd: io.cwd,
     root,
     hasConfig,
-    config: loadConfig(root),
+    config: defaults ? defaultConfig(root) : loadConfig(root),
     env: io.env,
     async readStdin() {
       if (stdinCache !== undefined) return stdinCache;
@@ -132,8 +133,12 @@ export async function main(argv, io) {
   try {
     ctx = makeCtx(io);
   } catch (e) {
-    io.stderr.write(`${/** @type {Error} */ (e).message}\n`);
-    return 1;
+    // the hook must still speak up: it is how an agent that just broke the config hears about it
+    if (cmd.name !== 'hook') {
+      io.stderr.write(`${/** @type {Error} */ (e).message}\n`);
+      return 1;
+    }
+    ctx = { ...makeCtx(io, true), configError: /** @type {Error} */ (e).message };
   }
 
   if (cmd === mcpCommand) {

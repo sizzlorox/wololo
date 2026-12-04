@@ -87,6 +87,12 @@ export const commands = [
       }
       const { harness, event } = input;
 
+      // a broken config would otherwise surface only when autopilot next reads it, after the agent is gone
+      if (ctx.configError && (event === 'post-edit' || event === 'stop')) {
+        recordEvent(ctx.root, { type: 'hook', ok: false, harness, event });
+        return feedback(harness, event, `${ctx.configError}\nFix it now: wololo cannot run with it broken. Do not hand-edit it to add a check: \`${ctx.config.bin} verify add <name> <command>\` does that safely, and a project's own tests are adopted on their own.`, payload);
+      }
+
       if (event === 'session-start') {
         const t = computeTrust(ctx.root);
         const mine = readTasks(ctx.root).filter((x) => x.status !== 'done');

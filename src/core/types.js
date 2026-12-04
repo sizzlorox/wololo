@@ -32,6 +32,7 @@
  * @property {string} root
  * @property {import('./config.js').Config} config
  * @property {boolean} hasConfig
+ * @property {string} [configError]  Why wololo.config.json could not be loaded (only the hook runs on without it).
  * @property {() => Promise<string>} readStdin
  * @property {NodeJS.ProcessEnv} env
  * @property {(question: string, fallback?: string) => Promise<string>} [prompt]  Only set in an interactive terminal.

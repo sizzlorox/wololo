@@ -64,6 +64,28 @@ test('check and post-edit hook block rule violations with the fix', () => {
   assert.equal(wololo(['hook', 'claude', 'post-edit'], { input: JSON.stringify({ tool_input: { file_path: 'bad.test.js' } }) }).code, 0);
 });
 
+// wow-preview: a builder hand-wrote verify.steps and dropped the "}," closing verify; nothing said so
+// until autopilot read the config after the agent had finished
+test('an edit that breaks wololo.config.json is caught at once; verify add is the way to add a check', () => {
+  const file = join(repo, 'wololo.config.json');
+  const good = readFileSync(file, 'utf8');
+  try {
+    writeFileSync(file, good.replace(/("steps": \[[^\]]*\])\s*\n\s*\}/, '$1'));
+    const hook = wololo(['hook', 'claude', 'post-edit'], { input: JSON.stringify({ tool_input: { file_path: file } }) });
+    assert.equal(hook.code, 2, hook.out + hook.err);
+    assert.match(hook.err, /wololo\.config\.json is not valid JSON.*\n.*verify add/s);
+  } finally {
+    writeFileSync(file, good);
+  }
+
+  const add = wololo(['verify', 'add', 'clippy', 'cargo clippy --all-targets -- -D warnings']);
+  assert.equal(add.code, 0, add.out + add.err);
+  const steps = JSON.parse(readFileSync(file, 'utf8')).verify.steps;
+  assert.deepEqual(steps.at(-1), { name: 'clippy', run: 'cargo clippy --all-targets -- -D warnings' });
+  assert.notEqual(wololo(['verify', 'add', 'clippy', 'cargo clippy']).code, 0, 'a name already taken is refused, not overwritten');
+  writeFileSync(file, good);
+});
+
 test('rule add refuses rules whose examples do not hold', () => {
   const bad = wololo(['rule', 'add', 'no-console', '--pattern', 'console\\.log', '--files', '**/*.js', '--why', 'noise', '--fix', 'use the logger', '--bad', 'print("x")']);
   assert.notEqual(bad.code, 0);
