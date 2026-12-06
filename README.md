@@ -149,6 +149,7 @@ The Transcript tab shows what is sent: prompts, tool results (including file con
 | `agent` | first picked | Agent CLI that builds |
 | `models` | – | Model per agent, e.g. `{"claude": "sonnet", "omp": "local-gpu/nemotron-super"}`. `m` changes it mid-run |
 | `workers` | 1 | Steps built at once |
+| `cpus` | a third of the cores | Cores the run and everything it starts share, at below-normal priority, so your own apps keep the machine |
 | `learn` | auto | Learned skills: `auto`, `suggest` or `off` |
 | `hillClimb` | 1 | Rubric hill-climb rounds per step (0 = off) |
 | `hillClimbVisual` | `hillClimb` | Rounds for steps people see (UI, rendering, art): a green gate proves the app is not blank, the judge pushes it toward good. `hillClimb: 0` + `hillClimbVisual: 2` spends tokens only where looks matter |

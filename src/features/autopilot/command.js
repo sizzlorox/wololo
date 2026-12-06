@@ -1,4 +1,5 @@
 import { reapRecorded } from '../../core/exec.js';
+import { throttle } from '../../core/throttle.js';
 import { startBlocker } from './preflight.js';
 import { gitOut } from '../../core/git.js';
 import { launch } from '../watch/actions.js';
@@ -90,6 +91,8 @@ export const commands = [
         // a run that was killed (or crashed) leaves its agents' test runs and servers going
         const left = reapRecorded(statePath(root, SPAWNED));
         if (left) log(`stopped ${left} process(es) the agents of an earlier run started and left running`);
+        // the machine is a person's: everything this run starts inherits a lower priority and a capped core set
+        throttle(process.pid, config.autopilot.cpus);
       }
       if (!process.env.WOLOLO_WORKER) {
         const on = ensureBranch(root, goal ?? input.group ?? 'autopilot', { key: input.group ?? task?.group, patterns: config.autopilot.protectedBranches, bases: repoBases(config) });
