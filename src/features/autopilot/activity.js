@@ -8,6 +8,7 @@
  * @property {string} [text]    The agent's answer so far (replaces raw JSON as the run's output).
  * @property {number} [tokens]  Context in use after the latest model turn.
  * @property {string} [tool]   Set for tool calls: the tool's name.
+ * @property {string} [key]    Set for tool calls: the whole call, uncut, to tell repeats apart (`say` is cut to fit a line).
  * @property {'work' | 'compact' | 'error' | 'wait' | 'retry'} [kind]  Tool calls and answers are work; compactions, model errors, heartbeats while a tool runs (wait) and API retries are not.
  * @property {string} [error]  with kind retry: why the API call failed
  * @property {number} [cutoff]  The reply was cut off at the output cap after this many output tokens.
@@ -35,6 +36,9 @@ function target(args) {
 
 /** @param {string} tool @param {any} args @param {string} [intent] */
 const call = (tool, args, intent) => oneLine(`${tool}: ${target(args)}${intent ? ` (${intent})` : ''}`);
+
+/** A call's whole identity, uncut: two calls are the same only if every argument is. @param {string} tool @param {any} args */
+const callKey = (tool, args) => `${tool}: ${typeof args === 'string' ? args : JSON.stringify(args ?? '')}`;
 
 /** @param {any} content */
 const textOf = (content) =>
@@ -76,7 +80,7 @@ function answer(text, tokens) {
 function omp(e) {
   switch (e.type) {
     case 'tool_execution_start':
-      return { say: call(e.toolName, e.args, e.intent), kind: 'work', tool: String(e.toolName) };
+      return { say: call(e.toolName, e.args, e.intent), key: callKey(e.toolName, e.args), kind: 'work', tool: String(e.toolName) };
     case 'tool_execution_end':
       return e.isError ? { say: oneLine(`${e.toolName} failed: ${textOf(e.result?.content) || ''}`), kind: 'error' } : { kind: 'work' };
     case 'auto_compaction_start':
@@ -104,7 +108,7 @@ function claude(e) {
   if (e.type === 'assistant' && Array.isArray(e.message?.content)) {
     const tools = e.message.content.filter((/** @type {any} */ c) => c.type === 'tool_use');
     const tokens = contextTokens(e.message.usage);
-    if (tools.length) return { say: tools.map((/** @type {any} */ t) => call(t.name, t.input)).join('; '), ...(tokens ? { tokens } : {}), kind: 'work', tool: tools.map((/** @type {any} */ t) => t.name).join(',') };
+    if (tools.length) return { say: tools.map((/** @type {any} */ t) => call(t.name, t.input)).join('; '), key: tools.map((/** @type {any} */ t) => callKey(t.name, t.input)).join('; '), ...(tokens ? { tokens } : {}), kind: 'work', tool: tools.map((/** @type {any} */ t) => t.name).join(',') };
     return { ...answer(textOf(e.message.content), tokens), kind: 'work' };
   }
   if (e.type === 'user' && Array.isArray(e.message?.content)) {

@@ -13,7 +13,7 @@ import { entriesOf, recorder } from './transcript.js';
 export const DEFAULT_TIMEOUT_MINUTES = 45;
 export const DEFAULT_STALL_MINUTES = 20;
 /** Tools that wait on a background job. */
-const WAIT_TOOL = /^(wait|await|bashoutput|bash_output|await_job|job_wait)$/i;
+const WAIT_TOOL = /(^|__)(wait|await|bashoutput|bash_output|await_job|job_wait|wait_for_\w+)$/i;
 /** Waits in a row on one command that make it the reason an agent did not finish. */
 const WAITS = 3;
 const SPINNER = /^(working|thinking)\.*$/i;
@@ -141,6 +141,8 @@ export async function runAgent(ctx, argv, role, log, meta = {}) {
   let apiDown = '';
   /** Tool calls since the last edit or file change. @type {string[]} */
   let calls = [];
+  /** How each call reads in the log. @type {Map<string, string | undefined>} */
+  const shownAs = new Map();
   let circling = '';
   /** The last shell command it started, and how many wait calls since. */
   let lastCommand = '';
@@ -219,13 +221,17 @@ export async function runAgent(ctx, argv, role, log, meta = {}) {
         waits = 0;
       } else if (EDIT_TOOL.test(a.tool)) waits = 0;
       if (EDIT_TOOL.test(a.tool)) calls = [];
-      else calls.push(a.say);
+      else if (!WAIT_TOOL.test(a.tool)) {
+        // compared whole (say is cut to a line); polling a job asks the same thing on purpose
+        calls.push(a.key ?? a.say);
+        shownAs.set(a.key ?? a.say, a.say);
+      }
       const repeats = calls.length - new Set(calls).size;
       if (calls.length >= CIRCLE_CALLS && repeats >= CIRCLE_REPEATS && !circling && !looping) {
         const counts = new Map();
         for (const c of calls) counts.set(c, (counts.get(c) ?? 0) + 1);
         const top = [...counts].sort((x, y) => y[1] - x[1])[0][0];
-        circling = `${calls.length} tool calls with no edits, ${repeats} of them repeats (e.g. ${top})`;
+        circling = `${calls.length} tool calls with no edits, ${repeats} of them repeats (e.g. ${shownAs.get(top)})`;
         abort.abort();
       }
     }

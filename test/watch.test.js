@@ -14,8 +14,8 @@ const activity = (l) => {
 };
 
 test('omp and claude event streams become one readable line per action, plus the answer and context use', () => {
-  assert.deepEqual(parseLine(line({ type: 'tool_execution_start', toolName: 'bash', toolCallId: '1', args: { command: 'cargo test --quiet' } })), { say: 'bash: cargo test --quiet', kind: 'work', tool: 'bash' });
-  assert.deepEqual(parseLine(line({ type: 'tool_execution_start', toolName: 'edit', toolCallId: '2', args: { path: 'src/villager.rs' }, intent: 'add hunger' })), { say: 'edit: src/villager.rs (add hunger)', kind: 'work', tool: 'edit' });
+  assert.deepEqual(parseLine(line({ type: 'tool_execution_start', toolName: 'bash', toolCallId: '1', args: { command: 'cargo test --quiet' } })), { say: 'bash: cargo test --quiet', key: 'bash: {"command":"cargo test --quiet"}', kind: 'work', tool: 'bash' });
+  assert.deepEqual(parseLine(line({ type: 'tool_execution_start', toolName: 'edit', toolCallId: '2', args: { path: 'src/villager.rs' }, intent: 'add hunger' })), { say: 'edit: src/villager.rs (add hunger)', key: 'edit: {"path":"src/villager.rs"}', kind: 'work', tool: 'edit' });
   assert.match(parseLine(line({ type: 'tool_execution_end', toolName: 'bash', isError: true, result: { content: [{ type: 'text', text: 'exit 101' }] } })).say ?? '', /bash failed: exit 101/);
   assert.deepEqual(activity(line({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'Done.\nAll good' }], usage: { input: 20000, cacheRead: 1000, output: 50 }, stopReason: 'stop' } })), { say: 'says: Done.', text: 'Done.\nAll good', tokens: 21000, kind: 'work' });
   assert.match(parseLine(line({ type: 'message_end', message: { role: 'assistant', content: [], stopReason: 'error', errorMessage: 'Context size has been exceeded.' } })).text ?? '', /Context size has been exceeded/, 'errors reach the overflow hint');
@@ -29,7 +29,7 @@ test('omp and claude event streams become one readable line per action, plus the
   assert.equal(parseLine(line({ type: 'message_start', message: { role: 'assistant', content: [], model: 'nemotron-super' } })).model, 'nemotron-super', 'omp names the model on each message');
   assert.equal(parseLine(line({ type: 'system', subtype: 'init', model: 'claude-opus-5-5' })).model, 'claude-opus-5-5', 'claude names it in its init event');
 
-  assert.deepEqual(activity(line({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', input: { file_path: 'a.js' } }], usage: { input_tokens: 9000 } } })), { say: 'Read: a.js', tokens: 9000, kind: 'work', tool: 'Read' });
+  assert.deepEqual(activity(line({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', input: { file_path: 'a.js' } }], usage: { input_tokens: 9000 } } })), { say: 'Read: a.js', key: 'Read: {"file_path":"a.js"}', tokens: 9000, kind: 'work', tool: 'Read' });
   assert.deepEqual(parseLine(line({ type: 'result', result: 'Finished', is_error: false })), { text: 'Finished' });
 
   assert.deepEqual(parseLine('Working...'), {}, 'the spinner is not activity');

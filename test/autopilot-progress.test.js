@@ -248,3 +248,25 @@ if (prompt.includes('You are the builder')) {
   assert.match(r.err, /builder is going in circles: \d+ tool calls with no edits, \d+ of them repeats \(e\.g\. bash: git diff/);
   assert.match(r.err, /builder did not finish \(going in circles\); a fresh builder continues it/);
 });
+
+test('calls that differ only past what the log shows, and polling a job, are not going in circles', () => {
+  // v-sim-v2: a builder making PixelLab art was killed: animate_character calls for different
+  // directions looked the same once cut to the log's width, and wait_for_jobs polls the same way
+  const work = `
+const fs = require('node:fs');
+const prompt = process.argv[2];
+const emit = (e) => process.stdout.write(JSON.stringify(e) + '\\n');
+if (prompt.includes('You are the builder')) {
+  const long = 'chopping wood with an axe: raises a woodcutter axe overhead with both hands and swings it down hard, then lifts it again';
+  for (let i = 0; i < 30; i++) {
+    emit({ type: 'tool_execution_start', toolName: 'mcp__pixellab__animate_character', args: { character_id: 'd12a4b01', action_description: long, direction: 'dir-' + i } });
+    if (i % 3 === 0) emit({ type: 'tool_execution_start', toolName: 'mcp__pixellab__wait_for_jobs', args: { timeout_seconds: 500 } });
+  }
+  fs.writeFileSync('alpha.js', 'export const alpha = 1;\\n');
+}`;
+  writeFileSync(join(scratch, 'agent.cjs'), work);
+  setup({ agentTimeoutMinutes: 5, stallMinutes: 5, verifiers: 0 });
+  const r = wololo(['autopilot', '--goal', 'Add alpha', '--verifiers', '0']);
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.doesNotMatch(r.err, /going in circles/);
+});
