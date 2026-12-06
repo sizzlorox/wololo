@@ -20,7 +20,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "test": "node --test --test-reporter=dot \"test/**/*.test.js\"",
+    "test": "node --test --test-concurrency=4 --test-reporter=dot \"test/**/*.test.js\"",
     "typecheck": "tsc -p tsconfig.json",
     "verify": "node bin/wololo.js verify",
     "gate": "node bin/wololo.js gate",
