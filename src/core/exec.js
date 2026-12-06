@@ -130,21 +130,39 @@ function spawnCapture(file, args, opts) {
 }
 
 /**
- * Every process: id, parent, when it started (so a reused id is not mistaken for the old process)
- * and its command line.
- * @returns {{ pid: number, ppid: number, started: string, cmd: string }[]}
+ * Every process: id, parent, cpu seconds used, when it started (so a reused id is not mistaken for
+ * the old process) and its command line.
+ * @returns {{ pid: number, ppid: number, cpu: number, started: string, cmd: string }[]}
  */
 export function processes() {
   const win = process.platform === 'win32';
   const out = win
-    ? spawnSync('powershell', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | % { "$($_.ProcessId) $($_.ParentProcessId) $($_.CreationDate.Ticks) $($_.CommandLine)" }'], { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 }).stdout
-    : spawnSync('ps', ['-A', '-ww', '-o', 'pid=,ppid=,lstart=,args='], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).stdout;
+    ? spawnSync('powershell', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | % { "$($_.ProcessId) $($_.ParentProcessId) $($_.KernelModeTime + $_.UserModeTime) $($_.CreationDate.Ticks) $($_.CommandLine)" }'], { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 }).stdout
+    : spawnSync('ps', ['-A', '-ww', '-o', 'pid=,ppid=,time=,lstart=,args='], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).stdout;
   // lstart is five words (Wed Dec  2 20:00:00 2026); the ticks one
   const startWords = win ? 1 : 5;
+  // windows: 100ns units; ps: [[dd-]hh:]mm:ss
+  const seconds = (/** @type {string} */ t) => (win ? Number(t) / 1e7 : t.split(/[-:]/).map(Number).reduce((s, n, i, a) => s + n * [86400, 3600, 60, 1].slice(-a.length)[i], 0)) || 0;
   return (out ?? '').split('\n').flatMap((line) => {
-    const [p, pp, ...rest] = line.trim().split(/\s+/);
-    return Number(p) ? [{ pid: Number(p), ppid: Number(pp), started: rest.slice(0, startWords).join(' '), cmd: rest.slice(startWords).join(' ') }] : [];
+    const [p, pp, cpu, ...rest] = line.trim().split(/\s+/);
+    return Number(p) ? [{ pid: Number(p), ppid: Number(pp), cpu: seconds(cpu ?? ''), started: rest.slice(0, startWords).join(' '), cmd: rest.slice(startWords).join(' ') }] : [];
   });
+}
+
+/**
+ * CPU seconds used so far by what this process started and, in a folder wololo owns (`owned`: a
+ * step's worktree), by anything running from `dir` and what that started: through Git Bash a test
+ * run or sim loses its parent chain. A rising total means an agent waiting on it is not stalled.
+ * @param {string} dir @param {boolean} owned
+ */
+export function busyTime(dir, owned) {
+  const norm = (/** @type {string} */ s) => s.replace(/\\/g, '/').toLowerCase();
+  const here = norm(dir).replace(/\/$/, '');
+  const list = processes();
+  const roots = [process.pid, ...(owned ? list.filter((p) => norm(p.cmd).includes(here)).map((p) => p.pid) : [])];
+  const pids = new Set(roots.flatMap((r) => descendants(r, list)));
+  pids.delete(process.pid);
+  return list.reduce((s, p) => s + (pids.has(p.pid) ? p.cpu : 0), 0);
 }
 
 /**

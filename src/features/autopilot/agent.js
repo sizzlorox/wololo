@@ -1,6 +1,6 @@
 import { commitsSince, dirty, heads, snapshot } from '../../core/repos.js';
 import { appendFileSync, writeFileSync } from 'node:fs';
-import { reapOrphans, run } from '../../core/exec.js';
+import { busyTime, reapOrphans, run } from '../../core/exec.js';
 import { ensureDir } from '../../core/files.js';
 import { rotate } from '../../core/rotate.js';
 import { statePath } from '../../core/state.js';
@@ -151,6 +151,9 @@ export async function runAgent(ctx, argv, role, log, meta = {}) {
   /** HEAD plus the working tree: changes here are progress even when the agent prints nothing. */
   const tree = () => snapshot(ctx.root);
   let lastTree = tree();
+  const tick = Math.min(60_000, Math.max(100, stallMs / 4));
+  /** CPU seconds its processes had used when the stall limit last came up. @type {number | undefined} */
+  let lastBusy;
   const watchdog = stallMs > 0
     ? setInterval(() => {
         const now = tree();
@@ -160,10 +163,17 @@ export async function runAgent(ctx, argv, role, log, meta = {}) {
           calls = [];
           show({ idleSince: new Date(lastProgress).toISOString() });
         } else if (Date.now() - lastProgress >= stallMs && !stalled) {
-          stalled = true;
-          abort.abort();
+          // quiet, but a test run or sim it waits on is using cpu: not stalled, look again next tick
+          const busy = busyTime(ctx.root, Boolean(process.env.WOLOLO_WORKER));
+          if (lastBusy === undefined || busy - lastBusy > tick / 4000) { // a quarter of a core since the last look
+            lastBusy = busy;
+            lastProgress = Date.now() - stallMs + tick;
+          } else {
+            stalled = true;
+            abort.abort();
+          }
         }
-      }, Math.min(60_000, Math.max(100, stallMs / 4)))
+      }, tick)
     : undefined;
   /** @type {import('./status.js').AgentRun} */
   const shown = { role, started: new Date(started).toISOString(), timeoutMinutes: minutes, base, calls: 0, edits: 0, compactions: 0, idleSince: new Date(started).toISOString(), transcript: transcript.id };

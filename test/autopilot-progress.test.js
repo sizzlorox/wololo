@@ -132,6 +132,23 @@ if (prompt.includes('You are the builder')) {
   assert.match(r.err, /speculative decoding/i, 'says what to change on the server');
 });
 
+test('an agent quietly waiting on a command that is using cpu (a long sim) is not a stall', () => {
+  // v-sim-v2: a builder waiting on its balance sim was killed as stalled twice, the sim mid-run
+  const sim = `
+const fs = require('node:fs');
+const { spawn } = require('node:child_process');
+const prompt = process.argv[2];
+if (prompt.includes('You are the builder')) {
+  const c = spawn(process.execPath, ['-e', 'const end = Date.now() + 6000; while (Date.now() < end) {}'], { stdio: 'ignore' });
+  c.on('close', () => { fs.writeFileSync('alpha.js', 'export const alpha = 1;\\n'); process.exit(0); });
+}`;
+  writeFileSync(join(scratch, 'agent.cjs'), sim);
+  setup({ stallMinutes: 0.02, stuckAfter: 1, verifiers: 0 });
+  const r = wololo(['autopilot', '--goal', 'Add alpha', '--verifiers', '0']);
+  assert.doesNotMatch(r.err, /stalled/, r.err);
+  assert.equal(r.code, 0, r.out + r.err);
+});
+
 test('a Claude agent waiting on a hung command is a stall: its heartbeats are not progress', () => {
   // claude -p prints a tool_progress heartbeat every 30s while a Bash call runs; a hung test suite
   // once kept a planner "making progress" for 15 minutes until a human killed the suite
