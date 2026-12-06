@@ -35,6 +35,9 @@ export function normalizeCall(tool, args, roots = []) {
 /** wololo's own commands are the process itself, not something to learn. */
 const OWN = /\bwololo\b|\btask note\b/;
 
+/** A shell command that only looks at files: on its own, as ordinary as a read. */
+const READS = /^(bash|shell|powershell): (sed -n|cat|head|tail|less|grep|rg|ls|find|wc|Get-Content|Select-String|git (diff|log|show|status|blame))\b/i;
+
 /**
  * Sequences of 1 (shell commands only) to `maxLen` calls that occur in at least `minRuns` runs
  * spanning at least `minTasks` steps. A sequence inside a longer one with the same runs is dropped.
@@ -52,7 +55,7 @@ export function detect(runs, opts = {}) {
     for (let n = 1; n <= maxLen; n++) {
       for (let i = 0; i + n <= calls.length; i++) {
         const seq = calls.slice(i, i + n);
-        if (n === 1 && !/^(bash|shell|powershell): /.test(seq[0])) continue; // a lone read or edit is ordinary work
+        if (n === 1 && (!/^(bash|shell|powershell): /.test(seq[0]) || READS.test(seq[0]))) continue; // a lone read or edit is ordinary work
         if (new Set(seq).size < n) continue; // the same call twice in a row is circling, not a workflow
         const key = seq.join('\n');
         if (here.has(key)) continue;

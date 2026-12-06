@@ -31,6 +31,14 @@ test('detect: a sequence repeated across runs of different steps; noise, wololo\
   assert.deepEqual(detect([run('a', 't1', loop), run('b', 't1', loop), run('c', 't1', loop)]), [], 'one step repeating itself is a retry, not a reusable workflow');
 });
 
+test('detect: a lone shell command that only reads a file is ordinary work, like a lone read', () => {
+  // v-sim-v2: `sed -n N,Np tests/manifest-validate.test.ts` in 3 runs started a skill writer that found nothing
+  const reads = ['bash: sed -n N,Np tests/manifest-validate.test.ts', 'bash: cat src/a.ts', 'powershell: Get-Content src/a.ts', 'bash: grep -n foo src', 'bash: git diff --stat'];
+  for (const c of reads) assert.deepEqual(detect([run('a', 't1', [c]), run('b', 't2', [c]), run('c', 't3', [c])]), [], c);
+  const work = 'bash: npm run test:sim';
+  assert.equal(detect([run('a', 't1', [work]), run('b', 't2', [work]), run('c', 't3', [work])]).length, 1, 'a command that does something still counts');
+});
+
 const item = (/** @type {any} */ over = {}) => ({ id: 'l1', title: 'Time test loop', status: 'trial', body: 'x', trigger: { roles: ['builder', 'fixer'], files: ['src/time/'] }, evidence: { baselineTurns: 30 }, created: '2026-01-01T00:00:00Z', ...over });
 
 test('matches: role and area must fit; an area is matched by the step\'s touches or by naming it in the step text', () => {
