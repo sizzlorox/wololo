@@ -2,11 +2,12 @@ import { availableParallelism, constants, setPriority } from 'node:os';
 import { spawnSync } from './proc.js';
 
 /**
- * The core-set mask for `cpus` cores (default: a third of the machine), at least 1, at most all.
+ * The core-set mask for `cpus` cores (default: a sixth of the machine), at least 1, at most all.
+ * A third (8 of 24) still left a person's games starving.
  * @param {number | undefined} cpus @param {number} [total]
  */
 export function cpuMask(cpus, total = availableParallelism()) {
-  const n = Math.min(total, Math.max(1, cpus ?? Math.floor(total / 3)));
+  const n = Math.min(total, Math.max(1, cpus ?? Math.floor(total / 6)));
   return 2 ** n - 1;
 }
 

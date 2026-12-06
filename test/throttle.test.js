@@ -11,7 +11,8 @@ test('the core mask covers the cap, at least 1 core and never more than the mach
   assert.equal(cpuMask(8, 24), 0xff);
   assert.equal(cpuMask(0, 24), 0x1, 'at least one core');
   assert.equal(cpuMask(99, 4), 0xf, 'no more than there are');
-  assert.equal(cpuMask(undefined, 24), 0xff, 'default: a third of the machine');
+  assert.equal(cpuMask(undefined, 24), 0xf, 'default: a sixth of the machine (8 of 24 still starved games)');
+  assert.equal(cpuMask(undefined, 4), 0x1, 'at least one on a small machine');
 });
 
 test('a throttled process runs below normal, and what it starts after inherits that', { timeout: 30_000 }, async () => {
