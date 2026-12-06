@@ -88,6 +88,14 @@ test('steps people see climb by hillClimbVisual: quality there is not proven by 
   assert.equal(climbRounds(/** @type {any} */ ({}), 'Render villager sprites'), 1, 'neither set: the default round');
 });
 
+test('the improver is told the large checks are the merge gate\'s, like the builder', async () => {
+  // v-sim-v2: an improver ran the full 162s `npm test` itself and read its output back every turn
+  const { improverPrompt } = await import('../src/features/autopilot/climb.js');
+  const p = improverPrompt('wololo', 'goal', { id: 'looks', note: 'n' }, { large: [{ name: 'test', why: 'when: merge' }] });
+  assert.match(p, /Large checks run in the merge gate, not by you: test \(when: merge\)/);
+  assert.doesNotMatch(improverPrompt('wololo', 'goal', { id: 'looks', note: 'n' }), /Large checks/, 'none: nothing said');
+});
+
 test('hillClimb 0 runs no judge or improver', () => {
   writeFileSync(join(scratch, 'agent.cjs'), AGENT);
   setup({ verifiers: 0, gapRounds: 0, hillClimb: 0 });

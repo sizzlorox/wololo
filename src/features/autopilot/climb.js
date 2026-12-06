@@ -7,6 +7,8 @@ import { commitAll, heads, resetTo } from '../../core/repos.js';
 import { recordEvent, statePath } from '../../core/state.js';
 import { runGate } from '../gate/command.js';
 import { loadRubric, runScore } from '../score/command.js';
+import { largeSteps } from '../verify/command.js';
+import { largeLine } from './prompts.js';
 import { snapshot } from '../../core/repos.js';
 import { protectedHere } from './branch.js';
 
@@ -127,8 +129,11 @@ export function climbRounds(autopilot, goal) {
   return seenByPeople(goal) ? (autopilot.hillClimbVisual ?? rounds) : rounds;
 }
 
-/** @param {string} bin @param {string} goal @param {{ id: string, question?: string, note: string }} c */
-export function improverPrompt(bin, goal, c) {
+/**
+ * @param {string} bin @param {string} goal @param {{ id: string, question?: string, note: string }} c
+ * @param {{ large?: { name: string, why: string }[] }} [opts]  large: checks the merge gate runs, not the agent
+ */
+export function improverPrompt(bin, goal, c, opts = {}) {
   return [
     'You are the improver in an autopilot loop. This step works and passes the gate. Make it better on one point only.',
     '',
@@ -139,6 +144,7 @@ export function improverPrompt(bin, goal, c) {
     `What the judge says is missing: ${c.note || '(no note)'}`,
     '',
     `Change only what this needs; no new features. Keep \`${bin} gate\` green. Commit when done.`,
+    ...largeLine(bin, opts.large),
   ].join('\n');
 }
 
@@ -184,7 +190,7 @@ export async function hillClimb(ctx, o) {
     if (!weakest) break;
     o.log(`hill-climb round ${round}: score ${score.total}, weakest ${weakest.id} (${weakest.score}) → improver`);
     const before = checkpoint(`before hill-climb round ${round}`);
-    await o.spawn('improver', improverPrompt(config.bin, o.goal, { id: weakest.id, question: weakest.question, note: verdict.notes[weakest.id] ?? weakest.note }));
+    await o.spawn('improver', improverPrompt(config.bin, o.goal, { id: weakest.id, question: weakest.question, note: verdict.notes[weakest.id] ?? weakest.note }, { large: largeSteps(ctx) }));
     const nextVerdict = await judge();
     const gate = await runGate(ctx, { judge: nextVerdict.scores });
     if (!gate.ok) {
