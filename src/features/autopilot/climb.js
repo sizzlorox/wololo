@@ -11,7 +11,9 @@ import { snapshot } from '../../core/repos.js';
 import { protectedHere } from './branch.js';
 
 /** Good enough: stop climbing. ponytail: fixed; make it a setting if repos need a different bar */
-const TARGET = 0.95;
+// v-sim-v2: every round from 0.9 or above was undone (the judge scored the same work 0.946 and
+// 0.905), every kept round started below it. Past this, an improver chases the judge's noise.
+const TARGET = 0.9;
 
 /**
  * @param {string} bin @param {string} goal @param {string} base

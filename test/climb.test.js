@@ -15,7 +15,7 @@ fs.appendFileSync(process.env.PROMPT_LOG, JSON.stringify(prompt) + '\n');
 const commit = (m) => execSync('git add -A && git commit -qm "' + m + '"');
 if (prompt.includes('You are the judge')) {
   const path = /Write (\S+) as JSON/.exec(prompt)[1];
-  const s = fs.existsSync('quality.txt') && fs.readFileSync('quality.txt', 'utf8').includes('polished') ? 1 : 0.5;
+  const s = fs.existsSync('quality.txt') && fs.readFileSync('quality.txt', 'utf8').includes('polished') ? 1 : prompt.includes('FINE') ? 0.75 : 0.5;
   fs.writeFileSync(path, JSON.stringify({ scores: { intent: s, craft: s }, notes: { intent: 'needs a usage example', craft: 'name the helper better' } }));
 } else if (prompt.includes('You are the improver')) {
   if (prompt.includes('GOOD')) { fs.writeFileSync('quality.txt', 'polished\n'); commit('polish'); }
@@ -40,6 +40,17 @@ test('hill-climb keeps an improvement that raises the score and stops at the tar
   assert.ok(existsSync(join(repo, 'quality.txt')));
   const climb = readEvents(repo, 'climb').at(-1);
   assert.deepEqual([climb.from, climb.to, climb.kept], [0.833, 1, 1]);
+});
+
+test('a step already scoring 0.9 is not climbed: past that the judge\'s own noise is bigger than the gains', () => {
+  // v-sim-v2: rounds from 0.9, 0.935 and 0.946 all ended undone (no gain, or broke the gate); the
+  // same work was scored 0.946 and 0.905. Only rounds from below 0.9 were kept.
+  writeFileSync(join(scratch, 'agent.cjs'), AGENT);
+  setup({ verifiers: 0, gapRounds: 0, hillClimb: 3 });
+  const r = wololo(['autopilot', '--goal', 'Add a greet helper FINE']);
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.match(r.err, /hill-climb: score 0\.917 reached 0\.9/);
+  assert.equal(count('improver'), 0);
 });
 
 test('hill-climb undoes a change with no gain and stops', () => {
