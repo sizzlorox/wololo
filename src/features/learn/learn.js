@@ -1,9 +1,10 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { median } from '../../core/stats.js';
 import { join } from 'node:path';
-import { ensureDir, readJson, writeJson } from '../../core/files.js';
+import { ensureDir, readJson, readText, writeJson } from '../../core/files.js';
+import { git } from '../../core/git.js';
 import { spawnSync } from '../../core/proc.js';
-import { statePath } from '../../core/state.js';
+import { MANIFEST_FILE, statePath } from '../../core/state.js';
 import { shortHash, truncate } from '../../core/text.js';
 import { runAgent } from '../autopilot/agent.js';
 import { agentArgv } from '../autopilot/argv.js';
@@ -121,6 +122,7 @@ export async function learn(ctx, agent, log) {
     saveLearned(root, { ...item, ...verdict, decided: new Date().toISOString() });
     log(`learned skill "${item.title}" ${verdict.status}: ${verdict.reason}`);
     enqueue(root, [{ title: `learned skill ${verdict.status}: ${item.title}`, body: verdict.reason, kind: 'finding', source: 'wololo', tags: ['learned'] }]);
+    commitLearned(root, `wololo: learned skill ${verdict.status}: ${item.title}`);
   }
 
   const seenFile = statePath(root, 'learn.json');
@@ -159,4 +161,29 @@ export async function learn(ctx, agent, log) {
   log(`learned skill on trial: "${r.title}" (${r.kind}; for ${r.trigger.roles.join(', ') || 'any role'} on ${r.trigger.files.join(', ') || 'any files'})`);
   // Claude Code also gets it as a manually invoked skill; keep the generated files in sync for the gate
   runSync(ctx, {});
+  commitLearned(root, `wololo: learned skill on trial: ${r.title}`);
+}
+
+/**
+ * Commit learned skills and the files sync made from them, and nothing else: the checkout may hold
+ * a person's work. Uncommitted, worktrees and clones never get them, while the manifest naming
+ * their copies is swept into the next merge.
+ * @param {string} root @param {string} message
+ */
+export function commitLearned(root, message) {
+  const names = (/** @type {string} */ json) => {
+    try {
+      return Object.keys(JSON.parse(json).files ?? {});
+    } catch {
+      return [];
+    }
+  };
+  const generated = new Set([MANIFEST_FILE, ...names(readText(join(root, MANIFEST_FILE)) ?? ''), ...names(git(root, ['show', `HEAD:${MANIFEST_FILE}`]).stdout ?? '')]);
+  const paths = (git(root, ['status', '--porcelain', '-z', '-uall']).stdout ?? '')
+    .split('\0')
+    .map((e) => e.slice(3))
+    .filter((f) => f && (f.startsWith('.wololo/learned/') || generated.has(f)));
+  if (!paths.length) return;
+  git(root, ['add', '-A', '--', ...paths]);
+  git(root, ['commit', '-q', '--no-verify', '-m', message, '--', ...paths]);
 }

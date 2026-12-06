@@ -104,3 +104,37 @@ test('workspace: a learned skill about one repo is that repo\'s (stored and comm
   saveLearned(ws, /** @type {any} */ (item({ id: 'fe2', trigger: { roles: [], files: ['frontend/src/'] } })));
   assert.deepEqual(listLearned(join(ws, 'frontend')).map((i) => i.trigger.files), [['src/']]);
 });
+
+test('a learned skill is committed with the files sync made from it, and nothing else of the checkout is', async () => {
+  // v-sim-v2: learned skills stayed untracked in main while the manifest naming their generated
+  // copies got swept into a merge commit: clones and worktrees had an index pointing at nothing
+  const { mkdirSync, mkdtempSync, writeFileSync } = await import('node:fs');
+  const { spawnSync } = await import('node:child_process');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { commitLearned } = await import('../src/features/learn/learn.js');
+  const root = mkdtempSync(join(tmpdir(), 'wololo-learn-commit-'));
+  const git = (/** @type {string[]} */ ...a) => spawnSync('git', a, { cwd: root, encoding: 'utf8' }).stdout;
+  git('init', '-q');
+  git('config', 'user.email', 't@t');
+  git('config', 'user.name', 't');
+  const put = (/** @type {string} */ f, /** @type {string} */ s) => {
+    mkdirSync(join(root, f, '..'), { recursive: true });
+    writeFileSync(join(root, f), s);
+  };
+  put('.wololo/generated.json', '{"files":{}}');
+  put('src/a.js', '1');
+  git('add', '-A');
+  git('commit', '-qm', 'init');
+  put('.wololo/learned/x/learned.json', '{}');
+  put('.claude/skills/learned-x/SKILL.md', 'skill');
+  put('.wololo/generated.json', '{"files":{".claude/skills/learned-x/SKILL.md":"h"}}');
+  put('src/a.js', '2'); // a person's work in progress
+  put('notes.txt', 'mine');
+  commitLearned(root, 'wololo: learned skill x');
+  assert.match(git('log', '-1', '--format=%s'), /learned skill x/);
+  assert.deepEqual(git('show', '--name-only', '--format=', 'HEAD').trim().split('\n').sort(), ['.claude/skills/learned-x/SKILL.md', '.wololo/generated.json', '.wololo/learned/x/learned.json']);
+  assert.deepEqual(git('status', '--porcelain').trimEnd().split('\n').sort(), [' M src/a.js', '?? notes.txt'], 'the rest is left as it was');
+  commitLearned(root, 'again');
+  assert.match(git('log', '-1', '--format=%s'), /learned skill x/, 'nothing new: no commit');
+});
