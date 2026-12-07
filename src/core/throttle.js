@@ -37,8 +37,11 @@ export function enforce(pid, cpus, dirs) {
   const script = [
     '$all = Get-CimInstance Win32_Process; $kids = @{}',
     'foreach ($p in $all) { $k = [int]$p.ParentProcessId; if (-not $kids[$k]) { $kids[$k] = @() }; $kids[$k] += [int]$p.ProcessId }',
-    // what runs from dirs, and everything under it (a tsx under it names node_modules, not the worktree)
-    `$q = @(${pid}); $dirs = @(${quoted}); foreach ($p in $all) { $c = "$($p.CommandLine)".Replace('\\', '/').ToLower(); foreach ($d in $dirs) { if ($d -and $c.Contains($d)) { $q += [int]$p.ProcessId } } }`,
+    // walked from: the run; anything already carrying this cap at low priority (it inherited it from
+    // the run, even where Git Bash broke the chain and it names no worktree: relative paths); and what
+    // runs from dirs (a tsx under it names node_modules, not the worktree)
+    `$q = @(${pid}); foreach ($g in Get-Process) { try { if ($g.ProcessorAffinity.ToInt64() -eq ${mask} -and $g.PriorityClass -in 'BelowNormal','Idle') { $q += $g.Id } } catch {} }`,
+    `$dirs = @(${quoted}); foreach ($p in $all) { $c = "$($p.CommandLine)".Replace('\\', '/').ToLower(); foreach ($d in $dirs) { if ($d -and $c.Contains($d)) { $q += [int]$p.ProcessId } } }`,
     '$ids = @(); while ($q.Count) { $x = $q[0]; $q = @($q | Select-Object -Skip 1); if ($ids -contains $x) { continue }; $ids += $x; if ($kids[$x]) { $q += $kids[$x] } }',
     `foreach ($i in ($ids | Select-Object -Unique)) { if ($i -eq ${pid}) { continue }; try { $g = Get-Process -Id $i -ErrorAction Stop; if ($g.ProcessorAffinity.ToInt64() -ne ${mask}) { $g.ProcessorAffinity = [IntPtr]${mask}; $g.PriorityClass = 'BelowNormal' } } catch {} }`,
   ].join('\n');

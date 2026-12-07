@@ -54,6 +54,29 @@ test('a process that dropped the cap (Chromium starts its children with a fresh 
   }
 });
 
+test('a child of anything already carrying the cap is put back, even with the chain to the run broken', { skip: process.platform !== 'win32', timeout: 120_000 }, async () => {
+  // v-sim-v2: npm run season-shots via Git Bash (parent chain broken, relative paths) started
+  // Playwright; its browser kept the cap, its GPU process did not, and nothing named the worktree
+  const { enforce } = await import('../src/core/throttle.js');
+  const ps = (/** @type {string} */ cmd) => spawnSync('powershell', ['-NoProfile', '-Command', cmd], { encoding: 'utf8' }).stdout.trim();
+  // an orphan (its launcher exits) that starts a child and prints both pids
+  const launcher = spawn(process.execPath, ['-e', "const o=require('child_process').spawn(process.execPath,['-e',\"const c=require('child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'});console.log(process.pid+' '+c.pid);setInterval(()=>{},1000)\"],{detached:true,stdio:['ignore','pipe','ignore']});o.stdout.once('data',d=>{process.stdout.write(d);process.exit(0)})"], { stdio: ['ignore', 'pipe', 'ignore'] });
+  const [parent, child] = await new Promise((resolve) => launcher.stdout.once('data', (d) => resolve(String(d).trim().split(' ').map(Number))));
+  try {
+    ps(`$p = Get-Process -Id ${parent}; $p.ProcessorAffinity = [IntPtr]3; $p.PriorityClass = 'BelowNormal'; (Get-Process -Id ${child}).ProcessorAffinity = [IntPtr]16777215`);
+    enforce(process.pid, 2, []);
+    assert.equal(Number(ps(`(Get-Process -Id ${child}).ProcessorAffinity.ToInt64()`)), 0x3);
+  } finally {
+    for (const p of [child, parent]) {
+      try {
+        process.kill(p);
+      } catch {
+        // gone
+      }
+    }
+  }
+});
+
 test('a throttled process runs below normal, and what it starts after inherits that', { timeout: 30_000 }, async () => {
   const p = spawn(process.execPath, ['-e', "setTimeout(()=>{const c=require('child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'});console.log(c.pid)},1500);setInterval(()=>{},1000)"], { stdio: ['ignore', 'pipe', 'ignore'] });
   try {
