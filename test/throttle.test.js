@@ -15,6 +15,15 @@ test('the core mask covers the cap, at least 1 core and never more than the mach
   assert.equal(cpuMask(undefined, 4), 0x1, 'at least one on a small machine');
 });
 
+test('agents are told the cores they really have: the OS still reports all of them', async () => {
+  // v-sim-v2: builders ran balance sims with --jobs 20 on 4 cores and timed out at 45 and 90 minutes
+  const { coresRule } = await import('../src/core/throttle.js');
+  const [line] = coresRule(4, 24);
+  assert.match(line, /4 CPU cores/);
+  assert.match(line, /--jobs 4/);
+  assert.match(coresRule(undefined, 24)[0], /4 CPU cores/, 'the default cap');
+});
+
 test('a throttled process runs below normal, and what it starts after inherits that', { timeout: 30_000 }, async () => {
   const p = spawn(process.execPath, ['-e', "setTimeout(()=>{const c=require('child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'});console.log(c.pid)},1500);setInterval(()=>{},1000)"], { stdio: ['ignore', 'pipe', 'ignore'] });
   try {

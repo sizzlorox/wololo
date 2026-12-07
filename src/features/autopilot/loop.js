@@ -10,6 +10,7 @@ import { shortHash, tail } from '../../core/text.js';
 import { commands as boardCommands } from '../board/command.js';
 import { allSteps, largeSteps } from '../verify/command.js';
 import { clip, contextRules, failureBudget, overflowHint } from './budget.js';
+import { coresRule } from '../../core/throttle.js';
 import { count, noteEverywhere, setStatus } from './status.js';
 import { builderPrompt, fixerPrompt, verifierPrompt } from './prompts.js';
 import { configProblem, refreshConfig } from './adopt.js';
@@ -136,7 +137,7 @@ export async function runLoop(ctx, opts) {
   let { config } = ctx;
   const { task } = opts;
   const window = config.autopilot.contextWindow;
-  const rules = contextRules(window);
+  const rules = [...contextRules(window), ...coresRule(config.autopilot.cpus)];
   const stuckAfter = config.autopilot.stuckAfter ?? 2;
 
   /** @param {string} role @param {string} prompt */

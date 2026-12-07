@@ -12,6 +12,16 @@ export function cpuMask(cpus, total = availableParallelism()) {
 }
 
 /**
+ * What agents are told about the cores they share: the OS still reports the whole machine, so a sim
+ * sized from os.cpus() runs 20 jobs on 4 cores and outlives the agent's time limit.
+ * @param {number | undefined} cpus @param {number} [total]
+ */
+export function coresRule(cpus, total = availableParallelism()) {
+  const n = Math.log2(cpuMask(cpus, total) + 1);
+  return [`You and everything you start share ${n} CPU cores (the OS reports ${total}; the rest are the person's). Size parallel work to that (--jobs ${n}, --maxWorkers ${n}) and keep long runs (sims, sweeps, fuzzing) to a few minutes while iterating: fewer seeds or years, then one full run at the end.`];
+}
+
+/**
  * Run a process below normal priority on a capped set of cores. Processes it starts afterwards
  * inherit both, so throttling the autopilot covers every agent, gate, test run and sim under it:
  * the person's own apps keep the machine. Best effort: where the OS refuses, nothing changes.
