@@ -35,12 +35,6 @@ export function normalizeCall(tool, args, roots = []) {
 /** wololo's own commands are the process itself, not something to learn. */
 const OWN = /\bwololo\b|\btask note\b/;
 
-/** Only reads and edits, all of one file. @param {string[]} seq */
-const oneFile = (seq) => {
-  const files = seq.map((c) => /^(read|edit|write|multiedit): (.+)$/i.exec(c)?.[2]);
-  return files.every(Boolean) && new Set(files).size === 1;
-};
-
 /** A shell command that only looks at files: on its own, as ordinary as a read. */
 const READS = /^(bash|shell|powershell): (sed -n|cat|head|tail|less|grep|rg|ls|find|wc|Get-Content|Select-String|git (diff|log|show|status|blame))\b/i;
 
@@ -63,7 +57,6 @@ export function detect(runs, opts = {}) {
         const seq = calls.slice(i, i + n);
         if (n === 1 && (!/^(bash|shell|powershell): /.test(seq[0]) || READS.test(seq[0]))) continue; // a lone read or edit is ordinary work
         if (new Set(seq).size < n) continue; // the same call twice in a row is circling, not a workflow
-        if (oneFile(seq)) continue; // reading a file and editing it is ordinary editing
         const key = seq.join('\n');
         if (here.has(key)) continue;
         here.add(key);
