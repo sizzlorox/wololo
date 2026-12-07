@@ -23,6 +23,29 @@ export function coresRule(cpus, total = availableParallelism()) {
 }
 
 /**
+ * Put the cap back on everything under `pid` and anything running from `dirs` (Git Bash breaks the
+ * parent chain): Chromium starts its children with a fresh core set, and one Playwright child ran on
+ * all 24 cores under a capped run. Call it periodically; one PowerShell call, Windows only (elsewhere
+ * children keep the inherited set).
+ * @param {number} pid @param {number | undefined} cpus @param {string[]} dirs
+ */
+export function enforce(pid, cpus, dirs) {
+  if (process.platform !== 'win32') return;
+  const n = cpus ?? (Number(process.env.WOLOLO_CPUS) || Math.log2(cpuMask(undefined) + 1));
+  const mask = 2 ** n - 1;
+  const quoted = dirs.map((d) => `'${d.replace(/\\/g, '/').toLowerCase().replace(/'/g, "''")}'`).join(',');
+  const script = [
+    '$all = Get-CimInstance Win32_Process; $kids = @{}',
+    'foreach ($p in $all) { $k = [int]$p.ParentProcessId; if (-not $kids[$k]) { $kids[$k] = @() }; $kids[$k] += [int]$p.ProcessId }',
+    // what runs from dirs, and everything under it (a tsx under it names node_modules, not the worktree)
+    `$q = @(${pid}); $dirs = @(${quoted}); foreach ($p in $all) { $c = "$($p.CommandLine)".Replace('\\', '/').ToLower(); foreach ($d in $dirs) { if ($d -and $c.Contains($d)) { $q += [int]$p.ProcessId } } }`,
+    '$ids = @(); while ($q.Count) { $x = $q[0]; $q = @($q | Select-Object -Skip 1); if ($ids -contains $x) { continue }; $ids += $x; if ($kids[$x]) { $q += $kids[$x] } }',
+    `foreach ($i in ($ids | Select-Object -Unique)) { if ($i -eq ${pid}) { continue }; try { $g = Get-Process -Id $i -ErrorAction Stop; if ($g.ProcessorAffinity.ToInt64() -ne ${mask}) { $g.ProcessorAffinity = [IntPtr]${mask}; $g.PriorityClass = 'BelowNormal' } } catch {} }`,
+  ].join('\n');
+  spawnSync('powershell', ['-NoProfile', '-Command', script], { stdio: 'ignore' });
+}
+
+/**
  * Run a process below normal priority on a capped set of cores. Processes it starts afterwards
  * inherit both, so throttling the autopilot covers every agent, gate, test run and sim under it:
  * the person's own apps keep the machine. Best effort: where the OS refuses, nothing changes.

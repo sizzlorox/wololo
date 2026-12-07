@@ -34,6 +34,26 @@ test('agents are told the cores they really have: the OS still reports all of th
   }
 });
 
+test('a process that dropped the cap (Chromium starts its children with a fresh core set) is put back', { skip: process.platform !== 'win32', timeout: 120_000 }, async () => {
+  // v-sim-v2: a Playwright chrome-headless-shell child ran on all 24 cores, using 16, under a capped run
+  const { enforce } = await import('../src/core/throttle.js');
+  const { tmpdir } = await import('node:os');
+  const mark = `wololo-enforce-${Date.now()}`;
+  const ps = (/** @type {string} */ cmd) => spawnSync('powershell', ['-NoProfile', '-Command', cmd], { encoding: 'utf8' }).stdout.trim();
+  const child = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)', mark], { stdio: 'ignore' });
+  const orphan = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)', `${tmpdir()}/${mark}/x`], { stdio: 'ignore', detached: true });
+  try {
+    ps(`(Get-Process -Id ${child.pid}).ProcessorAffinity = [IntPtr]16777215; (Get-Process -Id ${orphan.pid}).ProcessorAffinity = [IntPtr]16777215`);
+    enforce(process.pid, 2, [`${tmpdir()}/${mark}`]);
+    assert.equal(Number(ps(`(Get-Process -Id ${child.pid}).ProcessorAffinity.ToInt64()`)), 0x3, 'under this process: capped again');
+    assert.equal(Number(ps(`(Get-Process -Id ${orphan.pid}).ProcessorAffinity.ToInt64()`)), 0x3, 'running from a worktree: capped too');
+    assert.match(ps(`(Get-Process -Id ${child.pid}).PriorityClass`), /BelowNormal|Idle/);
+  } finally {
+    child.kill();
+    orphan.kill();
+  }
+});
+
 test('a throttled process runs below normal, and what it starts after inherits that', { timeout: 30_000 }, async () => {
   const p = spawn(process.execPath, ['-e', "setTimeout(()=>{const c=require('child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'});console.log(c.pid)},1500);setInterval(()=>{},1000)"], { stdio: ['ignore', 'pipe', 'ignore'] });
   try {
