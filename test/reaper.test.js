@@ -9,9 +9,10 @@ import { processes, reapOrphans, reapRecorded, reaper } from '../src/core/exec.j
 // v-sim-v2: builders started test runs in the background and ended; 96 vitest workers kept the PC busy.
 
 const alive = (/** @type {number} */ pid) => processes().some((p) => p.pid === pid);
+// bounds stop a hung test only: listing processes takes 10-20s on a machine an autopilot keeps busy
 const wait = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
 
-test('what an agent started and left running is killed when the agent is gone', { timeout: 60_000 }, async () => {
+test('what an agent started and left running is killed when the agent is gone', { timeout: 180_000 }, async () => {
   // the "agent" starts a long-running child detached from itself, prints its pid, and stays up
   const agent = spawn(process.execPath, ['-e', "const c=require('child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{detached:true,stdio:'ignore'});c.unref();console.log(c.pid);setInterval(()=>{},1000)"], { stdio: ['ignore', 'pipe', 'ignore'] });
   const child = await new Promise((resolve) => agent.stdout.once('data', (d) => resolve(Number(String(d).trim()))));
@@ -25,7 +26,7 @@ test('what an agent started and left running is killed when the agent is gone', 
   assert.ok(!alive(child), 'and was stopped');
 });
 
-test('an orphan running from a worktree is stopped; one with a live parent, or from elsewhere, is not', { timeout: 60_000 }, async () => {
+test('an orphan running from a worktree is stopped; one with a live parent, or from elsewhere, is not', { timeout: 180_000 }, async () => {
   // v-sim-v2: an agent's `npx vitest run` through Git Bash outlived the agent and the autopilot being
   // killed: its parent chain was broken, so no tree kill reached it, and its 24 workers kept the CPU busy
   const tree = mkdtempSync(join(tmpdir(), 'wololo-orphan-wt-'));
@@ -56,7 +57,7 @@ test('an orphan running from a worktree is stopped; one with a live parent, or f
   }
 });
 
-test('an orphan whose own command line does not name the worktree, but a process under it does, is stopped', { timeout: 60_000 }, async () => {
+test('an orphan whose own command line does not name the worktree, but a process under it does, is stopped', { timeout: 180_000 }, async () => {
   // v-sim-v2: the orphan root was Git Bash running `npx vite preview`; only the node under it named the worktree
   const tree = mkdtempSync(join(tmpdir(), 'wololo-orphan-wt-'));
   const inner = `require('child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)',${JSON.stringify(tree)}],{stdio:'ignore'});setInterval(()=>{},1000)`;
@@ -71,7 +72,7 @@ test('an orphan whose own command line does not name the worktree, but a process
   assert.equal(processes().filter((p) => p.cmd.includes(tree)).length, 0, 'and what ran under it');
 });
 
-test("never the tree it runs in: a parentless ancestor of this process is not an orphan to stop", { timeout: 60_000 }, async () => {
+test("never the tree it runs in: a parentless ancestor of this process is not an orphan to stop", { timeout: 180_000 }, async () => {
   // under Git Bash the test runner's own shell looked parentless, and a child naming the folder made
   // reapOrphans kill the whole test run, itself included
   const tree = mkdtempSync(join(tmpdir(), 'wololo-orphan-self-'));
@@ -89,7 +90,7 @@ test("never the tree it runs in: a parentless ancestor of this process is not an
   }
 });
 
-test('what agents started survives on disk: after the whole run is killed, the next run stops it', { timeout: 60_000 }, async () => {
+test('what agents started survives on disk: after the whole run is killed, the next run stops it', { timeout: 180_000 }, async () => {
   // v-sim-v2: the autopilot was killed while an improver ran vitest in a copy of the repo outside the
   // worktrees; the reaper had seen it, but its memory died with the run
   const file = join(mkdtempSync(join(tmpdir(), 'wololo-spawned-')), 'spawned.json');
@@ -105,7 +106,7 @@ test('what agents started survives on disk: after the whole run is killed, the n
   assert.equal(reapRecorded(file), 0, 'the list is cleared');
 });
 
-test('a process seen once but gone (or its id reused) is left alone', { timeout: 60_000 }, async () => {
+test('a process seen once but gone (or its id reused) is left alone', { timeout: 180_000 }, async () => {
   const agent = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { stdio: 'ignore' });
   const watch = reaper(agent.pid);
   watch.sample();

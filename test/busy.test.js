@@ -19,7 +19,7 @@ const orphan = async (/** @type {string} */ dir, /** @type {string} */ body) => 
   return /** @type {number} */ (pid);
 };
 
-test('cpu used by what runs from a worktree counts, even with its parent gone; idle work and other folders do not', { timeout: 60_000 }, async () => {
+test('cpu used by what runs from a worktree counts, even with its parent gone; idle work and other folders do not', { timeout: 180_000 }, async () => {
   const tree = mkdtempSync(join(tmpdir(), 'wololo-busy-'));
   const other = mkdtempSync(join(tmpdir(), 'wololo-busy-other-'));
   const idle = mkdtempSync(join(tmpdir(), 'wololo-busy-idle-'));
@@ -27,7 +27,9 @@ test('cpu used by what runs from a worktree counts, even with its parent gone; i
   const pids = [await orphan(tree, burn), await orphan(other, burn), await orphan(idle, 'setInterval(()=>{},1000)')];
   try {
     const a = { tree: busyTime(tree, true), idle: busyTime(idle, true), other: busyTime(tree, false) };
-    await wait(3000);
+    // waits on the condition: on cores an autopilot shares, a burning process gets a fraction of one
+    const deadline = Date.now() + 60_000;
+    while (busyTime(tree, true) - a.tree < 1 && Date.now() < deadline) await wait(1000);
     assert.ok(busyTime(tree, true) - a.tree >= 1, 'the sim in the worktree used cpu');
     assert.ok(busyTime(idle, true) - a.idle < 0.5, 'a waiting process did not');
     assert.ok(busyTime(tree, false) - a.other < 0.5, 'outside a worktree wololo owns, only its own tree counts');
