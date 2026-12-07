@@ -7,7 +7,8 @@ import { heads, listRepos, repoDir, resetTo } from '../../core/repos.js';
 import { refreshConfig } from './adopt.js';
 import { mirrorWorkspace } from './mirror.js';
 import { removeWorktree } from '../../core/worktree.js';
-import { existsSync, mkdirSync, openSync, symlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, symlinkSync, writeFileSync } from 'node:fs';
+import { quickStops } from './respawn.js';
 import { basename, dirname, join } from 'node:path';
 import { CONFIG_FILE, recordEvent, statePath } from '../../core/state.js';
 import { tail } from '../../core/text.js';
@@ -77,6 +78,7 @@ export async function runParallel(ctx, group, opts) {
 
   /** @type {Map<string, { title: string, touches: string[], dir: string, started: string, done: Promise<void> }>} */
   const running = new Map();
+  const quick = quickStops();
   /** Steps that landed on their branch, in the order they finished. @type {string[]} */
   const unmerged = [];
   /** @type {Record<string, string>} */
@@ -196,16 +198,18 @@ export async function runParallel(ctx, group, opts) {
     const out = openSync(statePath(root, 'workers', `${t.id}.log`), 'a');
     const args = [entry, 'autopilot', '--task', t.id, '--agent', opts.agent, '--max', String(opts.max), '--verifiers', String(opts.focuses.length)];
     const child = spawn(process.execPath, args, { cwd: dir, env, stdio: ['ignore', out, out], windowsHide: true });
+    closeSync(out); // the child has its own copy; keeping ours leaked one per start
+    child.on('error', (e) => log(`worker for ${t.id} could not start: ${e.message}`));
     const started = new Date().toISOString();
-    const done = new Promise((resolve) => child.on('close', () => resolve(undefined))).then(() => finished(t.id));
+    const done = new Promise((resolve) => child.on('close', () => resolve(undefined))).then(() => finished(t.id, Date.parse(started)));
     running.set(t.id, { title: t.title, touches: t.touches ?? [], dir, started, done });
     log(`worker started: ${t.title} (${t.id}) in ${dir}`);
     post(root, group, { from: 'wololo', title: 'wololo', text: `started "${t.title}" (${t.id})${t.touches?.length ? `, changing ${t.touches.join(', ')}` : ''}` });
     publish();
   };
 
-  /** @param {string} id */
-  const finished = (id) => {
+  /** @param {string} id @param {number} startedAt */
+  const finished = (id, startedAt) => {
     running.delete(id);
     // fold the worker's counters into the run's
     const ws = readStatus(root, id);
@@ -215,6 +219,10 @@ export async function runParallel(ctx, group, opts) {
       unmerged.push(id);
       log(`worker landed ${t.title} on ${branchOf(id)}; queued to merge`);
     } else log(`worker for ${id} stopped (${t?.status ?? 'gone'}${t?.splitInto ? ', split' : ''})`);
+    if (t?.status === 'todo' && quick.stopped(id, startedAt, Date.now())) {
+      void board['task block'].run({ id, on: 'human', reason: `autopilot: its worker stopped right after starting, 3 times in a row (see ${statePath(root, 'workers', `${id}.log`)}); press r to try again` }, ctx);
+      log(`worker for ${id} keeps stopping as it starts; blocked instead of starting it again`);
+    }
     publish();
   };
 
