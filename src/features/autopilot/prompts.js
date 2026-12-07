@@ -54,7 +54,21 @@ export function verifierPrompt(bin, focus, base, opts = {}) {
  * @property {string[]} done
  * @property {string[]} next
  * @property {string} [task]
+ * @property {string[]} [answers]  What a person wrote after the step was last blocked (see answers)
  */
+
+/**
+ * A person's answer to a blocked step: the notes added after its last block, minus autopilot's own.
+ * @param {string[]} notes  board task notes, each `<iso time> <text>`
+ */
+export function answers(notes) {
+  const i = notes.findLastIndex((n) => / blocked: /.test(n));
+  if (i < 0) return [];
+  return notes
+    .slice(i + 1)
+    .map((n) => n.replace(/^\S+ /, ''))
+    .filter((n) => !/^(autopilot|reopened|split into|re-annotated)\b/.test(n));
+}
 
 /**
  * @param {string} bin
@@ -73,6 +87,7 @@ export function builderPrompt(bin, goal, opts = {}) {
           `Already done: ${h.done.length ? h.done.join('; ') : 'nothing yet'}`,
           ...(h.next.length ? [`Later steps (do NOT build them now): ${h.next.join('; ')}`] : []),
           ...(h.task ? [`Your board task is ${h.task}: read its notes with \`${bin} task list --json\` if you are resuming.`] : []),
+          ...(h.answers?.length ? ['This step was blocked and a person answered. Their decision overrides anything else here:', ...h.answers.map((a) => `- ${a}`)] : []),
         ]
       : []),
     '',

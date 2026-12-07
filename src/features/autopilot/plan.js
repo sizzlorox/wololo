@@ -11,7 +11,7 @@ import { log, runLoop } from './loop.js';
 import { MAX_SPLIT_DEPTH, splitTask } from './split.js';
 import { commands as boardCommands } from '../board/command.js';
 import { count, setStatus } from './status.js';
-import { plannerPrompt } from './prompts.js';
+import { answers, plannerPrompt } from './prompts.js';
 import { agentArgv } from './argv.js';
 import { runAgent } from './agent.js';
 import { learn } from '../learn/learn.js';
@@ -193,6 +193,7 @@ export async function drain(ctx, group, opts) {
       done: tasks.filter((t) => t.status === 'done' && !t.splitInto).map((t) => t.title),
       next: tasks.filter((t) => order(t) > order(next) && t.status !== 'done').map((t) => t.title),
       task: next.id,
+      answers: answers(next.notes ?? []),
     };
     log(`task ${next.id}: ${next.title}`);
     const taskStarted = Date.now();

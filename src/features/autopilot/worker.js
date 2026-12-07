@@ -4,6 +4,7 @@ import { truncate } from '../../core/text.js';
 import { readTask, readTasks } from '../board/store.js';
 import { log, runLoop } from './loop.js';
 import { order, splitOrBlock } from './plan.js';
+import { answers } from './prompts.js';
 import { count } from './status.js';
 
 /**
@@ -23,6 +24,7 @@ export async function runWorker(ctx, task, opts) {
     done: tasks.filter((t) => t.status === 'done' && !t.splitInto).map((t) => t.title),
     next: tasks.filter((t) => order(t) > order(task) && t.status !== 'done' && !claims[t.id]).map((t) => t.title),
     task: task.id,
+    answers: answers(task.notes ?? []),
   };
   const peers = { task: task.id, touches: task.touches ?? [], others: Object.entries(claims).filter(([id]) => id !== task.id).map(([id, c]) => ({ id, title: c.title, touches: c.touches })) };
   const started = Date.now();
