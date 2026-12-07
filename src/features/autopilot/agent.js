@@ -165,7 +165,12 @@ export async function runAgent(ctx, argv, role, log, meta = {}) {
         } else if (Date.now() - lastProgress >= stallMs && !stalled) {
           // quiet, but a test run or sim it waits on is using cpu: not stalled, look again next tick
           const busy = busyTime(ctx.root, Boolean(process.env.WOLOLO_WORKER));
-          if (lastBusy === undefined || busy - lastBusy > tick / 4000) { // a quarter of a core since the last look
+          // the probe takes a second or two: work that finished meanwhile shows in the files, not the cpu
+          const after = tree();
+          if (after !== lastTree) {
+            lastTree = after;
+            lastProgress = Date.now();
+          } else if (lastBusy === undefined || busy - lastBusy > tick / 4000) { // a quarter of a core since the last look
             lastBusy = busy;
             lastProgress = Date.now() - stallMs + tick;
           } else {
