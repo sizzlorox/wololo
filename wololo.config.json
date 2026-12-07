@@ -23,7 +23,8 @@
       },
       {
         "name": "test",
-        "run": "npm run test"
+        "run": "npm run test",
+        "timeoutSec": 2400
       }
     ]
   },
