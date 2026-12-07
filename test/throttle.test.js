@@ -22,6 +22,16 @@ test('agents are told the cores they really have: the OS still reports all of th
   assert.match(line, /4 CPU cores/);
   assert.match(line, /--jobs 4/);
   assert.match(coresRule(undefined, 24)[0], /4 CPU cores/, 'the default cap');
+  // v-sim-v2: inside the capped run the OS reports only the 4 capped cores, so a worker computed a
+  // sixth of 4 and told builders they had 1. The run passes its cap down instead.
+  const prev = process.env.WOLOLO_CPUS;
+  process.env.WOLOLO_CPUS = '4';
+  try {
+    assert.match(coresRule(undefined, 4)[0], /share 4 CPU cores/, 'a worker inside the cap');
+  } finally {
+    if (prev === undefined) delete process.env.WOLOLO_CPUS;
+    else process.env.WOLOLO_CPUS = prev;
+  }
 });
 
 test('a throttled process runs below normal, and what it starts after inherits that', { timeout: 30_000 }, async () => {

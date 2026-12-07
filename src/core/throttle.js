@@ -17,8 +17,9 @@ export function cpuMask(cpus, total = availableParallelism()) {
  * @param {number | undefined} cpus @param {number} [total]
  */
 export function coresRule(cpus, total = availableParallelism()) {
-  const n = Math.log2(cpuMask(cpus, total) + 1);
-  return [`You and everything you start share ${n} CPU cores (the OS reports ${total}; the rest are the person's). Size parallel work to that (--jobs ${n}, --maxWorkers ${n}) and keep long runs (sims, sweeps, fuzzing) to a few minutes while iterating: fewer seeds or years, then one full run at the end.`];
+  // inside the capped run the OS reports the capped cores: the run's own count, passed down, is the truth
+  const n = Number(process.env.WOLOLO_CPUS) || Math.log2(cpuMask(cpus, total) + 1);
+  return [`You and everything you start share ${n} CPU cores (the OS may report more; the rest are the person's). Size parallel work to that (--jobs ${n}, --maxWorkers ${n}) and keep long runs (sims, sweeps, fuzzing) to a few minutes while iterating: fewer seeds or years, then one full run at the end.`];
 }
 
 /**
@@ -35,6 +36,8 @@ export function throttle(pid, cpus) {
     // not allowed here
   }
   const mask = cpuMask(cpus);
+  // what it starts inherits the cap and would recompute a share of the capped cores: hand down the count
+  if (pid === process.pid) process.env.WOLOLO_CPUS = String(Math.log2(mask + 1));
   if (process.platform === 'win32') spawnSync('powershell', ['-NoProfile', '-Command', `(Get-Process -Id ${pid}).ProcessorAffinity = [IntPtr]${mask}`], { stdio: 'ignore' });
   else if (process.platform === 'linux') spawnSync('taskset', ['-p', mask.toString(16), String(pid)], { stdio: 'ignore' });
 }
