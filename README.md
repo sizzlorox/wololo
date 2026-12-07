@@ -134,7 +134,7 @@ After each step lands, wololo compares the agent runs so far. When agents keep r
 
 ## Local models
 
-Set `autopilot.contextWindow` to your server's context size. Steps, prompts, tools and thinking level shrink to fit, and stuck agents (circling, stalled, compaction loops) are killed and resumed.
+With omp on LM Studio or llama.cpp, autopilot asks the server what context the model is loaded with (or reads `contextWindow` from omp's `models.yml`); set `autopilot.contextWindow` to override it or for other setups. Steps, prompts, tools and thinking level shrink to fit, and stuck agents (circling, stalled, compaction loops) are killed and resumed.
 
 ## Privacy
 
@@ -156,7 +156,7 @@ The Transcript tab shows what is sent: prompts, tool results (including file con
 | `protectedBranches` | main, master, develop, stage, release/*, … | Branches autopilot never commits to; runs started on one branch out |
 | `base` | – | Single repo: the branch features start from. Required when it has more than one of main/master/develop |
 | `repos` | – | Workspace mode, per repo: `base` (required when ambiguous, as above) and `verify` (its checks) |
-| `contextWindow` | – | Model context in tokens |
+| `contextWindow` | detected (omp on LM Studio / llama.cpp) | Model context in tokens |
 | `maxIterations` | 5 | Fix/verify rounds per step |
 | `verifiers` | 1 | Verifier passes per green gate |
 | `gapRounds` | 3 | Gap reviews after a plan lands |

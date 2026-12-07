@@ -16,6 +16,7 @@ import { agentArgv } from './argv.js';
 import { DEFAULT_STALL_MINUTES, SPAWNED } from './agent.js';
 import { contextRules, windowLabel } from './budget.js';
 import { gateFailures, log, runLoop } from './loop.js';
+import { detectWindow } from './window.js';
 import { count, setStatus, startStatus } from './status.js';
 import { VERSION } from '../../core/version.js';
 import { plan } from './plan.js';
@@ -59,6 +60,17 @@ export const commands = [
       const task = input.task ? readTask(root, input.task) : undefined;
       if (input.task && !task) return { ok: false, summary: `no task ${input.task}` };
       const goal = task ? [task.title, task.body].filter(Boolean).join('\n\n') : input.goal;
+      // unset: ask the model server what it has loaded, once per run (workers get it handed down)
+      // (a custom autopilot.command runs who knows what model: nothing to ask)
+      if (!config.autopilot.contextWindow && !config.autopilot.command?.length) {
+        const handed = Number(process.env.WOLOLO_CONTEXT_WINDOW);
+        const found = handed ? { tokens: handed, from: '' } : await detectWindow(agent);
+        if (found) {
+          config.autopilot.contextWindow = found.tokens;
+          process.env.WOLOLO_CONTEXT_WINDOW = String(found.tokens);
+          if (found.from) log(`context window: ${Math.round(found.tokens / 1000)}k (${found.from}); plan steps and agent rules are sized to it. autopilot.contextWindow overrides it`);
+        }
+      }
       const window = config.autopilot.contextWindow;
 
       if (input.dryRun) {
