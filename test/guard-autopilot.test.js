@@ -27,6 +27,20 @@ test('a step that should use a tool but never calls it is blocked, not landed', 
   assert.ok(existsSync(join(repo, 'alpha.js')), 'the builder did write a stand-in');
 });
 
+test('a planned step that only mentions a tool, without listing it, is not blocked for never calling it', () => {
+  // v-sim-v2: a performance step said "pack the loaded PixelLab sheets into atlases" and was blocked
+  // for never calling pixellab; the steps that do generate art list it in their tools
+  const mcp = JSON.parse(readFileSync(join(repo, '.mcp.json'), 'utf8'));
+  writeFileSync(join(repo, '.mcp.json'), JSON.stringify({ ...mcp, mcpServers: { ...mcp.mcpServers, pixellab: { command: 'pixellab-mcp' } } }, null, 2) + '\n');
+  git(['add', '-A']);
+  git(['commit', '-qm', 'mcp']);
+  const agent = readFileSync(join(scratch, 'agent.cjs'), 'utf8').replace("{ title: 'Add beta', body: 'beta.js exports beta' }", "{ title: 'Add beta', body: 'beta.js exports beta, packing the loaded PixelLab sheets into atlases' }");
+  writeFileSync(join(scratch, 'agent.cjs'), agent);
+  const r = wololo(['autopilot', '--goal', 'Add alpha and beta; art comes from the pixellab MCP', '--plan', '--json']);
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.deepEqual(tasks('done').map((/** @type {any} */ t) => t.title).sort(), ['Add alpha', 'Add beta']);
+});
+
 test('a step the planner says needs a tool is blocked when the tool is missing; the others still land', () => {
   // the fixture's agent, with a planner that names a tool for beta
   const agent = readFileSync(join(scratch, 'agent.cjs'), 'utf8').replace("{ title: 'Add beta', body: 'beta.js exports beta' }", "{ title: 'Add beta', body: 'beta.js exports beta', tools: ['figma'] }");

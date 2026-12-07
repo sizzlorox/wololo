@@ -216,7 +216,10 @@ export async function runLoop(ctx, opts) {
     const left = dirtyFiles(root);
     const guard = protectedHere(root, config.autopilot.protectedBranches);
     if (guard) return fail(guard, { iterations: i, findings });
-    const unused = unusedServers(root, servers, { task: task?.id, since: started });
+    // a planned step's own tool list is what it must call; one it only mentions ("pack the PixelLab
+    // sheets into atlases") it may just use the output of. A lone goal has no list: its text decides.
+    const must = !task || Array.isArray(task.tools) ? servers : [];
+    const unused = unusedServers(root, must, { task: task?.id, since: started });
     if (unused.length) return fail(`this step depends on ${unused.join(', ')}, but no agent called ${unused.length > 1 ? 'them' : 'it'} (checked every tool call in this step's transcripts). Work that should come from a tool was made some other way; redo it with the tool, or edit the step if it does not need it`, { iterations: i, findings });
     if (left.length) {
       const title = (task?.title ?? opts.goal?.split('\n')[0] ?? 'autopilot').slice(0, 100);
