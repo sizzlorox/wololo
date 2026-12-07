@@ -31,6 +31,14 @@ test('detect: a sequence repeated across runs of different steps; noise, wololo\
   assert.deepEqual(detect([run('a', 't1', loop), run('b', 't1', loop), run('c', 't1', loop)]), [], 'one step repeating itself is a retry, not a reusable workflow');
 });
 
+test('detect: reading a file and then editing it is ordinary editing, not a workflow', () => {
+  // v-sim-v2: "read: data/sim.json → edit: data/sim.json" in 3 runs became a learned skill
+  const pair = ['read: data/sim.json', 'edit: data/sim.json'];
+  assert.deepEqual(detect([run('a', 't1', pair), run('b', 't2', pair), run('c', 't3', pair)]), []);
+  const across = ['read: data/sim.json', 'edit: src/sim/economy.ts'];
+  assert.equal(detect([run('a', 't1', across), run('b', 't2', across), run('c', 't3', across)]).length, 1, 'touching two files together still counts');
+});
+
 test('detect: a lone shell command that only reads a file is ordinary work, like a lone read', () => {
   // v-sim-v2: `sed -n N,Np tests/manifest-validate.test.ts` in 3 runs started a skill writer that found nothing
   const reads = ['bash: sed -n N,Np tests/manifest-validate.test.ts', 'bash: cat src/a.ts', 'powershell: Get-Content src/a.ts', 'bash: grep -n foo src', 'bash: git diff --stat'];
