@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { git, prompts, repo, scratch, tasks, wololo } from './helpers/autopilot-fixture.js';
+import { BIN, git, prompts, repo, scratch, tasks, wololo } from './helpers/autopilot-fixture.js';
 
 // The v-sim-v2 failure, end to end: the brief says art comes from an MCP server the agent never had.
 
@@ -39,6 +39,28 @@ test('a planned step that only mentions a tool, without listing it, is not block
   const r = wololo(['autopilot', '--goal', 'Add alpha and beta; art comes from the pixellab MCP', '--plan', '--json']);
   assert.equal(r.code, 0, r.out + r.err);
   assert.deepEqual(tasks('done').map((/** @type {any} */ t) => t.title).sort(), ['Add alpha', 'Add beta']);
+});
+
+test('a builder that stops to ask a human keeps its step blocked with its question; the step does not land', () => {
+  // v-sim-v2: a builder ran out of PixelLab credits and ran `task block --on human` asking for more;
+  // autopilot then gated, landed and merged the step anyway, and the question was buried
+  const ask = `
+if (prompt.includes('You are the builder') && /Implement this feature:\\s*Add beta/.test(prompt)) {
+  const id = /Your board task is (\\S+):/.exec(prompt)[1];
+  const b = require('node:child_process').spawnSync(process.execPath, [process.env.WOLOLO_BIN, 'task', 'block', id, '--on', 'human', '--reason', 'credits ran out: add more'], { encoding: 'utf8' });
+  if (b.status !== 0) { console.error(b.stdout + b.stderr); process.exit(3); }
+  fs.writeFileSync('beta.js', 'export const beta = 1;\\n'); // partial work, left for autopilot to commit
+  process.exit(0);
+}`;
+  const agent = readFileSync(join(scratch, 'agent.cjs'), 'utf8').replace("if (prompt.includes('You are the planner')) {", `${ask}\nif (prompt.includes('You are the planner')) {`);
+  writeFileSync(join(scratch, 'agent.cjs'), agent);
+  process.env.WOLOLO_BIN = BIN;
+  const r = wololo(['autopilot', '--goal', 'Add alpha and beta', '--plan', '--json']);
+  assert.notEqual(r.code, 0);
+  assert.deepEqual(tasks('done').map((/** @type {any} */ t) => t.title), ['Add alpha'], r.out + r.err);
+  const [beta] = tasks('blocked');
+  assert.equal(beta?.title, 'Add beta', r.out + r.err);
+  assert.match(beta.blockedWhy, /credits ran out: add more/, 'the builder\'s own question, not an autopilot reason');
 });
 
 test('a step the planner says needs a tool is blocked when the tool is missing; the others still land', () => {

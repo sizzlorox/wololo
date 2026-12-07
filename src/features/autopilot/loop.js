@@ -8,6 +8,7 @@ import { sh } from '../../core/exec.js';
 import { CONFIG_FILE, recordEvent } from '../../core/state.js';
 import { shortHash, tail } from '../../core/text.js';
 import { commands as boardCommands } from '../board/command.js';
+import { readTask } from '../board/store.js';
 import { allSteps, largeSteps } from '../verify/command.js';
 import { clip, contextRules, failureBudget, overflowHint } from './budget.js';
 import { coresRule } from '../../core/throttle.js';
@@ -202,6 +203,12 @@ export async function runLoop(ctx, opts) {
     if (built.unfinished && opts.split) return { ok: false, summary: `the builder did not finish (${built.unfinished})`, data: { split: built.unfinished, context: ranOut(built) } };
     if (built.unfinished) return fail(`the builder did not finish in ${stuckAfter + 1} attempt(s) (last: ${built.unfinished}); split the task or give agents more time (autopilot.agentTimeoutMinutes)`, { iterations: 0, findings: 0 });
     await onTask('task note', { note: `autopilot: builder (${opts.agent}) finished` });
+    // the builder stopped to ask a person (out of credits, a decision): its question stands, the step waits
+    const asked = task ? readTask(root, task.id) : undefined;
+    if (asked?.status === 'blocked') {
+      recordEvent(root, { type: 'autopilot', ok: false, agent: opts.agent, reason: 'the builder asked a human' });
+      return { ok: false, summary: `the builder asked a human: ${asked.blockedWhy ?? asked.blockedOn}`, data: { iterations: 0, findings: 0 } };
+    }
   }
 
   /** @type {Map<string, number>} */
