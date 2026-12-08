@@ -105,15 +105,19 @@ export const commands = [
         // a run that was killed (or crashed) leaves its agents' test runs and servers going
         const left = reapRecorded(statePath(root, SPAWNED));
         if (left) log(`stopped ${left} process(es) the agents of an earlier run started and left running`);
-        // the machine is a person's: everything this run starts inherits a lower priority and a capped core set
-        throttle(process.pid, config.autopilot.cpus);
         // what wololo's own code is now: every gate in this run fails if an agent changes it
         recordSelf(root);
-        // ...and keeps it: Chromium starts its children with a fresh core set (a Playwright child used 16 cores)
-        const trees = join(dirname(root), `.${basename(root)}-wololo-worktrees`);
-        // (the worktrees are wololo's; the main checkout may run the person's own dev server, left alone).
-        // From its own process: this one blocks on synchronous checks, and a timer here could not fire.
-        if (process.platform === 'win32') startKeeper(process.pid, config.autopilot.cpus, [trees]);
+        // the machine is a person's: everything this run starts inherits a lower priority and a capped core
+        // set. Already inside a capped run (WOLOLO_CPUS set: a parent run, a capped test suite), it has
+        // that: one more cap and keeper per run made wololo's suite overrun its time limit.
+        if (!process.env.WOLOLO_CPUS) {
+          throttle(process.pid, config.autopilot.cpus);
+          // ...and keeps it: Chromium starts its children with a fresh core set (a Playwright child used 16 cores)
+          const trees = join(dirname(root), `.${basename(root)}-wololo-worktrees`);
+          // (the worktrees are wololo's; the main checkout may run the person's own dev server, left alone).
+          // From its own process: this one blocks on synchronous checks, and a timer here could not fire.
+          if (process.platform === 'win32') startKeeper(process.pid, config.autopilot.cpus, [trees]);
+        }
       }
       if (!process.env.WOLOLO_WORKER) {
         const on = ensureBranch(root, goal ?? input.group ?? 'autopilot', { key: input.group ?? task?.group, patterns: config.autopilot.protectedBranches, bases: repoBases(config) });
