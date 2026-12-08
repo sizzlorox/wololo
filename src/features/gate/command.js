@@ -6,6 +6,7 @@ import { runSync } from '../sync/command.js';
 import { allSteps, runVerify } from '../verify/command.js';
 import { ratchet } from '../guard/lock.js';
 import { coverage } from '../guard/coverage.js';
+import { selfPart } from '../guard/self.js';
 
 /**
  * The merge gate: the single answer to "can this agent merge its own code?"
@@ -52,6 +53,10 @@ export async function runGate(ctx, opts = {}) {
 
   // a step that changes what people see is not verified until something opens the app and looks
   if (opts.visual && !allSteps(ctx).some((s) => s.app)) parts.push({ name: 'looked', ok: false, detail: ['This step changes what people see, but no verify step opens the app to look at it. Add one: wololo verify adopt (when the app can be detected), or a step like {"name": "app", "app": {"start": "<run the app>", "url": "<page>"}} ({"window": "<title>"} for a desktop app or game; neither for a CLI).'] });
+
+  // the gate's own code: an agent that edits the installed wololo to pass proves nothing
+  const self = selfPart(ctx.root);
+  if (self) parts.push(self);
 
   // checks may grow with the project; a weaker gate passes nothing until a human accepts it
   const r = ratchet(ctx, { base: opts.base });

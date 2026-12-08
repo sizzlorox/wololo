@@ -10,6 +10,7 @@ import { computeTrust } from '../trust/compute.js';
 import { runVerify } from '../verify/command.js';
 import { testFirstQuestion } from './tdd.js';
 import { shellEditProblem, shellWaitProblem } from './shell.js';
+import { installDir, selfEditMessage, selfEditProblem } from '../guard/self.js';
 
 /**
  * Pull file paths out of any harness's hook payload (Claude, Copilot, Cursor, Gemini…).
@@ -103,12 +104,17 @@ export const commands = [
 
       if (event === 'pre-shell') {
         const command = String(payload?.tool_input?.command ?? '');
-        const problem = shellEditProblem(command) ?? shellWaitProblem(command, payload?.tool_input?.run_in_background === true);
+        const problem = selfEditProblem(command, installDir(), ctx.root) ?? shellEditProblem(command) ?? shellWaitProblem(command, payload?.tool_input?.run_in_background === true);
         recordEvent(ctx.root, { type: 'hook', ok: !problem, harness, event });
         return problem ? feedback(harness, event, problem, payload) : { ok: true, summary: '', stdout: '', exitCode: 0 };
       }
 
       if (event === 'post-edit') {
+        const self = selfEditMessage(pathsFrom(payload), ctx.root);
+        if (self) {
+          recordEvent(ctx.root, { type: 'hook', ok: false, harness, event });
+          return feedback(harness, event, self, payload);
+        }
         const generated = new Set(generatedPaths(ctx.root));
         const files = pathsFrom(payload)
           .map((p) => toPosix(isAbsolute(p) ? relative(ctx.root, p) : p))

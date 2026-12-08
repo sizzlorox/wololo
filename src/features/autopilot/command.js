@@ -2,6 +2,7 @@ import { reapRecorded } from '../../core/exec.js';
 import { basename, dirname, join } from 'node:path';
 import { startKeeper, throttle } from '../../core/throttle.js';
 import { appBlocker, startBlocker } from './preflight.js';
+import { recordSelf } from '../guard/self.js';
 import { gitOut } from '../../core/git.js';
 import { launch } from '../watch/actions.js';
 
@@ -106,6 +107,8 @@ export const commands = [
         if (left) log(`stopped ${left} process(es) the agents of an earlier run started and left running`);
         // the machine is a person's: everything this run starts inherits a lower priority and a capped core set
         throttle(process.pid, config.autopilot.cpus);
+        // what wololo's own code is now: every gate in this run fails if an agent changes it
+        recordSelf(root);
         // ...and keeps it: Chromium starts its children with a fresh core set (a Playwright child used 16 cores)
         const trees = join(dirname(root), `.${basename(root)}-wololo-worktrees`);
         // (the worktrees are wololo's; the main checkout may run the person's own dev server, left alone).
