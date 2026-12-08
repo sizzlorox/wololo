@@ -22,7 +22,7 @@ import { gateFailures, log, runLoop } from './loop.js';
 import { order, scaffoldIfUnverifiable } from './plan.js';
 import { mergerPrompt } from './prompts.js';
 import { judgedGate } from './climb.js';
-import { alreadyRed, carryCommitted, markRed } from './known-red.js';
+import { alreadyRed, carryCommitted, markRed, repairRed } from './known-red.js';
 import { largeSteps } from '../verify/command.js';
 import { overlaps } from './areas.js';
 import { overwritten, pickReady, waitReasons } from './schedule.js';
@@ -305,6 +305,7 @@ export async function runParallel(ctx, group, opts) {
           const again = red ? mergeIn() : null;
           if (red && again && !again.problem && !again.refused) {
             markRed(root, red, JSON.stringify(heads(root)));
+            if (await repairRed(ctx, group, red, gateFailures(gate), main)) log(`queued a step to make ${main} green again (${red.join(', ')})`);
             log(`${t.title}: ${red.join(', ')} already failed on ${main} before this merge; landing it (${main} is still red on ${red.join(', ')})`);
             post(root, group, { from: 'wololo', title: 'wololo', text: `${main} fails ${red.join(', ')}, and did before "${t.title}" merged. A step that fixes it lands normally.` });
           } else {

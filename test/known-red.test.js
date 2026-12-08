@@ -68,6 +68,22 @@ test('a lockfile change only in wololo\'s own entry is housekeeping; any other i
   assert.equal(onlyWololoDiffers('not json', lock('a', '1')), false);
 });
 
+test('main going red queues a step that fixes it, once, with the failures', async () => {
+  // v-sim-v2: main failed its planner and perf tests; steps kept landing past it ("a step that fixes it
+  // lands normally") but none was ever queued, so main stayed red until a person noticed
+  const { repairRed } = await import('../src/features/autopilot/known-red.js');
+  const { readTasks } = await import('../src/features/board/store.js');
+  const ctx = project();
+  const first = await repairRed(ctx, 'g', ['test', 'test-fast'], 'FAIL tests/planner.test.ts > every living villager produces a goal id', 'feature/x');
+  assert.ok(first, 'a step was queued');
+  const [t] = readTasks(ctx.root).filter((x) => x.group === 'g');
+  assert.match(t.title, /test, test-fast/);
+  assert.match(t.body ?? '', /planner\.test\.ts/, 'with what fails');
+  assert.equal(await repairRed(ctx, 'g', ['test', 'test-fast'], 'same', 'feature/x'), false, 'not a second one for the same red');
+  assert.equal(readTasks(ctx.root).filter((x) => x.group === 'g').length, 1);
+  rmSync(ctx.root, { recursive: true, force: true });
+});
+
 test('main known red at this commit is not checked again (a hanging suite costs its whole timeout)', async () => {
   const ctx = project();
   markRed(ctx.root, ['suite'], 'sha2');

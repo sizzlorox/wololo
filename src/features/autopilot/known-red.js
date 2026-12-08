@@ -3,9 +3,32 @@ import { git, gitOut } from '../../core/git.js';
 import { parseBase, repoDir } from '../../core/repos.js';
 import { statePath } from '../../core/state.js';
 import { allSteps, runVerify } from '../verify/command.js';
+import { commands as boardCommands } from '../board/command.js';
+
+const board = Object.fromEntries(boardCommands.map((c) => [c.name, c]));
 
 /** Verify steps known to fail on main, with the commit they were seen failing at. @param {string} root */
 const file = (root) => statePath(root, 'main-red.json');
+
+/**
+ * Queue a step that makes main green again (once per red: task add refuses a near-duplicate).
+ * v-sim-v2: main failed its planner and perf tests, and steps kept landing past it on the promise that
+ * "a step that fixes it lands normally", but none was queued, so main stayed red until a person saw it.
+ * @param {import('../../core/types.js').Ctx} ctx @param {string} group @param {string[]} names
+ * @param {string} failures  what the gate printed @param {string} main
+ * @returns {Promise<boolean>} a step was queued
+ */
+export async function repairRed(ctx, group, names, failures, main) {
+  const r = await board['task add'].run(
+    {
+      title: `Make ${main} green again: ${names.join(', ')}`,
+      group,
+      body: [`${main} fails ${names.join(', ')}, and steps are landing past it. Find which merge broke it (git log, bisect if needed) and fix the cause; never weaken or skip a test to get green.`, '', 'What failed:', failures.slice(0, 4000)].join('\n'),
+    },
+    ctx,
+  );
+  return r.ok;
+}
 
 /** @param {string} root @param {string[]} names @param {string} at */
 export function markRed(root, names, at) {
