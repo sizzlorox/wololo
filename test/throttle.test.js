@@ -48,6 +48,9 @@ test('a process that dropped the cap (Chromium starts its children with a fresh 
     assert.equal(Number(ps(`(Get-Process -Id ${child.pid}).ProcessorAffinity.ToInt64()`)), 0x3, 'under this process: capped again');
     assert.equal(Number(ps(`(Get-Process -Id ${orphan.pid}).ProcessorAffinity.ToInt64()`)), 0x3, 'running from a worktree: capped too');
     assert.match(ps(`(Get-Process -Id ${child.pid}).PriorityClass`), /BelowNormal|Idle/);
+    ps(`(Get-Process -Id ${child.pid}).ProcessorAffinity = [IntPtr]1`);
+    enforce(process.pid, 2, []);
+    assert.equal(Number(ps(`(Get-Process -Id ${child.pid}).ProcessorAffinity.ToInt64()`)), 0x1, 'one held to fewer cores is not widened');
   } finally {
     child.kill();
     orphan.kill();
@@ -74,6 +77,32 @@ test('a child of anything already carrying the cap is put back, even with the ch
         // gone
       }
     }
+  }
+});
+
+test('the cap keeper runs on its own (the run blocks on checks) and stops when the run is gone', { skip: process.platform !== 'win32', timeout: 120_000 }, async () => {
+  // v-sim-v2: a Playwright GPU process ran on 10 cores for over a minute: the re-cap was a timer in the
+  // run's own process, which cannot fire while it waits on a synchronous check
+  const { startKeeper } = await import('../src/core/throttle.js');
+  const ps = (/** @type {string} */ cmd) => spawnSync('powershell', ['-NoProfile', '-Command', cmd], { encoding: 'utf8' }).stdout.trim();
+  const run = spawn(process.execPath, ['-e', "require('child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'});setInterval(()=>{},1000)"], { stdio: 'ignore' });
+  await new Promise((r) => setTimeout(r, 1500));
+  const child = Number(ps(`(Get-CimInstance Win32_Process -Filter "ParentProcessId=${run.pid}").ProcessId`));
+  /** @type {import('node:child_process').ChildProcess | undefined} */
+  let keeper;
+  try {
+    keeper = startKeeper(/** @type {number} */ (run.pid), 2, [], 1000);
+    ps(`(Get-Process -Id ${child}).ProcessorAffinity = [IntPtr]16777215`);
+    // the keeper re-caps on its own while this test (standing in for a blocked run) does nothing
+    spawnSync(process.execPath, ['-e', 'const end = Date.now() + 4000; while (Date.now() < end) {}']);
+    assert.equal(Number(ps(`(Get-Process -Id ${child}).ProcessorAffinity.ToInt64()`)), 0x3, 'capped again within a few seconds');
+    spawnSync('taskkill', ['/PID', String(run.pid), '/T', '/F']);
+    const k = keeper;
+    const gone = await new Promise((r) => { k.once('exit', () => r(true)); setTimeout(() => r(false), 15000); });
+    assert.ok(gone, 'the keeper exits once the run is gone');
+  } finally {
+    keeper?.kill();
+    spawnSync('taskkill', ['/PID', String(run.pid), '/T', '/F']);
   }
 });
 

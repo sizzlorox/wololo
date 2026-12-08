@@ -1,6 +1,6 @@
 import { reapRecorded } from '../../core/exec.js';
 import { basename, dirname, join } from 'node:path';
-import { enforce, throttle } from '../../core/throttle.js';
+import { startKeeper, throttle } from '../../core/throttle.js';
 import { startBlocker } from './preflight.js';
 import { gitOut } from '../../core/git.js';
 import { launch } from '../watch/actions.js';
@@ -108,8 +108,9 @@ export const commands = [
         throttle(process.pid, config.autopilot.cpus);
         // ...and keeps it: Chromium starts its children with a fresh core set (a Playwright child used 16 cores)
         const trees = join(dirname(root), `.${basename(root)}-wololo-worktrees`);
-        // (the worktrees are wololo's; the main checkout may run the person's own dev server, left alone)
-        setInterval(() => enforce(process.pid, config.autopilot.cpus, [trees]), 30_000).unref();
+        // (the worktrees are wololo's; the main checkout may run the person's own dev server, left alone).
+        // From its own process: this one blocks on synchronous checks, and a timer here could not fire.
+        if (process.platform === 'win32') startKeeper(process.pid, config.autopilot.cpus, [trees]);
       }
       if (!process.env.WOLOLO_WORKER) {
         const on = ensureBranch(root, goal ?? input.group ?? 'autopilot', { key: input.group ?? task?.group, patterns: config.autopilot.protectedBranches, bases: repoBases(config) });

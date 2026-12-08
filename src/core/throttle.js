@@ -1,5 +1,6 @@
 import { availableParallelism, constants, setPriority } from 'node:os';
-import { spawnSync } from './proc.js';
+import { fileURLToPath } from 'node:url';
+import { spawn, spawnSync } from './proc.js';
 
 /**
  * The core-set mask for `cpus` cores (default: a sixth of the machine), at least 1, at most all.
@@ -50,9 +51,22 @@ export function enforce(pid, cpus, dirs) {
     `$q = @(${pid}); foreach ($g in Get-Process) { try { if ($g.ProcessorAffinity.ToInt64() -eq ${mask} -and $g.PriorityClass -in 'BelowNormal','Idle') { $q += $g.Id } } catch {} }`,
     `$dirs = @(${quoted}); foreach ($p in $all) { $c = "$($p.CommandLine)".Replace('\\', '/').ToLower(); foreach ($d in $dirs) { if ($d -and $c.Contains($d)) { $q += [int]$p.ProcessId } } }`,
     '$ids = @(); while ($q.Count) { $x = $q[0]; $q = @($q | Select-Object -Skip 1); if ($ids -contains $x) { continue }; $ids += $x; if ($kids[$x]) { $q += $kids[$x] } }',
-    `foreach ($i in ($ids | Select-Object -Unique)) { if ($i -eq ${pid}) { continue }; try { $g = Get-Process -Id $i -ErrorAction Stop; if ($g.ProcessorAffinity.ToInt64() -ne ${mask}) { $g.ProcessorAffinity = [IntPtr]${mask}; $g.PriorityClass = 'BelowNormal' } } catch {} }`,
+    // only tighten: a process already held to fewer cores (a test, a person's own choice) is left alone
+    `foreach ($i in ($ids | Select-Object -Unique)) { if ($i -eq ${pid}) { continue }; try { $g = Get-Process -Id $i -ErrorAction Stop; if (($g.ProcessorAffinity.ToInt64() -bor ${mask}) -ne ${mask}) { $g.ProcessorAffinity = [IntPtr]${mask}; $g.PriorityClass = 'BelowNormal' } } catch {} }`,
   ].join('\n');
   spawnSync('powershell', ['-NoProfile', '-Command', script], { stdio: 'ignore' });
+}
+
+/**
+ * Start the cap keeper (keeper.js) for the run `pid`: it re-applies the cap every `ms` from its own
+ * process and exits when the run is gone. Windows only (elsewhere children keep the inherited set).
+ * @param {number} pid @param {number | undefined} cpus @param {string[]} dirs @param {number} [ms]
+ */
+export function startKeeper(pid, cpus, dirs, ms = 10_000) {
+  const n = cpus ?? (Number(process.env.WOLOLO_CPUS) || undefined);
+  const child = spawn(process.execPath, [fileURLToPath(new URL('./keeper.js', import.meta.url)), String(pid), String(n ?? ''), String(ms), ...dirs], { stdio: 'ignore', detached: true });
+  child.unref();
+  return child;
 }
 
 /**
