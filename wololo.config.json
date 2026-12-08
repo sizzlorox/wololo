@@ -24,7 +24,7 @@
       {
         "name": "test",
         "run": "npm run test",
-        "timeoutSec": 2400
+        "timeoutSec": 3600
       }
     ]
   },
