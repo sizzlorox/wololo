@@ -152,6 +152,33 @@ export function contractOf(ctx, base) {
   return c;
 }
 
+/** Settings that only give an app check more time to look: changing them weakens nothing. */
+const APP_TIMING = new Set(['waitMs', 'settleMs', 'laterMs', 'readyMs']);
+
+/**
+ * An app step changed only by gaining an `expect` or different timing: it checks the same thing, at
+ * least as strictly (v-sim-v2: adding the expect its app step lacked needed a human's approval).
+ * Anything else (another page or server, an expect removed or changed, errors allowed) is a change.
+ * @param {string} before @param {string} after  locked app steps are their JSON
+ */
+function appStricter(before, after) {
+  let a;
+  let b;
+  try {
+    a = JSON.parse(before);
+    b = JSON.parse(after);
+  } catch {
+    return false; // a command step
+  }
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    if (APP_TIMING.has(k) || JSON.stringify(a[k]) === JSON.stringify(b[k])) continue;
+    if (k === 'expect' && a.expect === undefined) continue;
+    return false;
+  }
+  return true;
+}
+
 /**
  * What changed between the locked contract and now: additions are the project growing, weakenings need a human.
  * @param {Contract} locked @param {Contract} now
@@ -164,7 +191,7 @@ export function compare(locked, now) {
   const added = [];
   for (const [name, run] of Object.entries(locked.steps)) {
     if (!(name in now.steps)) weakened.push(`verify step "${name}" was removed (it ran: ${run})`);
-    else if (now.steps[name] !== run) weakened.push(`verify step "${name}" was changed: ${run} → ${now.steps[name]}`);
+    else if (now.steps[name] !== run && !appStricter(run, now.steps[name])) weakened.push(`verify step "${name}" was changed: ${run} → ${now.steps[name]}`);
   }
   for (const name of Object.keys(now.steps)) if (!(name in locked.steps)) added.push(`verify step "${name}"`);
   for (const [s, cmd] of Object.entries(locked.scripts)) {

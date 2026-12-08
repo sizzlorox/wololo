@@ -53,6 +53,24 @@ test('compare: growing verification is fine; removing, rewriting or thinning it 
   assert.match(weakened({ minScore: 0.5 }), /minScore was lowered/);
 });
 
+test('compare: an app step made stricter or given more time is not a weakening; one made looser is', () => {
+  // v-sim-v2: its app step had no expect (any page passed, an error page too); adding one needed a
+  // human's approval because any change to the step counted as a weakening
+  const app = (/** @type {any} */ a) => JSON.stringify(a);
+  const base = { start: 'npx vite --port 5199', url: 'http://localhost:5199/' };
+  const locked = { ...empty, steps: { app: app(base) } };
+  const weaker = (/** @type {any} */ a) => compare(locked, { ...locked, steps: { app: app(a) } }).weakened;
+  assert.deepEqual(weaker({ ...base, expect: 'canvas' }), [], 'an expect added');
+  assert.deepEqual(weaker({ ...base, waitMs: 9000, settleMs: 90000, laterMs: 10000, readyMs: 120000 }), [], 'more time to look');
+  assert.equal(weaker({ ...base, url: 'http://localhost:5199/about' }).length, 1, 'another page');
+  assert.equal(weaker({ ...base, start: 'echo up' }).length, 1, 'another server');
+  assert.equal(weaker({ ...base, allow: ['TypeError'] }).length, 1, 'errors ignored');
+  assert.equal(weaker({ ...base, allowErrorRedirect: true }).length, 1, 'an error page allowed');
+  const withExpect = { ...empty, steps: { app: app({ ...base, expect: 'canvas' }) } };
+  assert.equal(compare(withExpect, { ...withExpect, steps: { app: app(base) } }).weakened.length, 1, 'an expect removed');
+  assert.equal(compare(withExpect, { ...withExpect, steps: { app: app({ ...base, expect: 'body' }) } }).weakened.length, 1, 'an expect changed');
+});
+
 test('assertions and scripts are counted the way runners spell them', () => {
   assert.equal(assertions("expect(a).toBe(1); assert.equal(b, 2); assert.ok(c);\n  assert x == 1\nassert_eq!(a, b);"), 5);
   assert.equal(assertions('const expected = 1; // assertion-free'), 0);
