@@ -117,11 +117,14 @@ test('the cap keeper runs on its own (the run blocks on checks) and stops when t
   }
 });
 
-test('a throttled process runs below normal, and what it starts after inherits that', { timeout: 30_000 }, async () => {
-  const p = spawn(process.execPath, ['-e', "setTimeout(()=>{const c=require('child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'});console.log(c.pid)},1500);setInterval(()=>{},1000)"], { stdio: ['ignore', 'pipe', 'ignore'] });
+test('a throttled process runs below normal, and what it starts after inherits that', { timeout: 120_000 }, async () => {
+  // starts its child when told to, after throttle() returned: on a loaded machine applying the cap took
+  // longer than a fixed delay, and the child started before its parent had the cap
+  const p = spawn(process.execPath, ['-e', "process.stdin.once('data',()=>{const c=require('child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'});console.log(c.pid)});setInterval(()=>{},1000)"], { stdio: ['pipe', 'pipe', 'ignore'] });
   try {
     throttle(/** @type {number} */ (p.pid), 2);
     assert.ok(getPriority(/** @type {number} */ (p.pid)) >= constants.priority.PRIORITY_BELOW_NORMAL, 'below normal');
+    p.stdin.write('go\n');
     const child = await new Promise((resolve) => p.stdout.once('data', (d) => resolve(Number(String(d).trim()))));
     assert.ok(getPriority(/** @type {number} */ (child)) >= constants.priority.PRIORITY_BELOW_NORMAL, 'its child too');
     if (process.platform === 'win32') {
