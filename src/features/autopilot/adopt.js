@@ -47,6 +47,6 @@ export function refreshConfig(ctx, log) {
   if (empty && !raw.ci?.setup?.length) writeJson(path, { ...raw, ci: { ...raw.ci, setup: detect(ctx.root).setup } });
   config = loadConfig(ctx.root);
   runSync({ ...ctx, config }, {});
-  log(`verification grew with the project: ${added.map((s) => `${s.name} (${s.run ?? 'opens the app'})`).join(', ')}; review them in ${CONFIG_FILE}`);
+  log(`verification grew with the project: ${added.map((s) => `${s.repo ? `${s.repo}: ` : ''}${s.name} (${s.run ?? 'opens the app'})`).join(', ')}; review them in ${CONFIG_FILE}`);
   return { ...ctx, config };
 }

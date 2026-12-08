@@ -7,6 +7,7 @@ import { tail } from '../../core/text.js';
 import { loadSchema, validate } from '../../core/schema.js';
 import { compare, contractOf } from '../guard/contract.js';
 import { runAppCheck } from './app/index.js';
+import { repoSteps } from './steps.js';
 import { notHuman, readLock, writeLock } from '../guard/lock.js';
 import { adoptMissing } from '../guard/coverage.js';
 
@@ -27,12 +28,7 @@ export function allSteps(ctx) {
   if (!isWorkspace(root)) return own;
   return [
     ...own,
-    ...listRepos(root).flatMap((repo) => {
-      const dir = repoDir(root, repo);
-      /** @type {import('../../core/config.js').VerifyStep[]} */
-      const steps = config.autopilot.repos?.[repo]?.verify ?? readJson(join(dir, CONFIG_FILE), /** @type {any} */ ({}))?.verify?.steps ?? [];
-      return steps.map((s) => ({ ...s, name: `${repo}: ${s.name}`, cwd: dir }));
-    }),
+    ...listRepos(root).flatMap((repo) => repoSteps(root, repo, config.autopilot.repos).map((s) => ({ ...s, name: `${repo}: ${s.name}`, cwd: repoDir(root, repo) }))),
   ];
 }
 
@@ -149,30 +145,47 @@ commands.push({
   options: {},
   async run(_input, ctx) {
     const added = adoptMissing(ctx.root);
-    return { ok: true, summary: added.length ? `the gate now also runs: ${added.map((s) => s.name).join(', ')}` : 'the gate already runs every check the project has', details: added.map((s) => `${s.name}: ${s.run ?? JSON.stringify(s.app)}`), data: added };
+    const label = (/** @type {{ repo?: string, name: string }} */ s) => (s.repo ? `${s.repo}: ${s.name}` : s.name);
+    return { ok: true, summary: added.length ? `the gate now also runs: ${added.map(label).join(', ')}` : 'the gate already runs every check the project has', details: added.map((s) => `${label(s)}: ${s.run ?? JSON.stringify(s.app)}`), data: added };
   },
 });
 
 commands.push({
   name: 'verify add',
-  summary: 'Add a verification step (a check the gate runs). The safe way to change verify.steps: it is validated before wololo.config.json is written.',
+  summary: 'Add a verification step (a check the gate runs): a command, or an app to open and look at (--app-*). The safe way to change verify steps: it is validated before wololo.config.json is written. In a workspace, --repo adds it to that repo.',
   args: [
     { name: 'name', description: 'Step name, e.g. clippy', required: true },
-    { name: 'run', description: 'Shell command, e.g. "cargo clippy -- -D warnings"', required: true },
+    { name: 'run', description: 'Shell command, e.g. "cargo clippy -- -D warnings" (or use --app-* instead)' },
   ],
-  options: { fast: { type: 'boolean', description: 'Quick enough to run on every stop' } },
+  options: {
+    fast: { type: 'boolean', description: 'Quick enough to run on every stop' },
+    repo: { type: 'string', description: 'Workspace: add it to this repo (autopilot.repos.<repo>.verify); it runs inside the repo' },
+    appStart: { type: 'string', description: 'App step: the command that runs the app (or serves the page)' },
+    appUrl: { type: 'string', description: 'App step: the page to open, e.g. http://localhost:5199/items/1' },
+    appExpect: { type: 'string', description: 'App step: a CSS selector for an element that page must show (default body: any page passes, an error page too)' },
+  },
   async run(input, ctx) {
     const path = join(ctx.root, CONFIG_FILE);
     const raw = readJson(path, /** @type {any} */ ({}));
+    const app = Object.fromEntries(Object.entries({ start: input.appStart, url: input.appUrl, expect: input.appExpect }).filter(([, v]) => v));
+    const hasApp = Object.keys(app).length > 0;
+    if (!input.run && !hasApp) return { ok: false, summary: 'not added: give a command to run, or --app-start / --app-url / --app-expect for an app to open' };
+    if (input.run && hasApp) return { ok: false, summary: 'not added: a step either runs a command or opens an app; add two steps' };
+    const repos = listRepos(ctx.root);
+    if (input.repo && (!isWorkspace(ctx.root) || !repos.includes(input.repo))) return { ok: false, summary: isWorkspace(ctx.root) ? `not added: no repo ${input.repo} in this workspace (repos: ${repos.join(', ')})` : 'not added: --repo is for a workspace (a folder of repos); this is one repo' };
     /** @type {import('../../core/config.js').VerifyStep[]} */
-    const steps = raw.verify?.steps ?? [];
-    if (steps.some((s) => s.name === input.name)) return { ok: false, summary: `there is already a step named ${input.name}; pick another name (changing a step is a human's call)` };
-    const step = { name: input.name, run: input.run, ...(input.fast ? { fast: true } : {}) };
-    const next = { ...raw, verify: { ...raw.verify, steps: [...steps, step] } };
-    const errors = validate(loadSchema('wololo.config'), next);
+    const steps = input.repo ? repoSteps(ctx.root, input.repo, raw.autopilot?.repos) : (raw.verify?.steps ?? []);
+    if (steps.some((s) => s.name === input.name)) return { ok: false, summary: `there is already a step named ${input.name}${input.repo ? ` in ${input.repo}` : ''}; pick another name (changing a step is a human's call)` };
+    const step = { name: input.name, ...(hasApp ? { app } : { run: input.run }), ...(input.fast ? { fast: true } : {}) };
+    const schema = loadSchema('wololo.config');
+    const next = input.repo
+      ? { ...raw, autopilot: { ...raw.autopilot, repos: { ...raw.autopilot?.repos, [input.repo]: { ...raw.autopilot?.repos?.[input.repo], verify: [...steps, step] } } } }
+      : { ...raw, verify: { ...raw.verify, steps: [...steps, step] } };
+    // a repo's steps are typed loosely in the schema: check the step itself as a verify step too
+    const errors = [...validate(schema.properties.verify.properties.steps.items, step, '$.step'), ...validate(schema, next)];
     if (errors.length) return { ok: false, summary: 'not added: the step does not fit the config schema', details: errors };
     writeJson(path, next);
-    return { ok: true, summary: `the gate now also runs ${input.name}: ${input.run}`, data: step };
+    return { ok: true, summary: `the gate now also runs ${input.repo ? `${input.repo}: ` : ''}${input.name}: ${input.run ?? JSON.stringify(app)}`, data: step };
   },
 });
 

@@ -1,7 +1,9 @@
 import { join } from 'node:path';
 import { readJson, writeJson } from '../../core/files.js';
+import { isWorkspace, listRepos, repoDir } from '../../core/repos.js';
 import { CONFIG_FILE } from '../../core/state.js';
 import { detect } from '../init/detect.js';
+import { repoSteps } from '../verify/steps.js';
 import { scriptsRun } from './contract.js';
 
 /**
@@ -10,19 +12,22 @@ import { scriptsRun } from './contract.js';
  * a renderer is how two days of green gates shipped a renderer that draws nothing.
  */
 
+/** @typedef {import('../../core/config.js').VerifyStep} VerifyStep */
+/** @typedef {Record<string, { verify?: VerifyStep[] }> | undefined} Repos  autopilot.repos */
+
 /**
- * Detected checks the configured steps do not run. A step covers a detected one when it runs the
- * same command, or runs it through package.json scripts; any app step covers the detected app step.
- * @param {string} root @param {import('../../core/config.js').VerifyStep[]} steps
- * @returns {import('../../core/config.js').VerifyStep[]}
+ * Checks detected in one folder that its steps do not run. A step covers a detected one when it runs
+ * the same command, or runs it through package.json scripts; any app step covers the detected app step.
+ * @param {string} dir @param {VerifyStep[]} steps @param {boolean} [hasApp]  an app step elsewhere covers this folder's app
+ * @returns {VerifyStep[]}
  */
-export function uncovered(root, steps) {
-  const scripts = readJson(join(root, 'package.json'), /** @type {any} */ ({})).scripts ?? {};
+function uncoveredIn(dir, steps, hasApp = false) {
+  const scripts = readJson(join(dir, 'package.json'), /** @type {any} */ ({})).scripts ?? {};
   const runs = steps.map((s) => s.run ?? '').filter(Boolean);
   const reached = new Set(runs.flatMap((r) => Object.keys(scriptsRun(r, scripts))));
   const bodies = new Set([...runs, ...[...reached].map((n) => scripts[n])].map((r) => r.trim()));
-  return detect(root).steps.filter((d) => {
-    if (d.app) return !steps.some((s) => s.app);
+  return detect(dir).steps.filter((d) => {
+    if (d.app) return !hasApp && !steps.some((s) => s.app);
     const run = (d.run ?? '').trim();
     const script = Object.keys(scriptsRun(run, scripts))[0];
     return !(bodies.has(run) || (script && (reached.has(script) || bodies.has(scripts[script]?.trim()))));
@@ -30,12 +35,33 @@ export function uncovered(root, steps) {
 }
 
 /**
+ * Detected checks the configured steps do not run. In a workspace each repo is detected on its own and
+ * compared with that repo's steps (autopilot.repos[repo].verify, else its own wololo.config.json): the
+ * workspace folder has no package.json or go.mod, so detecting there alone finds nothing. A repo's
+ * missing checks carry `repo`; their commands run inside that repo, like its steps.
+ * @param {string} root @param {VerifyStep[]} steps  the workspace's (or the single repo's) own steps
+ * @param {Repos} [repos]  default: read from wololo.config.json
+ * @returns {(VerifyStep & { repo?: string })[]}
+ */
+export function uncovered(root, steps, repos = readJson(join(root, CONFIG_FILE), /** @type {any} */ ({})).autopilot?.repos) {
+  const own = uncoveredIn(root, steps);
+  if (!isWorkspace(root)) return own;
+  // an app step at the workspace root (cd fe && …) opens a repo's app as well as one inside it
+  const rootApp = steps.some((s) => s.app);
+  return [...own, ...listRepos(root).flatMap((repo) => uncoveredIn(repoDir(root, repo), repoSteps(root, repo, repos), rootApp).map((s) => ({ ...s, repo })))];
+}
+
+/**
  * The gate's coverage part: the project's own checks must be in the gate.
  * @param {{ root: string, config: import('../../core/config.js').Config }} ctx
  */
 export function coverage(ctx) {
-  const missing = uncovered(ctx.root, ctx.config.verify.steps);
-  return { name: 'coverage', ok: !missing.length, detail: missing.length ? [...missing.map((s) => `the project has ${s.name} (${s.run ?? JSON.stringify(s.app)}) but the gate does not run it`), 'Add them: wololo verify adopt (autopilot adopts them on its own).'] : [] };
+  const missing = uncovered(ctx.root, ctx.config.verify.steps, ctx.config.autopilot.repos);
+  return {
+    name: 'coverage',
+    ok: !missing.length,
+    detail: missing.length ? [...missing.map((s) => `${s.repo ?? 'the project'} has ${s.name} (${s.run ?? JSON.stringify(s.app)}) but the gate does not run it`), 'Add them: wololo verify adopt (autopilot adopts them on its own).'] : [],
+  };
 }
 
 /** Words that say a step changes what people see. */
@@ -69,20 +95,34 @@ export const seenByPeople = (text, changed = []) => {
 
 /**
  * Add the uncovered checks to wololo.config.json (adding is always allowed; only removing needs a human).
- * A name already taken by a different step gets a suffix, so nothing configured is replaced.
+ * A name already taken by a different step gets a suffix, so nothing configured is replaced. In a
+ * workspace a repo's checks go to autopilot.repos.<repo>.verify (starting from the steps it has now,
+ * its own wololo.config.json's included, so none of them is dropped).
  * @param {string} root
- * @returns {import('../../core/config.js').VerifyStep[]} what was added
+ * @returns {(VerifyStep & { repo?: string })[]} what was added
  */
 export function adoptMissing(root) {
   const path = join(root, CONFIG_FILE);
   const raw = readJson(path, /** @type {any} */ ({}));
-  /** @type {import('../../core/config.js').VerifyStep[]} */
-  const steps = raw.verify?.steps ?? [];
-  const add = uncovered(root, steps).map((s) => {
+  /** @type {VerifyStep[]} */
+  const steps = [...(raw.verify?.steps ?? [])];
+  /** @type {Repos} */
+  const repos = raw.autopilot?.repos;
+  /** @type {Record<string, VerifyStep[]>} */
+  const perRepo = {};
+  const add = uncovered(root, raw.verify?.steps ?? [], repos).map(({ repo, ...s }) => {
+    const into = repo ? (perRepo[repo] ??= [...repoSteps(root, repo, repos)]) : steps;
     let name = s.name;
-    for (let i = 2; steps.some((x) => x.name === name); i++) name = `${s.name}-${i}`;
-    return { ...s, name };
+    for (let i = 2; into.some((x) => x.name === name); i++) name = `${s.name}-${i}`;
+    into.push({ ...s, name });
+    return { ...s, name, ...(repo ? { repo } : {}) };
   });
-  if (add.length) writeJson(path, { ...raw, verify: { ...raw.verify, steps: [...steps, ...add] } });
+  if (!add.length) return add;
+  const next = { ...raw, verify: { ...raw.verify, steps } };
+  if (Object.keys(perRepo).length) {
+    const merged = { ...repos, ...Object.fromEntries(Object.entries(perRepo).map(([r, verify]) => [r, { ...repos?.[r], verify }])) };
+    next.autopilot = { ...raw.autopilot, repos: merged };
+  }
+  writeJson(path, next);
   return add;
 }
