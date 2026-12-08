@@ -5,7 +5,7 @@ import { runScore } from '../score/command.js';
 import { runSync } from '../sync/command.js';
 import { allSteps, runVerify } from '../verify/command.js';
 import { ratchet } from '../guard/lock.js';
-import { uncovered } from '../guard/coverage.js';
+import { coverage } from '../guard/coverage.js';
 
 /**
  * The merge gate: the single answer to "can this agent merge its own code?"
@@ -48,10 +48,7 @@ export async function runGate(ctx, opts = {}) {
 
   // the project's own checks must be in the gate: a gate that skips the test suite proves nothing
   // (a parallel worker's branch may predate them; the main process adopts them on the merged result)
-  if (!process.env.WOLOLO_WORKER) {
-    const missing = uncovered(ctx.root, ctx.config.verify.steps);
-    parts.push({ name: 'coverage', ok: !missing.length, detail: missing.length ? [...missing.map((s) => `the project has ${s.name} (${s.run ?? JSON.stringify(s.app)}) but the gate does not run it`), 'Add them: wololo verify adopt (autopilot adopts them on its own).'] : [] });
-  }
+  if (!process.env.WOLOLO_WORKER) parts.push(coverage(ctx));
 
   // a step that changes what people see is not verified until something opens the app and looks
   if (opts.visual && !allSteps(ctx).some((s) => s.app)) parts.push({ name: 'looked', ok: false, detail: ['This step changes what people see, but no verify step opens the app to look at it. Add one: wololo verify adopt (when the app can be detected), or a step like {"name": "app", "app": {"start": "<run the app>", "url": "<page>"}} ({"window": "<title>"} for a desktop app or game; neither for a CLI).'] });

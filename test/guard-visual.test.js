@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { loadConfig } from '../src/core/config.js';
 import { seenByPeople } from '../src/features/guard/coverage.js';
-import { judgePrompt } from '../src/features/autopilot/climb.js';
+import { judgedGate, judgePrompt } from '../src/features/autopilot/climb.js';
 import { runGate } from '../src/features/gate/command.js';
 import { git, prompts, repo, wololo } from './helpers/autopilot-fixture.js';
 
@@ -17,6 +17,17 @@ test('steps about what people see are told apart from the rest', () => {
   assert.equal(seenByPeople('Resize slow tests: tests/sim/settlement.test.ts, ui.test, economy'), false, 'a file name is not what people see');
   assert.equal(seenByPeople('Speed up tests/ui/panel.test.ts and src/renderer/frame.ts'), false);
   assert.equal(seenByPeople('Fix the UI layout in src/ui/panel.ts'), true, 'the words still count');
+});
+
+test('what a step changes decides whether people see it; its prose only counts before there is a diff', () => {
+  // a real plan: an i18n-only step quoted the API contract and was blocked by `looked` forever
+  const api = 'Votes are counted in a 30-day window (RATING_WINDOW_DAYS); the API returns the display name and the pages of results for the ui.';
+  assert.equal(seenByPeople(api, ['fe/messages/en.json', 'fe/messages/de.json']), false, 'only i18n catalogs changed: nothing people look at');
+  assert.equal(seenByPeople('Refactor the vote counter', ['fe/components/Button.tsx']), true, 'a component changed, whatever the prose says');
+  assert.equal(seenByPeople('Add a details row', ['be/internal/votes.go', 'fe/app/api/votes/route.ts']), false, 'Go and an API route are not screens');
+  assert.equal(seenByPeople('Add a settings window to the desktop app'), true, 'a window next to "desktop app" is a screen');
+  assert.equal(seenByPeople('Votes are counted in a 30-day window'), false, 'a time window is not a screen');
+  assert.equal(seenByPeople('Draw the minimap', []), true, 'no diff yet: the prose decides');
 });
 
 test('a visual step fails the gate until a verify step opens the app; then it passes', async () => {
@@ -33,6 +44,27 @@ test('a visual step fails the gate until a verify step opens the app; then it pa
   mkdirSync(join(root, 'site'));
   writeFileSync(join(root, 'wololo.config.json'), JSON.stringify({ project: 'v', harnesses: [], ci: { provider: 'none', setup: [] }, verify: { steps: [{ name: 'ok', run: 'node -e "0"' }, { name: 'app', app: { start: 'node -e "console.log(1)"' } }] } }));
   assert.equal(await looked(true), undefined, 'an app step exists: the gate looks');
+});
+
+test('the gate classes a step by its diff: an i18n-only change to a step worded like UI is not asked to open the app', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'wololo-visual-diff-'));
+  const g = (/** @type {string[]} */ a) => spawnSync('git', a, { cwd: root });
+  g(['init', '-q']);
+  g(['config', 'user.email', 't@t']);
+  g(['config', 'user.name', 't']);
+  writeFileSync(join(root, 'wololo.config.json'), JSON.stringify({ project: 'v', harnesses: [], ci: { provider: 'none', setup: [] }, verify: { steps: [{ name: 'ok', run: 'node -e "0"' }] } }));
+  g(['add', '-A']);
+  g(['commit', '-qm', 'init']);
+  const base = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout.trim();
+  const ctx = /** @type {any} */ ({ root, config: loadConfig(root) });
+  const goal = 'Translate the display name shown on the details page';
+  const spawn = async () => undefined;
+  mkdirSync(join(root, 'messages'));
+  writeFileSync(join(root, 'messages', 'en.json'), '{"name": "Name"}\n');
+  assert.equal((await judgedGate(ctx, { goal, base, spawn })).parts.find((p) => p.name === 'looked'), undefined, 'only a catalog changed');
+  mkdirSync(join(root, 'components'));
+  writeFileSync(join(root, 'components', 'Row.tsx'), 'export const Row = () => null;\n');
+  assert.equal((await judgedGate(ctx, { goal, base, spawn })).parts.find((p) => p.name === 'looked')?.ok, false, 'a component changed: open the app');
 });
 
 test('the judge is handed the screenshots and told to look at them as a person would', () => {

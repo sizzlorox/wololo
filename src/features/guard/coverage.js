@@ -29,14 +29,43 @@ export function uncovered(root, steps) {
   });
 }
 
+/**
+ * The gate's coverage part: the project's own checks must be in the gate.
+ * @param {{ root: string, config: import('../../core/config.js').Config }} ctx
+ */
+export function coverage(ctx) {
+  const missing = uncovered(ctx.root, ctx.config.verify.steps);
+  return { name: 'coverage', ok: !missing.length, detail: missing.length ? [...missing.map((s) => `the project has ${s.name} (${s.run ?? JSON.stringify(s.app)}) but the gate does not run it`), 'Add them: wololo verify adopt (autopilot adopts them on its own).'] : [] };
+}
+
 /** Words that say a step changes what people see. */
-const VISUAL = /\b(render(er|ing)?|screens?|ui|hud|menus?|sprites?|assets?|art|artwork|visuals?|draw(ing|s)?|display|camera|animations?|windows?|pages?|layout|css|styles?|themes?|icons?|images?|textures?|tiles?|screenshots?|graphics|dashboard)\b/i;
+const VISUAL = /\b(render(er|ing)?|screens?|ui|hud|menus?|sprites?|assets?|art|artwork|visuals?|draw(ing|s)?|display|camera|animations?|pages?|layout|css|styles?|themes?|icons?|images?|textures?|tiles?|screenshots?|graphics|dashboard)\b/i;
+/** "window" is a screen only next to app, browser or desktop: "a 30-day window" is not. */
+const WINDOW = /\b(app|browser|desktop)\b(\W+\w+){0,3}?\W+windows?\b|\bwindows?\b(\W+\w+){0,3}?\W+(app|browser|desktop)\b/i;
 
 /**
- * Words only: file names and paths (ui.test, src/renderer/x.ts) say where code is, not that people see it.
- * @param {string} text  a step's title and body
+ * Files people see, by stack: components, pages, views, styles, assets, markup, game scenes and shaders.
+ * API routes under a pages/app folder are not screens.
  */
-export const seenByPeople = (text) => VISUAL.test(text.replace(/\S*[./]\S*/g, ' '));
+const UI_FILE = /(^|\/)(components?|pages|app|views?|screens?|layouts?|widgets|ui|styles?|css|assets|public|static|templates|sprites?|textures?|shaders?|render(er)?)\/|\.(tsx|jsx|vue|svelte|astro|css|scss|sass|less|html?|svg|png|jpe?g|gif|webp|ico|tscn|tres|shader|glsl|wgsl|hlsl|uxml|uss|xaml|storyboard|xib)$/i;
+const NOT_UI_FILE = /(^|\/)api\/|\.(test|spec)\.[cm]?[jt]sx?$/i;
+
+/** @param {string} file  a changed path */
+export const uiFile = (file) => UI_FILE.test(file) && !NOT_UI_FILE.test(file);
+
+/**
+ * Whether a step changes what people see. What it changes decides: a diff that touches no UI file is
+ * not visual, whatever its text says (an i18n step quoting an API contract's "window" and "pages" was
+ * blocked by `looked` forever). Before there is a diff, its words decide; file names and paths in them
+ * (ui.test, src/renderer/x.ts) say where code is, not that people see it.
+ * @param {string} text  a step's title and body
+ * @param {string[]} [changed]  files the step changed so far
+ */
+export const seenByPeople = (text, changed = []) => {
+  if (changed.length) return changed.some(uiFile);
+  const words = text.replace(/\S*[./]\S*/g, ' ');
+  return VISUAL.test(words) || WINDOW.test(words);
+};
 
 /**
  * Add the uncovered checks to wololo.config.json (adding is always allowed; only removing needs a human).

@@ -3,7 +3,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { listShots } from '../verify/app/run.js';
 import { diffHint } from '../../core/repos.js';
 import { ensureDir } from '../../core/files.js';
-import { commitAll, heads, resetTo } from '../../core/repos.js';
+import { changedSince, commitAll, heads, resetTo } from '../../core/repos.js';
 import { recordEvent, statePath } from '../../core/state.js';
 import { runGate } from '../gate/command.js';
 import { loadRubric, runScore } from '../score/command.js';
@@ -116,10 +116,12 @@ export const pendingJudgmentOnly = (gate) => {
  * @param {{ goal?: string, base: string, spawn: (role: string, prompt: string) => Promise<unknown> }} o
  */
 export async function judgedGate(ctx, o) {
-  const gate = await runGate(ctx, { judge: judgedScores(ctx.root), base: o.base, visual: seenByPeople(o.goal ?? '') });
+  // what the step changed decides whether people see it; its words only until it has a diff
+  const visual = () => seenByPeople(o.goal ?? '', changedSince(ctx.root, o.base));
+  const gate = await runGate(ctx, { judge: judgedScores(ctx.root), base: o.base, visual: visual() });
   if (!pendingJudgmentOnly(gate) || !o.goal) return gate;
   await judgeNow(ctx, { goal: o.goal, base: o.base, spawn: o.spawn });
-  return runGate(ctx, { judge: judgedScores(ctx.root), base: o.base, visual: seenByPeople(o.goal ?? '') });
+  return runGate(ctx, { judge: judgedScores(ctx.root), base: o.base, visual: visual() });
 }
 
 /**
