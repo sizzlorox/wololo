@@ -96,7 +96,8 @@ async function reachable(url, ms) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
     try {
-      await fetch(url, { signal: AbortSignal.timeout(2000) });
+      // a dev server's first answer compiles the page (Next.js: 10s+): 2s per try never let one through
+      await fetch(url, { signal: AbortSignal.timeout(30_000) });
       return true;
     } catch {
       await sleep(300);
@@ -286,8 +287,19 @@ export async function runWeb(check, where) {
     if (redirect && !check.allowErrorRedirect) problems.push(`${redirect}: the page this check opens shows an error, not the screen (missing local data or a broken route?). A step that means to open that page sets "allowErrorRedirect": true`);
 
     const selector = check.expect ?? 'body';
-    const box = (await cdp.send('Runtime.evaluate', { returnByValue: true, expression: `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()` })).result.value;
-    const png = Buffer.from((await cdp.send('Page.captureScreenshot', { format: 'png' })).data, 'base64');
+    const look = async () => {
+      const b = /** @type {{ x: number, y: number, width: number, height: number } | null} */ ((await cdp.send('Runtime.evaluate', { returnByValue: true, expression: `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()` })).result.value);
+      const shot = Buffer.from((await cdp.send('Page.captureScreenshot', { format: 'png' })).data, 'base64');
+      return { box: b, png: shot, drawn: !!b && b.width >= 2 && b.height >= 2 && !blankness(shot, b)?.blank };
+    };
+    // waits until it is drawn (up to settleMs), then judges: a page still loading data or compiling on a
+    // dev server's first visit (a user's took ~12s) failed every time when looked at once after waitMs
+    let seen = await look();
+    for (const end = Date.now() + (check.settleMs ?? 60_000); !seen.drawn && Date.now() < end; ) {
+      await sleep(1000);
+      seen = await look();
+    }
+    const { box, png } = seen;
     const file = shotPath(where, 'png');
     writeFileSync(file, png);
     if (!box) problems.push(`nothing matches "${selector}": the app did not render what this check expects`);

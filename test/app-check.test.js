@@ -131,6 +131,16 @@ test('terminal apps: what they print is the screen; crashes, silence and missing
 
 const browser = findBrowser();
 
+test('a page that takes seconds to draw (a dev server compiling, data loading) is waited for, not failed', { skip: !findBrowser() && 'no browser installed', timeout: 180_000 }, async () => {
+  // a user's work project: its pages took ~12s to finish loading, and the check, looking once after a
+  // fixed 3s, failed every time
+  page('slow.html', `<div id="app"></div><script>setTimeout(()=>{document.getElementById('app').innerHTML='<canvas width="200" height="100"></canvas>';const g=document.querySelector('canvas').getContext('2d');['#fff','#0a0','#00c','#fc0'].forEach((c,i)=>{g.fillStyle=c;g.fillRect(i*50,0,50,100)})},8000)</script>`);
+  const r = await runAppCheck({ url: 'slow.html', expect: 'canvas', laterMs: 0 }, where('slow'));
+  assert.deepEqual(r.problems, []);
+  page('never.html', '<div id="app">loading…</div>');
+  assert.match((await runAppCheck({ url: 'never.html', expect: 'canvas', laterMs: 0, waitMs: 300, settleMs: 3000 }, where('never'))).problems.join(), /nothing matches "canvas"/, 'one that never draws still fails, once the wait is up');
+});
+
 test('a drawn app is looked at twice, some seconds apart, so what should move can be seen to move', { skip: !findBrowser() && 'no browser installed', timeout: 180_000 }, async () => {
   // v-sim-v2: animals walked in place for days and villagers hammered at nothing; one screenshot showed
   // neither, so no judge or gap reviewer could see it
@@ -152,10 +162,11 @@ test('web apps: a page that draws passes with a screenshot; blank, broken assets
   assert.deepEqual(good.problems, []);
   assert.ok(good.screenshot && existsSync(good.screenshot) && statSync(good.screenshot).size > 1000, 'a real screenshot is kept');
   assert.deepEqual((await runAppCheck({ url: 'webgl.html', expect: 'canvas', waitMs: 500 }, where('webgl'))).problems, [], 'WebGL draws headless too (a game renderer)');
-  assert.match((await runAppCheck({ url: 'blank.html', expect: 'canvas', waitMs: 300 }, where('blank'))).problems.join('\n'), /"canvas" is blank/);
+  // pages meant to fail: a short settleMs, or each waits the default minute for a drawing that never comes
+  assert.match((await runAppCheck({ url: 'blank.html', expect: 'canvas', waitMs: 300, settleMs: 1000 }, where('blank'))).problems.join('\n'), /"canvas" is blank/);
   assert.match((await runAppCheck({ url: 'broken-asset.html', expect: 'canvas', waitMs: 300 }, where('asset'))).problems.join('\n'), /villager\.png/, 'an asset that fails to load is named');
-  assert.match((await runAppCheck({ url: 'throws.html', expect: 'canvas', waitMs: 300 }, where('throws'))).problems.join('\n'), /uncaught: ReferenceError: undefinedRenderer/);
-  assert.match((await runAppCheck({ url: 'no-canvas.html', expect: 'canvas', waitMs: 300 }, where('missing'))).problems.join('\n'), /nothing matches "canvas"/);
+  assert.match((await runAppCheck({ url: 'throws.html', expect: 'canvas', waitMs: 300, settleMs: 1000 }, where('throws'))).problems.join('\n'), /uncaught: ReferenceError: undefinedRenderer/);
+  assert.match((await runAppCheck({ url: 'no-canvas.html', expect: 'canvas', waitMs: 300, settleMs: 1000 }, where('missing'))).problems.join('\n'), /nothing matches "canvas"/);
   assert.deepEqual((await runAppCheck({ url: 'broken-asset.html', expect: 'canvas', waitMs: 300, allow: ['villager.png'] }, where('allowed'))).problems, [], 'allow ignores a known problem');
 });
 
