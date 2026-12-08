@@ -1,10 +1,11 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { killTree, onPath } from '../../../core/exec.js';
 import { spawn, spawnSync } from '../../../core/proc.js';
 import { tail } from '../../../core/text.js';
+import { affinityOf, cpuMask, throttle } from '../../../core/throttle.js';
 import { blankness } from './png.js';
 import { shotPath, sleep, startApp } from './run.js';
 
@@ -48,12 +49,46 @@ function defaultBrowser() {
 
 /** Chrome, Chromium, Edge or Brave: WOLOLO_BROWSER, else the user's default browser when it is one of them, else the usual install places. */
 export function findBrowser() {
-  if (process.env.WOLOLO_BROWSER) return process.env.WOLOLO_BROWSER;
-  const preferred = defaultBrowser();
-  if (preferred) return preferred;
+  return browsers()[0];
+}
+
+/** Every browser to try, in order: WOLOLO_BROWSER, the user's default, then the known installs. */
+export function browsers() {
+  if (process.env.WOLOLO_BROWSER) return [process.env.WOLOLO_BROWSER];
   const local = process.env.LOCALAPPDATA ? [join(process.env.LOCALAPPDATA, 'Google/Chrome/Application/chrome.exe')] : [];
-  const list = [...local, ...(CANDIDATES[/** @type {keyof typeof CANDIDATES} */ (process.platform)] ?? CANDIDATES.linux)];
-  return list.find((p) => (isAbsolute(p) ? existsSync(p) : onPath(p)));
+  const installed = [...local, ...(CANDIDATES[/** @type {keyof typeof CANDIDATES} */ (process.platform)] ?? CANDIDATES.linux)].filter((p) => (isAbsolute(p) ? existsSync(p) : onPath(p)));
+  const preferred = defaultBrowser();
+  return [...new Set([...(preferred ? [preferred] : []), ...installed])];
+}
+
+/** Playwright's headless Chromium builds on this machine, newest first (Windows). */
+function playwrightShells() {
+  const root = process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'ms-playwright') : '';
+  if (!root || !existsSync(root)) return [];
+  return readdirSync(root)
+    .filter((d) => d.startsWith('chromium_headless_shell-'))
+    .sort((a, b) => Number(b.split('-')[1]) - Number(a.split('-')[1]))
+    .map((d) => join(root, d, 'chrome-headless-shell-win64', 'chrome-headless-shell.exe'))
+    .filter((p) => existsSync(p));
+}
+
+/**
+ * Launch the first browser that takes the run's core cap (inside a capped run): Brave denies changing
+ * its processes ("Access is denied") and ran SwiftShader on 10-15 cores. Without a cap, or when none
+ * takes it, the first browser, as before.
+ */
+export async function openBrowser() {
+  const list = browsers();
+  if (!list.length) throw new Error('no browser');
+  const n = Number(process.env.WOLOLO_CPUS);
+  if (n && process.platform === 'win32')
+    // installed Chrome, Edge and Brave all deny it; Playwright's own headless Chromium takes it
+    for (const bin of [...playwrightShells(), ...list]) {
+      const b = await launch(bin);
+      if (b.pid && affinityOf(b.pid) === cpuMask(n)) return b;
+      await b.stop();
+    }
+  return launch(list[0]);
 }
 
 /** Wait until a URL answers at all (a dev server is up). @param {string} url @param {number} ms */
@@ -145,6 +180,8 @@ export async function launch(bin) {
   const control = await connect(version.webSocketDebuggerUrl);
   /** @type {number | undefined} */
   const pid = (await control.send('SystemInfo.getProcessInfo').catch(() => null))?.processInfo?.find((/** @type {any} */ p) => p.type === 'browser')?.id ?? child.pid;
+  // inside a capped run: Brave's browser process starts on every core whatever its parent had (10-11 in use)
+  if (pid && process.env.WOLOLO_CPUS) throttle(pid, Number(process.env.WOLOLO_CPUS));
   return {
     ws: /** @type {string} */ (page.webSocketDebuggerUrl),
     pid,
@@ -186,8 +223,7 @@ function alive(pid) {
  * @returns {Promise<import('./index.js').AppResult>}
  */
 export async function runWeb(check, where) {
-  const bin = findBrowser();
-  if (!bin) return { ok: false, problems: ['no Chrome, Chromium or Edge found to open the app; install one or set WOLOLO_BROWSER to its path'] };
+  if (!findBrowser()) return { ok: false, problems: ['no Chrome, Chromium or Edge found to open the app; install one or set WOLOLO_BROWSER to its path'] };
   const target = check.url ?? '';
   const url = /^https?:|^file:/.test(target) ? target : pathToFileURL(resolve(where.cwd, target)).href;
   const allow = check.allow ?? [];
@@ -202,7 +238,7 @@ export async function runWeb(check, where) {
       const up = await Promise.race([reachable(url, check.readyMs ?? 90_000), server.exited.then(() => false)]);
       if (!up) return { ok: false, problems: [server.exit() !== null ? `\`${check.start}\` exited (${server.exit()}) before ${url} answered:\n${tail(server.output(), 20)}` : `the app never answered at ${url} after \`${check.start}\``] };
     }
-    browser = await launch(bin);
+    browser = await openBrowser();
     const cdp = await connect(browser.ws);
     /** @type {Map<string, string>} */
     const urls = new Map();

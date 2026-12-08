@@ -82,6 +82,24 @@ test('the check browser draws WebGL in its own process: no separate GPU process 
   }
 });
 
+test('the check browser carries the run\'s core cap, even one that resets its own at start', { skip: (process.platform !== 'win32' || !findBrowser()) && 'windows with a browser', timeout: 120_000 }, async () => {
+  // v-sim-v2: a Brave started by the capped app check ran on all 24 cores (10-11 in use)
+  const { spawnSync } = await import('node:child_process');
+  // Brave denies it (Access is denied, also for its GPU process): the next browser that takes it is used
+  const { openBrowser } = await import('../src/features/verify/app/web.js');
+  const prev = process.env.WOLOLO_CPUS;
+  process.env.WOLOLO_CPUS = '2';
+  const b = await openBrowser();
+  try {
+    const mask = spawnSync('powershell', ['-NoProfile', '-Command', `(Get-Process -Id ${b.pid}).ProcessorAffinity.ToInt64()`], { encoding: 'utf8' }).stdout.trim();
+    assert.equal(Number(mask), 0x3);
+  } finally {
+    await b.stop();
+    if (prev === undefined) delete process.env.WOLOLO_CPUS;
+    else process.env.WOLOLO_CPUS = prev;
+  }
+});
+
 test('one app check for any project: a url opens a browser, a window title a desktop app, otherwise a terminal', () => {
   assert.equal(kindOf({ url: 'index.html' }), 'web');
   assert.equal(kindOf({ start: 'cargo run', window: 'My Game' }), 'window');

@@ -11,6 +11,13 @@ export function cpuMask(cpus, total = availableParallelism()) {
   return 2 ** n - 1;
 }
 
+/** A process's core-set mask (Windows), or undefined where it cannot be read. @param {number} pid */
+export function affinityOf(pid) {
+  if (process.platform !== 'win32') return undefined;
+  const out = spawnSync('powershell', ['-NoProfile', '-Command', `try { (Get-Process -Id ${pid} -ErrorAction Stop).ProcessorAffinity.ToInt64() } catch {}`], { encoding: 'utf8' }).stdout?.trim();
+  return out ? Number(out) : undefined;
+}
+
 /**
  * What agents are told about the cores they share: the OS still reports the whole machine, so a sim
  * sized from os.cpus() runs 20 jobs on 4 cores and outlives the agent's time limit.
