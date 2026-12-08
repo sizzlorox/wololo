@@ -1,4 +1,5 @@
 import { availableParallelism, constants, setPriority } from 'node:os';
+import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn, spawnSync } from './proc.js';
 
@@ -64,7 +65,10 @@ export function enforce(pid, cpus, dirs) {
  */
 export function startKeeper(pid, cpus, dirs, ms = 10_000) {
   const n = cpus ?? (Number(process.env.WOLOLO_CPUS) || undefined);
-  const child = spawn(process.execPath, [fileURLToPath(new URL('./keeper.js', import.meta.url)), String(pid), String(n ?? ''), String(ms), ...dirs], { stdio: 'ignore', detached: true });
+  const file = fileURLToPath(new URL('./keeper.js', import.meta.url));
+  // not in the run's folder: it outlives the run by up to `ms`, and a folder a process sits in cannot be
+  // deleted on Windows (a bench run's temp folder failed with EPERM); a deleted one breaks its spawns
+  const child = spawn(process.execPath, [file, String(pid), String(n ?? ''), String(ms), ...dirs], { stdio: 'ignore', detached: true, cwd: dirname(file) });
   child.unref();
   return child;
 }

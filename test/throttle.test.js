@@ -90,8 +90,16 @@ test('the cap keeper runs on its own (the run blocks on checks) and stops when t
   const child = Number(ps(`(Get-CimInstance Win32_Process -Filter "ParentProcessId=${run.pid}").ProcessId`));
   /** @type {import('node:child_process').ChildProcess | undefined} */
   let keeper;
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const here = process.cwd();
+  const temp = mkdtempSync(join(tmpdir(), 'wololo-keeper-cwd-'));
   try {
+    process.chdir(temp); // a run started in a temp folder (bench, tests)
     keeper = startKeeper(/** @type {number} */ (run.pid), 2, [], 1000);
+    process.chdir(here);
+    rmSync(temp, { recursive: true }); // bench could not clean up: the keeper sat in it (EPERM)
     ps(`(Get-Process -Id ${child}).ProcessorAffinity = [IntPtr]16777215`);
     // the keeper re-caps on its own while this test (standing in for a blocked run) only looks; waits on
     // the condition: listing processes takes seconds on a machine an autopilot keeps busy
@@ -103,6 +111,7 @@ test('the cap keeper runs on its own (the run blocks on checks) and stops when t
     const gone = await new Promise((r) => { k.once('exit', () => r(true)); setTimeout(() => r(false), 15000); });
     assert.ok(gone, 'the keeper exits once the run is gone');
   } finally {
+    process.chdir(here);
     keeper?.kill();
     spawnSync('taskkill', ['/PID', String(run.pid), '/T', '/F']);
   }
