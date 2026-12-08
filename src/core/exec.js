@@ -1,3 +1,4 @@
+import { ownRepo } from './git.js';
 import { spawn, spawnSync } from './proc.js';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, extname } from 'node:path';
@@ -89,7 +90,7 @@ function spawnCapture(file, args, opts) {
   return new Promise((resolve) => {
     const child = spawn(file, args, {
       cwd: opts.cwd,
-      env: { ...process.env, ...opts.env },
+      env: { ...ownRepo(process.env), ...opts.env },
       shell: opts.shell,
       stdio: ['pipe', 'pipe', 'pipe'],
     });

@@ -1,6 +1,9 @@
 #!/bin/sh
 # Merge only on a green gate (AGENTS.md). A command chain once pushed a red gate to main because
 # nothing stopped it; this does. Enabled per clone: git config core.hooksPath .githooks
+# git exports these to hooks; the gate's tests make their own repos, and from a worktree push they all
+# wrote into the real one (core.bare = true, user t <t@t>, stray commits). The gate runs from the root.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_PREFIX GIT_ALTERNATE_OBJECT_DIRECTORIES
 node bin/wololo.js gate || {
   echo "pre-push: the gate is red; fix it before pushing (see the output above)." >&2
   exit 1
