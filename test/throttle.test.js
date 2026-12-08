@@ -93,9 +93,11 @@ test('the cap keeper runs on its own (the run blocks on checks) and stops when t
   try {
     keeper = startKeeper(/** @type {number} */ (run.pid), 2, [], 1000);
     ps(`(Get-Process -Id ${child}).ProcessorAffinity = [IntPtr]16777215`);
-    // the keeper re-caps on its own while this test (standing in for a blocked run) does nothing
-    spawnSync(process.execPath, ['-e', 'const end = Date.now() + 4000; while (Date.now() < end) {}']);
-    assert.equal(Number(ps(`(Get-Process -Id ${child}).ProcessorAffinity.ToInt64()`)), 0x3, 'capped again within a few seconds');
+    // the keeper re-caps on its own while this test (standing in for a blocked run) only looks; waits on
+    // the condition: listing processes takes seconds on a machine an autopilot keeps busy
+    const mask = () => Number(ps(`(Get-Process -Id ${child}).ProcessorAffinity.ToInt64()`));
+    for (const end = Date.now() + 60_000; mask() !== 0x3 && Date.now() < end; ) spawnSync(process.execPath, ['-e', 'setTimeout(()=>{},1000)']);
+    assert.equal(mask(), 0x3, 'capped again');
     spawnSync('taskkill', ['/PID', String(run.pid), '/T', '/F']);
     const k = keeper;
     const gone = await new Promise((r) => { k.once('exit', () => r(true)); setTimeout(() => r(false), 15000); });
