@@ -16,6 +16,7 @@ import { agentArgv } from './argv.js';
 import { runAgent } from './agent.js';
 import { learn } from '../learn/learn.js';
 import { tasteSample } from './taste.js';
+import { addAppSetup, appSetupBlocker } from './screens.js';
 
 const MAX_TASKS = 30;
 
@@ -53,6 +54,9 @@ export async function plan(ctx, agent, goal) {
   const steps = Array.isArray(raw?.tasks) ? raw.tasks.filter((/** @type {any} */ t) => typeof t?.title === 'string' && t.title.trim()) : [];
   if (!steps.length) return { ok: false, error: `${path} has no tasks (expected {"tasks": [{"title", "body"}]})` };
   if (steps.length > MAX_TASKS) return { ok: false, error: `the planner made ${steps.length} tasks (max ${MAX_TASKS}); split the goal yourself` };
+  // steps people see need something that opens the app: refused here when no agent can add it
+  const unopenable = appSetupBlocker(ctx, steps);
+  if (unopenable) return { ok: false, error: unopenable };
 
   const now = new Date().toISOString();
   const group = `plan-${slugify(goal).slice(0, 24)}-${shortHash(goal + now)}`;
@@ -84,7 +88,9 @@ export async function plan(ctx, agent, goal) {
       updated: now,
     });
   });
-  return { ok: true, group, count: steps.length };
+  const setup = addAppSetup(ctx, group);
+  if (setup) log(`steps people see are planned and nothing opens the app: added "${setup.title}" first; they wait on it`);
+  return { ok: true, group, count: steps.length + (setup ? 1 : 0) };
 }
 
 /**

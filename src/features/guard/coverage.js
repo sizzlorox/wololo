@@ -65,7 +65,7 @@ export function coverage(ctx) {
 }
 
 /** Words that say a step changes what people see. */
-const VISUAL = /\b(render(er|ing)?|screens?|ui|hud|menus?|sprites?|assets?|art|artwork|visuals?|draw(ing|s)?|display|camera|animations?|pages?|layout|css|styles?|themes?|icons?|images?|textures?|tiles?|screenshots?|graphics|dashboard)\b/i;
+const VISUAL = /\b(render(er|ing)?|screens?|ui|hud|menus?|sprites?|assets?|art|artwork|visuals?|draw(ing|s)?|display|camera|animations?|pages?|layout|css|styles?|themes?|icons?|images?|textures?|tiles?|screenshots?|graphics|dashboard|buttons?|modals?|dialogs?|tooltips?|toolbars?|sidebars?|navbars?|panels?)\b/i;
 /** "window" is a screen only next to app, browser or desktop: "a 30-day window" is not. */
 const WINDOW = /\b(app|browser|desktop)\b(\W+\w+){0,3}?\W+windows?\b|\bwindows?\b(\W+\w+){0,3}?\W+(app|browser|desktop)\b/i;
 

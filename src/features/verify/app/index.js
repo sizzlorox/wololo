@@ -22,6 +22,7 @@ import { runWindow } from './window.js';
  * @property {number} [laterMs]  url: look again this long after, as <name>-later.png, so judges see what moves (default 10000 when expect is a canvas, else 0)
  * @property {number} [readyMs]  how long a server may take to answer (default 90000)
  * @property {string[]} [allow]  substrings of errors to ignore (a known third-party warning)
+ * @property {boolean} [allowErrorRedirect]  url: landing on an error or not-found path is what this check means to open
  *
  * @typedef {{ ok: boolean, problems: string[], screenshot?: string }} AppResult
  * @typedef {{ cwd: string, root: string, name: string }} Where

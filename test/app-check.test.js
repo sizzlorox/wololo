@@ -173,6 +173,26 @@ createServer((q, s) => { try { s.end(readFileSync('.' + (q.url === '/' ? '/good.
   assert.match((await runAppCheck({ start: 'node -e "setTimeout(() => {}, 1e6)"', url: 'http://127.0.0.1:5293/', waitMs: 0, readyMs: 1500 }, where('never'))).problems.join('\n'), /never answered/);
 });
 
+test('web apps: a page that redirects to an error or not-found page fails, unless the step opts out', { timeout: 180_000 }, async () => {
+  if (!browser) return;
+  // a real run: every details page redirected to /errors/not-found (the local seed data was incomplete),
+  // and the check passed, because the error page has a body too
+  writeFileSync(
+    join(dir, 'redirect.mjs'),
+    `import { createServer } from 'node:http'; import { readFileSync } from 'node:fs';
+createServer((q, s) => {
+  const to = { '/items/1': '/errors/not-found', '/old': '/' }[q.url];
+  if (to) { s.statusCode = 302; s.setHeader('location', to); return s.end(); }
+  s.setHeader('content-type', 'text/html'); s.end(readFileSync('./good.html'));
+}).listen(5294);`,
+  );
+  const check = { start: 'node redirect.mjs', expect: 'canvas', waitMs: 300 };
+  const notFound = await runAppCheck({ ...check, url: 'http://127.0.0.1:5294/items/1' }, where('redirect-404'));
+  assert.match(notFound.problems.join('\n'), /redirected from http:\/\/127\.0\.0\.1:5294\/items\/1 to http:\/\/127\.0\.0\.1:5294\/errors\/not-found/);
+  assert.deepEqual((await runAppCheck({ ...check, url: 'http://127.0.0.1:5294/old' }, where('redirect-ok'))).problems, [], 'a redirect to a page that is not an error is fine');
+  assert.deepEqual((await runAppCheck({ ...check, url: 'http://127.0.0.1:5294/items/1', allowErrorRedirect: true }, where('redirect-allowed'))).problems, [], 'allowErrorRedirect: the step means to open that page');
+});
+
 /** A real window: a WinForms form, drawn or left blank (Windows only; other platforms capture the screen). */
 const form = (/** @type {string} */ title, /** @type {boolean} */ drawn) =>
   `powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.Text = '${title}'; $f.BackColor = 'Navy'; ${drawn ? "foreach ($i in 0..11) { $p = New-Object Windows.Forms.Panel; $p.BackColor = [Drawing.Color]::FromArgb(($i * 20), (255 - $i * 20), 90); $p.SetBounds(($i * 25), ($i * 10), 40, 60); $f.Controls.Add($p) };" : ''} [void]$f.ShowDialog()"`;

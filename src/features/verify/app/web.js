@@ -164,7 +164,8 @@ export async function launch(bin) {
     try {
       port = readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0].trim();
     } catch {
-      // not written yet
+      // not written yet; on a starved core Chromium says where it listens on stderr well before the file
+      port = /DevTools listening on ws:\/\/[^/]*:(\d+)\//.exec(err)?.[1] ?? '';
     }
   }
   if (!port) {
@@ -217,6 +218,25 @@ function alive(pid) {
   }
 }
 
+const ERROR_PATH = /error|not-?found|404/i;
+
+/**
+ * "redirected from <asked> to <landed>" when the page ended up on an error or not-found path it
+ * was not asked for, else ''.
+ * @param {string} asked @param {string} landed
+ */
+export function errorRedirect(asked, landed) {
+  if (!landed || landed === asked) return '';
+  const path = (/** @type {string} */ u) => {
+    try {
+      return new URL(u).pathname;
+    } catch {
+      return u;
+    }
+  };
+  return ERROR_PATH.test(path(landed)) && !ERROR_PATH.test(path(asked)) ? `redirected from ${asked} to ${landed}` : '';
+}
+
 /**
  * Open the page and judge it.
  * @param {import('./index.js').AppCheck} check @param {import('./index.js').Where} where
@@ -258,6 +278,12 @@ export async function runWeb(check, where) {
     if (nav.errorText) return { ok: false, problems: [`cannot open ${url}: ${nav.errorText}`] };
     if (!(await Promise.race([loaded, sleep(30_000).then(() => false)]))) problems.push(`the page did not finish loading within 30s: ${url}`);
     await sleep(check.waitMs ?? 3000);
+
+    // an error page has a body too: a details page that redirects to /errors/not-found (seed data
+    // missing) passed every check while showing nothing the step built
+    const landed = String((await cdp.send('Runtime.evaluate', { returnByValue: true, expression: 'location.href' })).result.value ?? '');
+    const redirect = errorRedirect(url, landed);
+    if (redirect && !check.allowErrorRedirect) problems.push(`${redirect}: the page this check opens shows an error, not the screen (missing local data or a broken route?). A step that means to open that page sets "allowErrorRedirect": true`);
 
     const selector = check.expect ?? 'body';
     const box = (await cdp.send('Runtime.evaluate', { returnByValue: true, expression: `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()` })).result.value;

@@ -163,13 +163,14 @@ commands.push({
     appStart: { type: 'string', description: 'App step: the command that runs the app (or serves the page)' },
     appUrl: { type: 'string', description: 'App step: the page to open, e.g. http://localhost:5199/items/1' },
     appExpect: { type: 'string', description: 'App step: a CSS selector for an element that page must show (default body: any page passes, an error page too)' },
+    appWindow: { type: 'string', description: 'App step for a desktop app or game: the title of the window it opens ("*" for any)' },
   },
   async run(input, ctx) {
     const path = join(ctx.root, CONFIG_FILE);
     const raw = readJson(path, /** @type {any} */ ({}));
-    const app = Object.fromEntries(Object.entries({ start: input.appStart, url: input.appUrl, expect: input.appExpect }).filter(([, v]) => v));
+    const app = Object.fromEntries(Object.entries({ start: input.appStart, url: input.appUrl, window: input.appWindow, expect: input.appExpect }).filter(([, v]) => v));
     const hasApp = Object.keys(app).length > 0;
-    if (!input.run && !hasApp) return { ok: false, summary: 'not added: give a command to run, or --app-start / --app-url / --app-expect for an app to open' };
+    if (!input.run && !hasApp) return { ok: false, summary: 'not added: give a command to run, or --app-start / --app-url / --app-window / --app-expect for an app to open' };
     if (input.run && hasApp) return { ok: false, summary: 'not added: a step either runs a command or opens an app; add two steps' };
     const repos = listRepos(ctx.root);
     if (input.repo && (!isWorkspace(ctx.root) || !repos.includes(input.repo))) return { ok: false, summary: isWorkspace(ctx.root) ? `not added: no repo ${input.repo} in this workspace (repos: ${repos.join(', ')})` : 'not added: --repo is for a workspace (a folder of repos); this is one repo' };

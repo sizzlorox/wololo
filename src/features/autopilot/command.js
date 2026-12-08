@@ -1,7 +1,7 @@
 import { reapRecorded } from '../../core/exec.js';
 import { basename, dirname, join } from 'node:path';
 import { startKeeper, throttle } from '../../core/throttle.js';
-import { startBlocker } from './preflight.js';
+import { appBlocker, startBlocker } from './preflight.js';
 import { gitOut } from '../../core/git.js';
 import { launch } from '../watch/actions.js';
 
@@ -133,6 +133,12 @@ export const commands = [
       if (blocked) {
         setStatus(root, { state: 'stopped', summary: blocked, agent: null });
         return { ok: false, summary: blocked, exitCode: 2 };
+      }
+      // the app opens before anyone builds on it: an error page found at the gate costs every visual step
+      const unopened = process.env.WOLOLO_WORKER ? undefined : await appBlocker(ctx, log);
+      if (unopened) {
+        setStatus(root, { state: 'stopped', summary: unopened.split('\n')[0], agent: null });
+        return { ok: false, summary: unopened, exitCode: 2 };
       }
       const r = await (async () => {
         if (input.plan) {

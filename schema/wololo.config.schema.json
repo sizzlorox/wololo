@@ -41,7 +41,8 @@
                   "waitMs": { "type": "number", "description": "How long to let it run before looking (default 3000; window 5000)" },
                   "laterMs": { "type": "number", "description": "url: look again this long after the first screenshot, kept as <name>-later.png, so judges and gap reviewers can see whether what should move moves (default 10000 when expect is a canvas, else 0)" },
                   "readyMs": { "type": "number", "description": "How long the app may take to answer or open its window (default 90000 for a url, 30000 for a window)" },
-                  "allow": { "type": "array", "items": { "type": "string" }, "description": "Substrings of errors to ignore (a known third-party warning)" }
+                  "allow": { "type": "array", "items": { "type": "string" }, "description": "Substrings of errors to ignore (a known third-party warning)" },
+                  "allowErrorRedirect": { "type": "boolean", "description": "url: the check fails when the page redirects to a path matching error, not-found or 404 (an error page has a body too). true: that page is what this check means to open" }
                 }
               },
               "fast": { "type": "boolean", "description": "Cheap enough to run on every agent stop." },

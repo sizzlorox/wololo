@@ -1,6 +1,8 @@
 import { onPath } from '../../core/exec.js';
 import { git } from '../../core/git.js';
 import { listRepos, repoDir } from '../../core/repos.js';
+import { runAppCheck } from '../verify/app/index.js';
+import { allSteps } from '../verify/command.js';
 import { agentArgv } from './argv.js';
 
 /**
@@ -25,4 +27,28 @@ export function startBlocker(root, config, agent) {
     return `not started: ${which} no commits yet, so there is no branch to build on. Commit what is there first (git add -A && git commit -m "Initial commit"), then start again`;
   }
   return undefined;
+}
+
+/**
+ * Open every app step once before the first builder: an app that does not open, errors, lands on an
+ * error page or lacks its expected element fails every visual step's gate after the work is done, and
+ * fixers cannot fix seed data they never see. Better said up front, while a person is there.
+ * @param {import('../../core/types.js').Ctx} ctx
+ * @param {(msg: string) => void} log
+ * @returns {Promise<string | undefined>} why the run must not start
+ */
+export async function appBlocker(ctx, log) {
+  const failed = [];
+  for (const step of allSteps(ctx).filter((s) => s.app)) {
+    const app = /** @type {import('../verify/app/index.js').AppCheck} */ (step.app);
+    if (app.url && !app.expect) log(`warning: app step ${step.name} has no expect: any page passes it, an error page too. Set one: an element the screen must show`);
+    const r = await runAppCheck(app, { cwd: step.cwd, root: ctx.root, name: step.name });
+    if (!r.ok) failed.push(`${step.name}: ${r.problems.join('\n    ')}`);
+  }
+  if (!failed.length) return undefined;
+  return [
+    'not started: an app step fails before anything is built, so every step that changes what people see would fail the gate:',
+    ...failed.map((f) => `  ${f}`),
+    `Fix the local stack (seed data, env, the dev server) or the step, check it with ${ctx.config.bin} verify --step "<name>", then start again.`,
+  ].join('\n');
 }
