@@ -83,8 +83,8 @@ if (prompt.includes('You are the planner')) {
   fs.writeFileSync(/Write the plan to (\\S+)/.exec(prompt)[1], JSON.stringify({ tasks: [{ title: 'Add part 1 and part 2' }] }));
 } else if (prompt.includes('You are the builder')) {
   if (${JSON.stringify(mode)} === 'finish' && prompt.includes('did not finish')) {
-    fs.writeFileSync('part2.js', 'export const b = 2;\\n');
-    execSync('git add -A && git commit -qm "feat: part 2"');
+    // guarded like part 1: on a loaded machine an earlier attempt may already have committed it
+    if (!fs.existsSync('part2.js')) { fs.writeFileSync('part2.js', 'export const b = 2;\\n'); execSync('git add -A && git commit -qm "feat: part 2"'); }
   } else {
     if (!fs.existsSync('part1.js')) { fs.writeFileSync('part1.js', 'export const a = 1;\\n'); execSync('git add -A && git commit -qm "feat: part 1"'); }
     setInterval(() => {}, 1000);
