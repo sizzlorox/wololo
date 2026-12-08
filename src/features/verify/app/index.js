@@ -19,6 +19,7 @@ import { runWindow } from './window.js';
  * @property {string} [window]   title of the window the app opens ("*": any window it opens)
  * @property {string} [expect]   url: CSS selector that must be on screen and not blank (default body); terminal: text the output must contain
  * @property {number} [waitMs]   how long to let it run before looking (default 3000; window 5000)
+ * @property {number} [laterMs]  url: look again this long after, as <name>-later.png, so judges see what moves (default 10000 when expect is a canvas, else 0)
  * @property {number} [readyMs]  how long a server may take to answer (default 90000)
  * @property {string[]} [allow]  substrings of errors to ignore (a known third-party warning)
  *

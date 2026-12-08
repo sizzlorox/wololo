@@ -175,7 +175,7 @@ export function plannerPrompt(bin, goal, planPath, opts) {
  * @param {string[]} done  titles of the steps that landed
  * @param {string[]} markers  unfinished-work markers found by `git grep` (file:line: text)
  * @param {string} gapsPath
- * @param {{ window?: string, maxTasks: number, rules?: string[], size?: string, waiting?: string[] }} opts  waiting: steps blocked on a person, with why
+ * @param {{ window?: string, maxTasks: number, rules?: string[], size?: string, waiting?: string[], shots?: string[] }} opts  waiting: steps blocked on a person, with why; shots: what the app showed
  */
 export function gapReviewPrompt(bin, goal, done, markers, gapsPath, opts) {
   return [
@@ -188,6 +188,15 @@ export function gapReviewPrompt(bin, goal, done, markers, gapsPath, opts) {
     ...done.map((t) => `- ${t}`),
     '',
     ...(markers.length ? ['Unfinished-work markers in the code (TODO, FIXME, stubs):', ...markers.map((m) => `- ${m}`), ''] : []),
+    ...(opts.shots?.length
+      ? [
+          'What the app showed in the last gate (open and look at each, as the person using it would):',
+          ...opts.shots.map((s) => `- ${s}`),
+          ...(opts.shots.some((s) => /-later\.png$/.test(s)) ? ['A file ending in -later.png is the same view some seconds later: what should move or progress must visibly change between the two; animating in place, or a character stuck on one task, is a gap.'] : []),
+          'Also run the app and watch it over time (game days, not one frame): things the goal says happen must happen, not just appear in a still.',
+          '',
+        ]
+      : []),
     ...(opts.waiting?.length ? ['Steps waiting on a person (do not add them again or work around them; they resume when the person acts):', ...opts.waiting.map((w) => `- ${w}`), ''] : []),
     'Compare the goal with what the repo actually does. Find what is missing or only half built: features the goal names that do not exist, stubs and placeholders, markers above, flows that do not work end to end. Run the app or its tests if that tells you more.',
     'Search and sample; do not read everything.',

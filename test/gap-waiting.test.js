@@ -16,6 +16,20 @@ test('when every unfinished step waits on a person, the rest of the goal still g
   assert.equal(onlyWaiting([t('a', 'done')]), undefined, 'nothing waits');
 });
 
+test('the gap reviewer looks at the app over time: a pair of frames, and watching it run', () => {
+  // v-sim-v2: animals walked in place for days, villagers hammered at nothing; no reviewer saw it
+  const p = gapReviewPrompt('wololo', 'goal', [], [], 'gaps.json', { maxTasks: 5, shots: ['shots/app.png', 'shots/app-later.png'] });
+  assert.match(p, /- shots\/app-later\.png/);
+  assert.match(p, /-later\.png is the same view some seconds later.*animating in place/);
+  assert.match(p, /watch it over time/);
+  assert.doesNotMatch(gapReviewPrompt('wololo', 'goal', [], [], 'gaps.json', { maxTasks: 5 }), /watch it over time/, 'no app, no app instructions');
+});
+
+test('the judge compares a pair of frames for what should move', async () => {
+  const { MOTION } = await import('../src/features/autopilot/climb.js');
+  assert.match(MOTION, /animating in place/);
+});
+
 test('the gap reviewer is told what waits on a person, so it does not queue it again', () => {
   const p = gapReviewPrompt('wololo', 'goal', ['a'], [], 'gaps.json', { maxTasks: 5, waiting: ['Real art for 106 stand-ins (PixelLab credits ran out)'] });
   assert.match(p, /waiting on a person[^\n]*\n- Real art for 106 stand-ins \(PixelLab credits ran out\)/i);

@@ -270,6 +270,13 @@ export async function runWeb(check, where) {
       const b = blankness(png, box);
       if (b?.blank) problems.push(`"${selector}" is blank (one colour covers ${Math.round(b.share * 100)}% of it): nothing was drawn`);
     }
+    // a drawn app (a canvas: a game, a sim) again some seconds later, so judges can see whether what
+    // should move moves. v-sim-v2: animals walked in place for days; one screenshot never showed it.
+    const later = check.laterMs ?? (/canvas/.test(selector) ? 10_000 : 0);
+    if (later > 0) {
+      await sleep(later);
+      writeFileSync(file.replace(/\.png$/, '-later.png'), Buffer.from((await cdp.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+    }
     cdp.close();
     return { ok: problems.length === 0, problems, screenshot: file };
   } catch (e) {

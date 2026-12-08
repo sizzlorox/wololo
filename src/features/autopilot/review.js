@@ -12,6 +12,7 @@ import { log } from './loop.js';
 import { drain } from './plan.js';
 import { runParallel } from './parallel.js';
 import { gapReviewPrompt } from './prompts.js';
+import { listShots } from '../verify/app/run.js';
 
 export const DEFAULT_GAP_ROUNDS = 3;
 const MAX_GAPS = 10;
@@ -57,7 +58,7 @@ export async function reviewGaps(ctx, agent, group, round) {
   const window = config.autopilot.contextWindow;
   const done = tasks.filter((t) => t.status === 'done' && !t.splitInto).map((t) => t.title);
   const waiting = tasks.filter((t) => t.status === 'blocked' && t.blockedOn === 'human').map((t) => `${t.title}${t.blockedWhy ? ` (${truncate(t.blockedWhy, 160)})` : ''}`);
-  const prompt = gapReviewPrompt(config.bin, goal, done, unfinishedMarkers(root), path, { window: windowLabel(window), maxTasks: MAX_GAPS, rules: contextRules(window), size: stepSize(window), waiting });
+  const prompt = gapReviewPrompt(config.bin, goal, done, unfinishedMarkers(root), path, { window: windowLabel(window), maxTasks: MAX_GAPS, rules: contextRules(window), size: stepSize(window), waiting, shots: listShots(root) });
   log(`gap review ${round}: checking the goal against what landed`);
   await runAgent(ctx, agentArgv(config, agent, prompt, { root: ctx.root, role: 'gap reviewer' }), 'gap reviewer', log);
 

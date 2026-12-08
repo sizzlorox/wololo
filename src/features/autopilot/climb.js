@@ -17,6 +17,9 @@ import { protectedHere } from './branch.js';
 // 0.905), every kept round started below it. Past this, an improver chases the judge's noise.
 const TARGET = 0.9;
 
+/** How to read a pair of screenshots taken seconds apart (`<name>.png`, `<name>-later.png`). */
+export const MOTION = 'A file ending in -later.png is the same view some seconds after the one without it. Compare each pair: what should move or progress (characters walking somewhere, work finishing, time passing) must visibly change between them. Something animating in place without getting anywhere, or a character stuck on the same task, is a defect, even if each picture looks fine on its own.';
+
 /**
  * @param {string} bin @param {string} goal @param {string} base
  * @param {{ id: string, question?: string }[]} questions @param {string} path @param {string[]} [shots]  what the app checks saw
@@ -33,7 +36,7 @@ export function judgePrompt(bin, goal, base, questions, path, shots = []) {
     `The change: ${diffHint(base)} (its commits plus the working tree).`,
     '',
     ...(shots.length
-      ? ['What the app showed when wololo opened it (screenshots, or terminal text). Open each file and look at it as the person using the app would; placeholder, broken, missing or blank visuals mean the step is not done:', ...shots.map((s) => `- ${s}`), '']
+      ? ['What the app showed when wololo opened it (screenshots, or terminal text). Open each file and look at it as the person using the app would; placeholder, broken, missing or blank visuals mean the step is not done:', ...shots.map((s) => `- ${s}`), ...(shots.some((s) => /-later\.png$/.test(s)) ? [MOTION] : []), '']
       : []),
     'Questions:',
     ...questions.map((q) => `- ${q.id}: ${q.question ?? q.id}`),

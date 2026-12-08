@@ -131,6 +131,17 @@ test('terminal apps: what they print is the screen; crashes, silence and missing
 
 const browser = findBrowser();
 
+test('a drawn app is looked at twice, some seconds apart, so what should move can be seen to move', { skip: !findBrowser() && 'no browser installed', timeout: 180_000 }, async () => {
+  // v-sim-v2: animals walked in place for days and villagers hammered at nothing; one screenshot showed
+  // neither, so no judge or gap reviewer could see it
+  page('moving.html', `<canvas width="200" height="100"></canvas><script>const g=document.querySelector('canvas').getContext('2d');let x=0;setInterval(()=>{['#fff','#0a0','#00c','#fc0'].forEach((c,i)=>{g.fillStyle=c;g.fillRect(i*50,0,50,100)});g.fillStyle='#c00';g.fillRect(x%150,25,50,50);x+=25},100)</script>`);
+  const r = await runAppCheck({ url: 'moving.html', expect: 'canvas', waitMs: 300, laterMs: 1500 }, where('moving'));
+  assert.deepEqual(r.problems, []);
+  const later = r.screenshot?.replace(/\.png$/, '-later.png');
+  assert.ok(later && existsSync(later), 'a second frame is kept next to the first');
+  assert.notDeepEqual(readFileSync(later), readFileSync(/** @type {string} */ (r.screenshot)), 'and shows the later moment');
+});
+
 test('web apps: a page that draws passes with a screenshot; blank, broken assets, errors and missing elements fail', { timeout: 180_000 }, async () => {
   if (!browser) {
     const r = await runAppCheck({ url: 'good.html' }, where('none'));
