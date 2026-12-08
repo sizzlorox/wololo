@@ -13,7 +13,7 @@ import { allSteps, largeSteps } from '../verify/command.js';
 import { clip, contextRules, failureBudget, overflowHint } from './budget.js';
 import { coresRule } from '../../core/throttle.js';
 import { count, noteEverywhere, setStatus } from './status.js';
-import { builderPrompt, fixerPrompt, verifierPrompt } from './prompts.js';
+import { answers, builderPrompt, fixerPrompt, verifierPrompt } from './prompts.js';
 import { configProblem, refreshConfig } from './adopt.js';
 import { CONTEXT_LOOP, OUTPUT_CAP, OUTPUT_CAP_FIX, runAgent } from './agent.js';
 import { agentArgv } from './argv.js';
@@ -106,7 +106,12 @@ function aheadOfMain(root) {
  * @param {string[]} notes
  */
 export function builtAlready(notes) {
-  const last = notes.findLast((s) => / autopilot: builder\b| blocked: /.test(s)) ?? '';
+  const at = notes.findLastIndex((s) => / autopilot: builder\b| blocked: /.test(s));
+  const last = notes[at] ?? '';
+  // a person answered a block, after the last builder: a builder has to read it (answers() puts it in the
+  // prompt). Once one has, its "finished" comes later and the step is built.
+  const answer = answers(notes).at(-1);
+  if (answer && notes.slice(at + 1).some((s) => s.endsWith(answer))) return false;
   return / autopilot: builder \(\S+\) finished$/.test(last);
 }
 

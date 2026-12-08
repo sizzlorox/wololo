@@ -19,3 +19,12 @@ test('a step is built (again) when its builder never finished, or it was blocked
   assert.equal(builtAlready([n('t1', 'autopilot: builder (claude) finished'), n('t2', 'autopilot: builder did not finish (stalled); continuing (1/2)')]), false, 'the last builder is what counts');
   assert.equal(builtAlready([n('t1', 'autopilot: builder (claude) finished'), n('t2', 'blocked: autopilot: could not merge')]), false, 'a block after it asks for a rebuild');
 });
+
+test('a builder that asked a human and was answered builds again, so the answer reaches a builder', () => {
+  // v-sim-v2: the builder blocked itself with a question, autopilot then noted "builder finished";
+  // the human answered and released it, and the resumed step went straight to the gate, answer unread
+  const asked = [n('t1', 'blocked: Gate blocked: needs a decision on judges'), n('t2', 'autopilot: builder (claude) finished')];
+  assert.equal(builtAlready([...asked, n('t3', 'Human decision: judge M4 on surviving towns')]), false);
+  assert.equal(builtAlready(asked), true, 'unanswered (released as is): the work stands, on to the gate');
+  assert.equal(builtAlready([...asked, n('t3', 'Human decision: judge M4 on surviving towns'), n('t4', 'autopilot: builder (claude) finished')]), true, 'a builder read it and finished: not again on every restart');
+});
