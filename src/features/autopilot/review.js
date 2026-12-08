@@ -56,7 +56,8 @@ export async function reviewGaps(ctx, agent, group, round) {
   rmSync(path, { force: true });
   const window = config.autopilot.contextWindow;
   const done = tasks.filter((t) => t.status === 'done' && !t.splitInto).map((t) => t.title);
-  const prompt = gapReviewPrompt(config.bin, goal, done, unfinishedMarkers(root), path, { window: windowLabel(window), maxTasks: MAX_GAPS, rules: contextRules(window), size: stepSize(window) });
+  const waiting = tasks.filter((t) => t.status === 'blocked' && t.blockedOn === 'human').map((t) => `${t.title}${t.blockedWhy ? ` (${truncate(t.blockedWhy, 160)})` : ''}`);
+  const prompt = gapReviewPrompt(config.bin, goal, done, unfinishedMarkers(root), path, { window: windowLabel(window), maxTasks: MAX_GAPS, rules: contextRules(window), size: stepSize(window), waiting });
   log(`gap review ${round}: checking the goal against what landed`);
   await runAgent(ctx, agentArgv(config, agent, prompt, { root: ctx.root, role: 'gap reviewer' }), 'gap reviewer', log);
 
@@ -94,6 +95,15 @@ export async function reviewGaps(ctx, agent, group, round) {
 }
 
 /**
+ * The steps waiting on a person, when that is all that is left unfinished; otherwise undefined.
+ * @param {import('../board/store.js').Task[]} tasks
+ */
+export function onlyWaiting(tasks) {
+  const open = tasks.filter((t) => t.status !== 'done');
+  return open.length && open.every((t) => t.status === 'blocked' && t.blockedOn === 'human') ? open : undefined;
+}
+
+/**
  * Build a group, then review it against the goal and build what is missing, until the reviewer
  * finds nothing new or `autopilot.gapRounds` reviews have run.
  * @param {import('../../core/types.js').Ctx} ctx
@@ -103,9 +113,12 @@ export async function reviewGaps(ctx, agent, group, round) {
  */
 export async function buildGroup(ctx, group, opts) {
   const rounds = ctx.config.autopilot.gapRounds ?? DEFAULT_GAP_ROUNDS;
+  const parallel = (ctx.config.autopilot.workers ?? 1) > 1;
   for (let round = 1; ; round++) {
-    const r = await ((ctx.config.autopilot.workers ?? 1) > 1 ? runParallel : drain)(ctx, group, opts);
-    if (!r.ok) return r;
+    const r = await (parallel ? runParallel : drain)(ctx, group, opts);
+    // a step waiting on a person (credits, a decision) does not stop the rest of the goal being built.
+    // ponytail: parallel runs only (their scheduler skips blocked steps); a serial run stops at the first block
+    if (!r.ok && !(parallel && onlyWaiting(readTasks(ctx.root).filter((t) => t.group === group)))) return r;
     if (round > rounds) {
       return rounds ? { ...r, summary: `${r.summary}; gap review stopped after ${rounds} round(s) (autopilot.gapRounds): rerun --group to review again` } : r;
     }

@@ -175,7 +175,7 @@ export function plannerPrompt(bin, goal, planPath, opts) {
  * @param {string[]} done  titles of the steps that landed
  * @param {string[]} markers  unfinished-work markers found by `git grep` (file:line: text)
  * @param {string} gapsPath
- * @param {{ window?: string, maxTasks: number, rules?: string[], size?: string }} opts
+ * @param {{ window?: string, maxTasks: number, rules?: string[], size?: string, waiting?: string[] }} opts  waiting: steps blocked on a person, with why
  */
 export function gapReviewPrompt(bin, goal, done, markers, gapsPath, opts) {
   return [
@@ -188,6 +188,7 @@ export function gapReviewPrompt(bin, goal, done, markers, gapsPath, opts) {
     ...done.map((t) => `- ${t}`),
     '',
     ...(markers.length ? ['Unfinished-work markers in the code (TODO, FIXME, stubs):', ...markers.map((m) => `- ${m}`), ''] : []),
+    ...(opts.waiting?.length ? ['Steps waiting on a person (do not add them again or work around them; they resume when the person acts):', ...opts.waiting.map((w) => `- ${w}`), ''] : []),
     'Compare the goal with what the repo actually does. Find what is missing or only half built: features the goal names that do not exist, stubs and placeholders, markers above, flows that do not work end to end. Run the app or its tests if that tells you more.',
     'Search and sample; do not read everything.',
     ...(opts.window ? [`Your context is small (${opts.window}): look at git log --oneline and targeted searches, and write the findings file early.`, ...(opts.rules ?? [])] : []),
