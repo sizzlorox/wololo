@@ -1,5 +1,5 @@
 import { readJson, writeJson } from '../../core/files.js';
-import { mainHeads } from '../../core/repos.js';
+import { mainCheckout, mainHeads } from '../../core/repos.js';
 import { statePath } from '../../core/state.js';
 import { compare, contractOf } from './contract.js';
 
@@ -10,7 +10,8 @@ import { compare, contractOf } from './contract.js';
  *
  * @typedef {{ at: string, by: string, contract: import('./contract.js').Contract }} Lock
  */
-const file = (/** @type {string} */ root) => statePath(root, 'verify-lock.json');
+// from a step's worktree too: the main checkout's (a human approving a step's change there)
+const file = (/** @type {string} */ root) => statePath(mainCheckout(root), 'verify-lock.json');
 
 /** @param {string} root @returns {Lock | null} */
 export const readLock = (root) => readJson(file(root), /** @type {Lock | null} */ (null));
@@ -42,15 +43,19 @@ export const notHuman = () => (process.env.WOLOLO_AGENT ? 'agents cannot approve
  */
 export function ratchet(ctx, opts = {}) {
   const contract = contractOf(ctx);
-  /** @param {import('./contract.js').Contract} from @param {string} [already] heads where weakenings were already there */
-  const judge = (from, already) => {
+  /** @param {import('./contract.js').Contract} from @param {string} [already] heads where weakenings were already there @param {import('./contract.js').Contract} [approved] the lock */
+  const judge = (from, already, approved) => {
     const { weakened, added } = compare(from, contract);
     const theirs = new Set(already ? compare(from, contractOf(ctx, already)).weakened : []);
-    const own = weakened.filter((w) => !theirs.has(w));
+    // a human approved the current state (from the step's worktree): what the lock no longer finds weaker
+    // is accepted. Matched by subject, the text before the values ("test file x lost assertions: 3 → 1").
+    const subject = (/** @type {string} */ w) => w.split(': ')[0];
+    const pending = approved ? new Set(compare(approved, contract).weakened.map(subject)) : undefined;
+    const own = weakened.filter((w) => !theirs.has(w) && (!pending || pending.has(subject(w))));
     return { ok: own.length === 0, weakened: own, inherited: weakened.filter((w) => theirs.has(w)), added, contract };
   };
   // ponytail: a worker always runs in a worktree of main; outside one, mainHeads is its own HEAD and nothing would count
-  if (process.env.WOLOLO_WORKER && opts.base) return judge(contractOf(ctx, opts.base), mainHeads(ctx.root));
+  if (process.env.WOLOLO_WORKER && opts.base) return judge(contractOf(ctx, opts.base), mainHeads(ctx.root), readLock(ctx.root)?.contract);
   const lock = readLock(ctx.root);
   if (!lock) {
     writeLock(ctx.root, contract, 'first gate run');

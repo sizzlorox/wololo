@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { loadConfig } from '../src/core/config.js';
 import { assertions, compare, contractOf, scriptsRun } from '../src/features/guard/contract.js';
-import { ratchet, raise, readLock } from '../src/features/guard/lock.js';
+import { ratchet, raise, readLock, writeLock } from '../src/features/guard/lock.js';
 
 const BIN = join(process.cwd(), 'bin', 'wololo.js');
 
@@ -170,6 +170,14 @@ test("the ratchet fails a step only for its own weakenings, not ones main alread
     assert.equal(w.ok, true, w.weakened.join('\n'));
     writeFileSync(join(tree, 'verify.mjs'), 'process.exit(0);\n');
     assert.equal(ratchet(wctx, { base: start }).ok, false, "the worker's own weakening fails");
+    // v-sim-v2: a builder edited vite.config.ts (a gate file) to add an asset copy and asked a human;
+    // the human approves it from the step's worktree. The lock is the main checkout's, and the step's
+    // gate then accepts what the human accepted.
+    writeLock(tree, contractOf(wctx), 'human');
+    assert.deepEqual(readLock(p.root)?.contract, contractOf(wctx), "approved into the main checkout's lock");
+    assert.equal(ratchet(wctx, { base: start }).ok, true, 'a weakening a human approved does not fail the step');
+    writeFileSync(join(tree, 'verify.mjs'), 'process.exit(0); // and more\n');
+    assert.equal(ratchet(wctx, { base: start }).ok, false, 'one made after the approval still does');
   } finally {
     delete process.env.WOLOLO_WORKER;
     rmSync(tree, { recursive: true, force: true });
