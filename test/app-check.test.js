@@ -64,6 +64,24 @@ function png(/** @type {number} */ w, /** @type {number} */ h, /** @type {(x: nu
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
 
+test('the check browser draws WebGL in its own process: no separate GPU process to escape the core cap', { skip: !findBrowser() && 'no browser installed', timeout: 120_000 }, async () => {
+  // v-sim-v2: Brave's GPU process ran SwiftShader on 15 cores under a 4-core run; Windows denied
+  // capping it (raised priority, protected), while the browser process itself kept the cap
+  const { connect } = await import('../src/features/verify/app/web.js');
+  const b = await launch(/** @type {string} */ (findBrowser()));
+  try {
+    const page = await connect(b.ws);
+    const drew = await page.send('Runtime.evaluate', { returnByValue: true, expression: "(() => { const g = document.createElement('canvas').getContext('webgl'); if (!g) return false; g.clearColor(1, 0, 0, 1); g.clear(g.COLOR_BUFFER_BIT); return true; })()" });
+    page.close();
+    assert.equal(drew.result.value, true, 'WebGL works, so the GPU side is in use');
+    const types = await b.processTypes();
+    assert.ok(types.includes('browser'), types.join());
+    assert.ok(!types.includes('GPU') && !types.includes('gpu-process'), `a separate GPU process: ${types.join()}`);
+  } finally {
+    await b.stop();
+  }
+});
+
 test('one app check for any project: a url opens a browser, a window title a desktop app, otherwise a terminal', () => {
   assert.equal(kindOf({ url: 'index.html' }), 'web');
   assert.equal(kindOf({ start: 'cargo run', window: 'My Game' }), 'window');

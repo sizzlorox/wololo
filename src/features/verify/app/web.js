@@ -74,7 +74,7 @@ async function reachable(url, ms) {
  * A minimal DevTools-protocol client over the WebSocket Node ships.
  * @param {string} wsUrl
  */
-async function connect(wsUrl) {
+export async function connect(wsUrl) {
   const ws = new WebSocket(wsUrl);
   await new Promise((ok, fail) => {
     ws.onopen = ok;
@@ -113,8 +113,10 @@ async function connect(wsUrl) {
  */
 export async function launch(bin) {
   const profile = mkdtempSync(join(tmpdir(), 'wololo-browser-'));
-  // swiftshader: WebGL renders without a GPU, so a canvas game draws in CI and over SSH too
-  const args = ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--window-size=1280,800', 'about:blank'];
+  // swiftshader: WebGL renders without a GPU, so a canvas game draws in CI and over SSH too.
+  // in-process-gpu: and it renders inside the browser process, which keeps the run's core cap; Brave's
+  // separate GPU process ran SwiftShader on 15 cores and Windows refused to cap it (protected)
+  const args = ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--in-process-gpu', '--window-size=1280,800', 'about:blank'];
   const child = spawn(bin, args, { stdio: ['ignore', 'ignore', 'pipe'] });
   let err = '';
   child.stderr?.on('data', (b) => (err += b));
@@ -146,6 +148,8 @@ export async function launch(bin) {
   return {
     ws: /** @type {string} */ (page.webSocketDebuggerUrl),
     pid,
+    /** The kinds of process the browser runs (browser, renderer, GPU, utility), from the browser itself. */
+    processTypes: async () => /** @type {string[]} */ (((await control.send('SystemInfo.getProcessInfo').catch(() => null))?.processInfo ?? []).map((/** @type {any} */ p) => p.type)),
     /** Close the browser and return once its process is gone (killed if it does not close). */
     stop: async () => {
       await Promise.race([control.send('Browser.close').catch(() => {}), sleep(3000)]);
