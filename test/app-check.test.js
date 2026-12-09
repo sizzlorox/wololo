@@ -82,19 +82,29 @@ test('the check browser draws WebGL in its own process: no separate GPU process 
   }
 });
 
-test('the check browser carries the run\'s core cap, even one that resets its own at start', { skip: (process.platform !== 'win32' || !findBrowser()) && 'windows with a browser', timeout: 120_000 }, async () => {
-  // v-sim-v2: a Brave started by the capped app check ran on all 24 cores (10-11 in use)
+test('in a capped run the check browser is put below normal priority, and its core set is left as Chromium chose', { skip: (process.platform !== 'win32' || !findBrowser()) && 'windows with a browser', timeout: 120_000 }, async () => {
+  // v-sim-v2: re-capping a running browser's cores (in-process SwiftShader) made it grow ~70 MB/s, 35 GB
+  // in one app check, until the machine ran out of memory. Chromium resets its core set at start, so a
+  // cap cannot be inherited; below-normal priority keeps it behind the person's own apps instead.
   const { spawnSync } = await import('node:child_process');
-  // Brave denies it (Access is denied, also for its GPU process): the next browser that takes it is used
   const { openBrowser } = await import('../src/features/verify/app/web.js');
+  const ps = (/** @type {string} */ c) => spawnSync('powershell', ['-NoProfile', '-Command', c], { encoding: 'utf8' }).stdout.trim();
   const prev = process.env.WOLOLO_CPUS;
-  process.env.WOLOLO_CPUS = '2';
-  const b = await openBrowser();
-  try {
-    const mask = spawnSync('powershell', ['-NoProfile', '-Command', `(Get-Process -Id ${b.pid}).ProcessorAffinity.ToInt64()`], { encoding: 'utf8' }).stdout.trim();
-    assert.equal(Number(mask), 0x3);
-  } finally {
+  /** @param {string | undefined} cpus */
+  const open = async (cpus) => {
+    if (cpus === undefined) delete process.env.WOLOLO_CPUS;
+    else process.env.WOLOLO_CPUS = cpus;
+    const b = await openBrowser();
+    const seen = { mask: ps(`(Get-Process -Id ${b.pid}).ProcessorAffinity.ToInt64()`), prio: ps(`(Get-Process -Id ${b.pid}).PriorityClass`) };
     await b.stop();
+    return seen;
+  };
+  try {
+    const free = await open(undefined);
+    const capped = await open('2');
+    assert.equal(capped.mask, free.mask, 'its core set is the one Chromium chose: nothing changed it');
+    assert.match(capped.prio, /BelowNormal|Idle/, 'below normal priority');
+  } finally {
     if (prev === undefined) delete process.env.WOLOLO_CPUS;
     else process.env.WOLOLO_CPUS = prev;
   }

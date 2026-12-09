@@ -80,6 +80,27 @@ test('a child of anything already carrying the cap is put back, even with the ch
   }
 });
 
+test('a browser that escaped the cap only gets lower priority: its core set is never changed while it runs', { skip: process.platform !== 'win32', timeout: 120_000 }, async () => {
+  // v-sim-v2: re-capping a running Chromium's cores made it leak ~70 MB/s (35 GB, out of memory)
+  const { enforce } = await import('../src/core/throttle.js');
+  const { copyFileSync, mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const ps = (/** @type {string} */ cmd) => spawnSync('powershell', ['-NoProfile', '-Command', cmd], { encoding: 'utf8' }).stdout.trim();
+  const fake = join(mkdtempSync(join(tmpdir(), 'wololo-browser-')), 'chrome-fake.exe'); // named like a browser
+  copyFileSync(process.execPath, fake);
+  const browser = spawn(fake, ['-e', 'setInterval(()=>{},1000)'], { stdio: 'ignore' });
+  try {
+    await new Promise((r) => setTimeout(r, 500));
+    ps(`$p = Get-Process -Id ${browser.pid}; $p.ProcessorAffinity = [IntPtr]16777215; $p.PriorityClass = 'Normal'`);
+    enforce(process.pid, 2, []);
+    assert.equal(Number(ps(`(Get-Process -Id ${browser.pid}).ProcessorAffinity.ToInt64()`)), 16777215, 'cores untouched');
+    assert.match(ps(`(Get-Process -Id ${browser.pid}).PriorityClass`), /BelowNormal|Idle/, 'priority lowered');
+  } finally {
+    browser.kill();
+  }
+});
+
 test('the cap keeper runs on its own (the run blocks on checks) and stops when the run is gone', { skip: process.platform !== 'win32', timeout: 120_000 }, async () => {
   // v-sim-v2: a Playwright GPU process ran on 10 cores for over a minute: the re-cap was a timer in the
   // run's own process, which cannot fire while it waits on a synchronous check

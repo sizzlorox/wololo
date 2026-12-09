@@ -31,6 +31,9 @@ export function coresRule(cpus, total = availableParallelism()) {
   return [`You and everything you start share ${n} CPU cores (the OS may report more; the rest are the person's). Size parallel work to that (--jobs ${n}, --maxWorkers ${n}) and keep long runs (sims, sweeps, fuzzing) to a few minutes while iterating: fewer seeds or years, then one full run at the end.`];
 }
 
+/** Chromium-family browsers, by process name: their core set is never changed once running. */
+const BROWSER_NAMES = 'chrome|chromium|msedge|brave|opera|vivaldi|headless';
+
 /**
  * Put the cap back on everything under `pid` and anything running from `dirs` (Git Bash breaks the
  * parent chain): Chromium starts its children with a fresh core set, and one Playwright child ran on
@@ -52,8 +55,10 @@ export function enforce(pid, cpus, dirs) {
     `$q = @(${pid}); foreach ($g in Get-Process) { try { if ($g.ProcessorAffinity.ToInt64() -eq ${mask} -and $g.PriorityClass -in 'BelowNormal','Idle') { $q += $g.Id } } catch {} }`,
     `$dirs = @(${quoted}); foreach ($p in $all) { $c = "$($p.CommandLine)".Replace('\\', '/').ToLower(); foreach ($d in $dirs) { if ($d -and $c.Contains($d)) { $q += [int]$p.ProcessId } } }`,
     '$ids = @(); while ($q.Count) { $x = $q[0]; $q = @($q | Select-Object -Skip 1); if ($ids -contains $x) { continue }; $ids += $x; if ($kids[$x]) { $q += $kids[$x] } }',
-    // only tighten: a process already held to fewer cores (a test, a person's own choice) is left alone
-    `foreach ($i in ($ids | Select-Object -Unique)) { if ($i -eq ${pid}) { continue }; try { $g = Get-Process -Id $i -ErrorAction Stop; if (($g.ProcessorAffinity.ToInt64() -bor ${mask}) -ne ${mask}) { $g.ProcessorAffinity = [IntPtr]${mask}; $g.PriorityClass = 'BelowNormal' } } catch {} }`,
+    // only tighten: a process already held to fewer cores (a test, a person's own choice) is left alone.
+    // A browser only gets lowered priority: changing a running Chromium's core set made it leak (~70 MB/s,
+    // 35 GB in one v-sim-v2 app check, until the machine ran out of memory).
+    `foreach ($i in ($ids | Select-Object -Unique)) { if ($i -eq ${pid}) { continue }; try { $g = Get-Process -Id $i -ErrorAction Stop; if ($g.ProcessName -match '${BROWSER_NAMES}') { if ($g.PriorityClass -notin 'BelowNormal','Idle') { $g.PriorityClass = 'BelowNormal' } } elseif (($g.ProcessorAffinity.ToInt64() -bor ${mask}) -ne ${mask}) { $g.ProcessorAffinity = [IntPtr]${mask}; $g.PriorityClass = 'BelowNormal' } } catch {} }`,
   ].join('\n');
   spawnSync('powershell', ['-NoProfile', '-Command', script], { stdio: 'ignore' });
 }

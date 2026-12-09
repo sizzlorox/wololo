@@ -1,11 +1,10 @@
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { constants, getPriority, setPriority, tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { killTree, onPath } from '../../../core/exec.js';
 import { spawn, spawnSync } from '../../../core/proc.js';
 import { tail } from '../../../core/text.js';
-import { affinityOf, cpuMask, throttle } from '../../../core/throttle.js';
 import { blankness } from './png.js';
 import { shotPath, sleep, startApp } from './run.js';
 
@@ -61,6 +60,16 @@ export function browsers() {
   return [...new Set([...(preferred ? [preferred] : []), ...installed])];
 }
 
+/** Put a running browser below normal priority (never its core set); false where it refuses. @param {number} pid */
+function lowered(pid) {
+  try {
+    setPriority(pid, constants.priority.PRIORITY_BELOW_NORMAL);
+    return getPriority(pid) >= constants.priority.PRIORITY_BELOW_NORMAL;
+  } catch {
+    return false;
+  }
+}
+
 /** Playwright's headless Chromium builds on this machine, newest first (Windows). */
 function playwrightShells() {
   const root = process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'ms-playwright') : '';
@@ -82,10 +91,12 @@ export async function openBrowser() {
   if (!list.length) throw new Error('no browser');
   const n = Number(process.env.WOLOLO_CPUS);
   if (n && process.platform === 'win32')
-    // installed Chrome, Edge and Brave all deny it; Playwright's own headless Chromium takes it
+    // Chromium resets its core set at start, and changing it afterwards made it leak (35 GB): below-
+    // normal priority is what keeps it behind the person's own apps. The first that takes that wins;
+    // installed Brave raises its own and refuses being lowered, so it is passed over.
     for (const bin of [...playwrightShells(), ...list]) {
       const b = await launch(bin);
-      if (b.pid && affinityOf(b.pid) === cpuMask(n)) return b;
+      if (b.pid && lowered(b.pid)) return b;
       await b.stop();
     }
   return launch(list[0]);
@@ -182,8 +193,9 @@ export async function launch(bin) {
   const control = await connect(version.webSocketDebuggerUrl);
   /** @type {number | undefined} */
   const pid = (await control.send('SystemInfo.getProcessInfo').catch(() => null))?.processInfo?.find((/** @type {any} */ p) => p.type === 'browser')?.id ?? child.pid;
-  // inside a capped run: Brave's browser process starts on every core whatever its parent had (10-11 in use)
-  if (pid && process.env.WOLOLO_CPUS) throttle(pid, Number(process.env.WOLOLO_CPUS));
+  // never change a running browser's core set or priority: re-capping one (in-process SwiftShader) made
+  // v-sim-v2's page grow ~70 MB/s, 35 GB in one app check, until the machine ran out of memory. Started
+  // from the capped run it inherits the cap; one that does not (Brave) is not used (openBrowser).
   return {
     ws: /** @type {string} */ (page.webSocketDebuggerUrl),
     pid,
