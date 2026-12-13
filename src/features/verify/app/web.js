@@ -7,6 +7,8 @@ import { spawn, spawnSync } from '../../../core/proc.js';
 import { tail } from '../../../core/text.js';
 import { blankness } from './png.js';
 import { shotPath, sleep, startApp } from './run.js';
+import { browserTurn } from './turn.js';
+import { statePath } from '../../../core/state.js';
 
 /**
  * Opening a url: a headless Chrome or Edge (already installed, driven over the DevTools protocol;
@@ -265,12 +267,16 @@ export async function runWeb(check, where) {
   const problems = [];
   let server;
   let browser;
+  /** @type {(() => void) | undefined} */
+  let handOn;
   try {
     if (check.start) {
       server = startApp(check.start, where.cwd);
       const up = await Promise.race([reachable(url, check.readyMs ?? 90_000), server.exited.then(() => false)]);
       if (!up) return { ok: false, problems: [server.exit() !== null ? `\`${check.start}\` exited (${server.exit()}) before ${url} answered:\n${tail(server.output(), 20)}` : `the app never answered at ${url} after \`${check.start}\``] };
     }
+    // one browser check at a time across the run (each renders on ~10 cores): see turn.js
+    handOn = await browserTurn(statePath(where.root));
     browser = await openBrowser();
     const cdp = await connect(browser.ws);
     /** @type {Map<string, string>} */
@@ -340,6 +346,7 @@ export async function runWeb(check, where) {
     return { ok: false, problems: [...problems, `could not open the app: ${/** @type {Error} */ (e).message}`] };
   } finally {
     await browser?.stop();
+    handOn?.();
     server?.stop();
   }
 }
