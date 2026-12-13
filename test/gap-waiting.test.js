@@ -16,6 +16,16 @@ test('when every unfinished step waits on a person, the rest of the goal still g
   assert.equal(onlyWaiting([t('a', 'done')]), undefined, 'nothing waits');
 });
 
+test('a step that can only start after one waiting on a person is waiting too', () => {
+  // v-sim-v2 run 32: gap review 1 added "replace the stand-ins once credits return" after the blocked art
+  // step; that todo step could never start, and it stopped gap review 2 with 75/77 landed
+  const art = t('art', 'blocked', { blockedOn: 'human' });
+  const after = t('after', 'todo', { deps: ['art'] });
+  const later = t('later', 'todo', { deps: ['after'] });
+  assert.deepEqual(onlyWaiting([t('a', 'done'), art, after, later]), [art, after, later]);
+  assert.equal(onlyWaiting([art, t('b', 'todo', { deps: ['a'] }), t('a', 'done')]), undefined, 'its dep is done: it can run');
+});
+
 test('the gap reviewer judges a watched sequence of frames against the behaviour the goal describes', () => {
   // v-sim-v2: villagers looked static and nothing like the brief's town going about its work; stills passed
   const shots = ['shots/app.png', 'shots/app-t5s.png', 'shots/app-t10s.png'];

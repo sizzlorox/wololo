@@ -101,7 +101,16 @@ export async function reviewGaps(ctx, agent, group, round) {
  */
 export function onlyWaiting(tasks) {
   const open = tasks.filter((t) => t.status !== 'done');
-  return open.length && open.every((t) => t.status === 'blocked' && t.blockedOn === 'human') ? open : undefined;
+  const byId = new Map(open.map((t) => [t.id, t]));
+  // waiting: blocked on a person, or only startable after a step that is (one added after the blocked step)
+  /** @type {(t: import('../board/store.js').Task, seen?: Set<string>) => boolean} */
+  const waits = (t, seen = new Set()) => {
+    if (t.status === 'blocked' && t.blockedOn === 'human') return true;
+    if (t.status !== 'todo' || seen.has(t.id)) return false;
+    seen.add(t.id);
+    return (t.deps ?? []).some((d) => { const dep = byId.get(d); return dep !== undefined && waits(dep, seen); });
+  };
+  return open.length && open.every((t) => waits(t)) ? open : undefined;
 }
 
 /**
