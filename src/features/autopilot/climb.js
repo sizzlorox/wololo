@@ -8,7 +8,7 @@ import { recordEvent, statePath } from '../../core/state.js';
 import { runGate } from '../gate/command.js';
 import { loadRubric, runScore } from '../score/command.js';
 import { largeSteps } from '../verify/command.js';
-import { largeLine } from './prompts.js';
+import { largeLine, watched } from './prompts.js';
 import { snapshot } from '../../core/repos.js';
 import { protectedHere } from './branch.js';
 
@@ -16,9 +16,6 @@ import { protectedHere } from './branch.js';
 // v-sim-v2: every round from 0.9 or above was undone (the judge scored the same work 0.946 and
 // 0.905), every kept round started below it. Past this, an improver chases the judge's noise.
 const TARGET = 0.9;
-
-/** How to read a pair of screenshots taken seconds apart (`<name>.png`, `<name>-later.png`). */
-export const MOTION = 'A file ending in -later.png is the same view some seconds after the one without it. Compare each pair: what should move or progress (characters walking somewhere, work finishing, time passing) must visibly change between them. Something animating in place without getting anywhere, or a character stuck on the same task, is a defect, even if each picture looks fine on its own.';
 
 /**
  * @param {string} bin @param {string} goal @param {string} base
@@ -36,7 +33,7 @@ export function judgePrompt(bin, goal, base, questions, path, shots = []) {
     `The change: ${diffHint(base)} (its commits plus the working tree).`,
     '',
     ...(shots.length
-      ? ['What the app showed when wololo opened it (screenshots, or terminal text). Open each file and look at it as the person using the app would; placeholder, broken, missing or blank visuals mean the step is not done:', ...shots.map((s) => `- ${s}`), ...(shots.some((s) => /-later\.png$/.test(s)) ? [MOTION] : []), '']
+      ? ['What the app showed when wololo opened it (screenshots, or terminal text). Open each file and look at it as the person using the app would; placeholder, broken, missing or blank visuals mean the step is not done:', ...shots.map((s) => `- ${s}`), ...watched(shots), '']
       : []),
     'Questions:',
     ...questions.map((q) => `- ${q.id}: ${q.question ?? q.id}`),

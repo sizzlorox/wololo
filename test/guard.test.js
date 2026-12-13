@@ -61,7 +61,7 @@ test('compare: an app step made stricter or given more time is not a weakening; 
   const locked = { ...empty, steps: { app: app(base) } };
   const weaker = (/** @type {any} */ a) => compare(locked, { ...locked, steps: { app: app(a) } }).weakened;
   assert.deepEqual(weaker({ ...base, expect: 'canvas' }), [], 'an expect added');
-  assert.deepEqual(weaker({ ...base, waitMs: 9000, settleMs: 90000, laterMs: 10000, readyMs: 120000 }), [], 'more time to look');
+  assert.deepEqual(weaker({ ...base, waitMs: 9000, settleMs: 90000, watchMs: 60000, frames: 12, readyMs: 120000 }), [], 'more time to look');
   assert.equal(weaker({ ...base, url: 'http://localhost:5199/about' }).length, 1, 'another page');
   assert.equal(weaker({ ...base, start: 'echo up' }).length, 1, 'another server');
   assert.equal(weaker({ ...base, allow: ['TypeError'] }).length, 1, 'errors ignored');

@@ -145,21 +145,23 @@ test('a page that takes seconds to draw (a dev server compiling, data loading) i
   // a user's work project: its pages took ~12s to finish loading, and the check, looking once after a
   // fixed 3s, failed every time
   page('slow.html', `<div id="app"></div><script>setTimeout(()=>{document.getElementById('app').innerHTML='<canvas width="200" height="100"></canvas>';const g=document.querySelector('canvas').getContext('2d');['#fff','#0a0','#00c','#fc0'].forEach((c,i)=>{g.fillStyle=c;g.fillRect(i*50,0,50,100)})},8000)</script>`);
-  const r = await runAppCheck({ url: 'slow.html', expect: 'canvas', laterMs: 0 }, where('slow'));
+  const r = await runAppCheck({ url: 'slow.html', expect: 'canvas', watchMs: 0 }, where('slow'));
   assert.deepEqual(r.problems, []);
   page('never.html', '<div id="app">loading…</div>');
-  assert.match((await runAppCheck({ url: 'never.html', expect: 'canvas', laterMs: 0, waitMs: 300, settleMs: 3000 }, where('never'))).problems.join(), /nothing matches "canvas"/, 'one that never draws still fails, once the wait is up');
+  assert.match((await runAppCheck({ url: 'never.html', expect: 'canvas', watchMs: 0, waitMs: 300, settleMs: 3000 }, where('never'))).problems.join(), /nothing matches "canvas"/, 'one that never draws still fails, once the wait is up');
 });
 
-test('a drawn app is looked at twice, some seconds apart, so what should move can be seen to move', { skip: !findBrowser() && 'no browser installed', timeout: 180_000 }, async () => {
-  // v-sim-v2: animals walked in place for days and villagers hammered at nothing; one screenshot showed
-  // neither, so no judge or gap reviewer could see it
+test('a drawn app is watched: frames spread over a stretch of time, so judges see behaviour, not a still', { skip: !findBrowser() && 'no browser installed', timeout: 180_000 }, async () => {
+  // v-sim-v2: villagers looked static and nothing like the brief's town going about its work; one or two
+  // stills cannot show that, so no judge or gap reviewer ever said so
   page('moving.html', `<canvas width="200" height="100"></canvas><script>const g=document.querySelector('canvas').getContext('2d');let x=0;setInterval(()=>{['#fff','#0a0','#00c','#fc0'].forEach((c,i)=>{g.fillStyle=c;g.fillRect(i*50,0,50,100)});g.fillStyle='#c00';g.fillRect(x%150,25,50,50);x+=25},100)</script>`);
-  const r = await runAppCheck({ url: 'moving.html', expect: 'canvas', waitMs: 300, laterMs: 1500 }, where('moving'));
+  const r = await runAppCheck({ url: 'moving.html', expect: 'canvas', waitMs: 300, watchMs: 3000, frames: 3 }, where('moving'));
   assert.deepEqual(r.problems, []);
-  const later = r.screenshot?.replace(/\.png$/, '-later.png');
-  assert.ok(later && existsSync(later), 'a second frame is kept next to the first');
-  assert.notDeepEqual(readFileSync(later), readFileSync(/** @type {string} */ (r.screenshot)), 'and shows the later moment');
+  const shot = /** @type {string} */ (r.screenshot);
+  const seq = [1, 2, 3].map((s) => shot.replace(/\.png$/, `-t${s}s.png`));
+  assert.ok(seq.every((f) => existsSync(f)), `frames at 1s, 2s and 3s are kept next to the first: ${seq.join(', ')}`);
+  assert.notDeepEqual(readFileSync(seq[2]), readFileSync(shot), 'and show later moments');
+  assert.deepEqual(r.frames, seq, 'the result lists them, in order');
 });
 
 test('web apps: a page that draws passes with a screenshot; blank, broken assets, errors and missing elements fail', { timeout: 180_000 }, async () => {

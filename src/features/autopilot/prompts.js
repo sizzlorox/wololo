@@ -126,6 +126,19 @@ export function largeLine(bin, large) {
 }
 
 /**
+ * How to read a watched app (`<name>.png`, then `<name>-t<N>s.png` frames N seconds later): judge the
+ * behaviour across the sequence against what the goal describes, not each still on its own. v-sim-v2:
+ * its villagers looked static and nothing like the brief's town going about its work; every still passed.
+ * @param {string[]} shots
+ */
+export function watched(shots) {
+  if (!shots.some((s) => /-t\d+s\.png$/.test(s))) return [];
+  return [
+    'Files ending in -t<N>s.png are the same view N seconds after the file without the suffix: together they are a watched sequence. Judge the behaviour across it as the person watching the app would, against what the goal and the docs it points at describe (who does what, how things move, how work gets done). Activity the goal describes that does not show across the frames is a defect: a scene that barely changes, characters standing around or animating in place, work that never visibly progresses. Say what the goal describes and what the frames show.',
+  ];
+}
+
+/**
  * @param {string} bin
  * @param {string} goal
  * @param {string} planPath
@@ -192,7 +205,7 @@ export function gapReviewPrompt(bin, goal, done, markers, gapsPath, opts) {
       ? [
           'What the app showed in the last gate (open and look at each, as the person using it would):',
           ...opts.shots.map((s) => `- ${s}`),
-          ...(opts.shots.some((s) => /-later\.png$/.test(s)) ? ['A file ending in -later.png is the same view some seconds later: what should move or progress must visibly change between the two; animating in place, or a character stuck on one task, is a gap.'] : []),
+          ...watched(opts.shots),
           'Also run the app and watch it over time (game days, not one frame): things the goal says happen must happen, not just appear in a still.',
           '',
         ]

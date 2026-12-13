@@ -153,7 +153,7 @@ export function contractOf(ctx, base) {
 }
 
 /** Settings that only give an app check more time to look: changing them weakens nothing. */
-const APP_TIMING = new Set(['waitMs', 'settleMs', 'laterMs', 'readyMs']);
+const APP_TIMING = new Set(['waitMs', 'settleMs', 'watchMs', 'frames', 'readyMs']);
 
 /**
  * An app step changed only by gaining an `expect` or different timing: it checks the same thing, at

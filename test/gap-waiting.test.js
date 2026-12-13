@@ -16,18 +16,22 @@ test('when every unfinished step waits on a person, the rest of the goal still g
   assert.equal(onlyWaiting([t('a', 'done')]), undefined, 'nothing waits');
 });
 
-test('the gap reviewer looks at the app over time: a pair of frames, and watching it run', () => {
-  // v-sim-v2: animals walked in place for days, villagers hammered at nothing; no reviewer saw it
-  const p = gapReviewPrompt('wololo', 'goal', [], [], 'gaps.json', { maxTasks: 5, shots: ['shots/app.png', 'shots/app-later.png'] });
-  assert.match(p, /- shots\/app-later\.png/);
-  assert.match(p, /-later\.png is the same view some seconds later.*animating in place/);
+test('the gap reviewer judges a watched sequence of frames against the behaviour the goal describes', () => {
+  // v-sim-v2: villagers looked static and nothing like the brief's town going about its work; stills passed
+  const shots = ['shots/app.png', 'shots/app-t5s.png', 'shots/app-t10s.png'];
+  const p = gapReviewPrompt('wololo', 'goal', [], [], 'gaps.json', { maxTasks: 5, shots });
+  assert.match(p, /- shots\/app-t10s\.png/);
+  assert.match(p, /-t<N>s\.png are the same view N seconds after.*watched sequence/);
+  assert.match(p, /against what the goal and the docs it points at describe.*standing around or animating in place/);
   assert.match(p, /watch it over time/);
   assert.doesNotMatch(gapReviewPrompt('wololo', 'goal', [], [], 'gaps.json', { maxTasks: 5 }), /watch it over time/, 'no app, no app instructions');
+  assert.doesNotMatch(gapReviewPrompt('wololo', 'goal', [], [], 'gaps.json', { maxTasks: 5, shots: ['shots/app.png'] }), /watched sequence/, 'a single still: no sequence instructions');
 });
 
-test('the judge compares a pair of frames for what should move', async () => {
-  const { MOTION } = await import('../src/features/autopilot/climb.js');
-  assert.match(MOTION, /animating in place/);
+test('the judge gets the same sequence instructions', async () => {
+  const { judgePrompt } = await import('../src/features/autopilot/climb.js');
+  const p = judgePrompt('wololo', 'goal', 'base', [{ id: 'looks' }], 'judge.json', ['shots/app.png', 'shots/app-t5s.png']);
+  assert.match(p, /watched sequence/);
 });
 
 test('the gap reviewer is told what waits on a person, so it does not queue it again', () => {

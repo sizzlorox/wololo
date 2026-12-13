@@ -320,15 +320,21 @@ export async function runWeb(check, where) {
       const b = blankness(png, box);
       if (b?.blank) problems.push(`"${selector}" is blank (one colour covers ${Math.round(b.share * 100)}% of it): nothing was drawn`);
     }
-    // a drawn app (a canvas: a game, a sim) again some seconds later, so judges can see whether what
-    // should move moves. v-sim-v2: animals walked in place for days; one screenshot never showed it.
-    const later = check.laterMs ?? (/canvas/.test(selector) ? 10_000 : 0);
-    if (later > 0) {
-      await sleep(later);
-      writeFileSync(file.replace(/\.png$/, '-later.png'), Buffer.from((await cdp.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+    // a drawn app (a canvas: a game, a sim) is watched: frames spread over watchMs, kept as
+    // <name>-t<N>s.png, so judges see behaviour over time, not a still. v-sim-v2: animals walked in
+    // place, then villagers looked static and nothing like the brief; stills never showed either.
+    const watchMs = check.watchMs ?? (/canvas/.test(selector) ? 30_000 : 0);
+    const count = watchMs > 0 ? Math.max(1, check.frames ?? 6) : 0;
+    /** @type {string[]} */
+    const frames = [];
+    for (let i = 1; i <= count; i++) {
+      await sleep(watchMs / count);
+      const at = shotPath(where, 'png').replace(/\.png$/, `-t${Math.round((i * watchMs) / count / 1000)}s.png`);
+      writeFileSync(at, Buffer.from((await cdp.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+      frames.push(at);
     }
     cdp.close();
-    return { ok: problems.length === 0, problems, screenshot: file };
+    return { ok: problems.length === 0, problems, screenshot: file, ...(frames.length ? { frames } : {}) };
   } catch (e) {
     return { ok: false, problems: [...problems, `could not open the app: ${/** @type {Error} */ (e).message}`] };
   } finally {
