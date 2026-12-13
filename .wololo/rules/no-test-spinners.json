@@ -1,0 +1,13 @@
+{
+  "id": "no-test-spinners",
+  "kind": "forbid",
+  "severity": "error",
+  "files": ["test/**/*.js"],
+  "pattern": "(?:for\\s*\\(\\s*;\\s*;\\s*\\)|while\\s*\\((?:true|Date\\.now\\(\\)[^\\n]*)\\))\\s*\\{\\s*\\}",
+  "why": "CPU spinners compete with the user's applications and can outlive a cancelled test.",
+  "fix": "Inject process CPU readings and use a sleeping child.",
+  "examples": {
+    "bad": [{"path":"test/x.js","content":"for(;;){}"},{"path":"test/x.js","content":"while (Date.now() < end) {}"}],
+    "good": [{"path":"test/x.js","content":"setTimeout(done, 100)"}]
+  }
+}

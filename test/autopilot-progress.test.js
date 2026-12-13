@@ -139,12 +139,13 @@ const fs = require('node:fs');
 const { spawn } = require('node:child_process');
 const prompt = process.argv[2];
 if (prompt.includes('You are the builder')) {
-  const c = spawn(process.execPath, ['-e', 'const end = Date.now() + 6000; while (Date.now() < end) {}'], { stdio: 'ignore' });
+  const c = spawn(process.execPath, ['-e', 'setTimeout(()=>{},6000) /* wololo-simulated-cpu */'], { stdio: 'ignore' });
   c.on('close', () => { fs.writeFileSync('alpha.js', 'export const alpha = 1;\\n'); process.exit(0); });
 }`;
   writeFileSync(join(scratch, 'agent.cjs'), sim);
   setup({ stallMinutes: 0.02, stuckAfter: 1, verifiers: 0 });
-  const r = wololo(['autopilot', '--goal', 'Add alpha', '--verifiers', '0']);
+  const preload = new URL('./helpers/cpu-samples.js', import.meta.url).href;
+  const r = wololo(['autopilot', '--goal', 'Add alpha', '--verifiers', '0'], undefined, ['--import', preload]);
   assert.doesNotMatch(r.err, /stalled/, r.err);
   assert.equal(r.code, 0, r.out + r.err);
 });
