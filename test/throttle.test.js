@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { constants, getPriority } from 'node:os';
+import { availableParallelism, constants, getPriority } from 'node:os';
 import { test } from 'node:test';
-import { cpuMask, throttle } from '../src/core/throttle.js';
+import { affinityOf, cpuMask, throttle } from '../src/core/throttle.js';
 
 // v-sim-v2: an agent ran a balance sim with --jobs 20 next to vitest and pegged all 24 cores while
 // the person was gaming. Everything an autopilot starts inherits its priority and core set.
@@ -145,12 +145,14 @@ test('a throttled process runs below normal, and what it starts after inherits t
   try {
     throttle(/** @type {number} */ (p.pid), 2);
     assert.ok(getPriority(/** @type {number} */ (p.pid)) >= constants.priority.PRIORITY_BELOW_NORMAL, 'below normal');
+    const expectedMask = availableParallelism() === 1 ? 0x1 : 0x3;
+    if (process.platform === 'win32') assert.equal(affinityOf(/** @type {number} */ (p.pid)), expectedMask, 'parent respects the available core count');
     p.stdin.write('go\n');
     const child = await new Promise((resolve) => p.stdout.once('data', (d) => resolve(Number(String(d).trim()))));
     assert.ok(getPriority(/** @type {number} */ (child)) >= constants.priority.PRIORITY_BELOW_NORMAL, 'its child too');
     if (process.platform === 'win32') {
       const mask = spawnSync('powershell', ['-NoProfile', '-Command', `(Get-Process -Id ${child}).ProcessorAffinity.ToInt64()`], { encoding: 'utf8' }).stdout.trim();
-      assert.equal(Number(mask), 0x3, 'and its core set');
+      assert.equal(Number(mask), expectedMask, 'and its core set');
     }
     process.kill(/** @type {number} */ (child));
   } finally {
