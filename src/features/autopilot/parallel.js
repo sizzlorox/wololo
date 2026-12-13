@@ -6,8 +6,8 @@ import { git, gitOut } from '../../core/git.js';
 import { heads, listRepos, repoDir, resetTo } from '../../core/repos.js';
 import { refreshConfig } from './adopt.js';
 import { mirrorWorkspace } from './mirror.js';
-import { removeWorktree } from '../../core/worktree.js';
-import { closeSync, existsSync, mkdirSync, openSync, symlinkSync, writeFileSync } from 'node:fs';
+import { removeWorktree, shareDeps } from '../../core/worktree.js';
+import { closeSync, existsSync, mkdirSync, openSync, writeFileSync } from 'node:fs';
 import { quickStops } from './respawn.js';
 import { basename, dirname, join } from 'node:path';
 import { CONFIG_FILE, recordEvent, statePath } from '../../core/state.js';
@@ -180,8 +180,7 @@ export async function runParallel(ctx, group, opts) {
         return;
       }
       // Installed dependencies are not in git: share them instead of reinstalling per worktree.
-      const deps = join(repoDir(root, r), 'node_modules');
-      if (existsSync(deps) && !existsSync(join(w, 'node_modules'))) symlinkSync(deps, join(w, 'node_modules'), 'junction');
+      shareDeps(join(repoDir(root, r), 'node_modules'), w);
     }
     if (repos[0] !== '.') mirrorWorkspace(root, dir, repos);
     if (t.status === 'claimed') unlock(root, t.id);
