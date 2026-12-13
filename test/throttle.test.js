@@ -34,6 +34,22 @@ test('agents are told the cores they really have: the OS still reports all of th
   }
 });
 
+test('a separate live process tree sharing a cap stays untouched', { skip: process.platform !== 'win32', timeout: 120_000 }, async () => {
+  const { enforce } = await import('../src/core/throttle.js');
+  const parent = spawn(process.execPath, ['-e', "const child=require('child_process').spawn(process.execPath,['-e','setTimeout(()=>{},60000)'],{stdio:'ignore'});console.log(child.pid)"], { stdio: ['ignore', 'pipe', 'ignore'] });
+  const child = await new Promise((resolve) => parent.stdout.once('data', d => resolve(Number(String(d).trim()))));
+  try {
+    spawnSync('powershell', ['-NoProfile', '-Command', `$p = Get-Process -Id ${parent.pid}; $p.ProcessorAffinity = [IntPtr]3; $p.PriorityClass = 'BelowNormal'; (Get-Process -Id ${child}).ProcessorAffinity = [IntPtr]7`]);
+    assert.equal(affinityOf(child), 7);
+    // An unrelated keeper with no descendants must leave this live family alone.
+    enforce(-1, 2, []);
+    assert.equal(affinityOf(child), 7);
+  } finally {
+    process.kill(child);
+    parent.kill();
+  }
+});
+
 test('a process that dropped the cap (Chromium starts its children with a fresh core set) is put back', { skip: process.platform !== 'win32', timeout: 120_000 }, async () => {
   // v-sim-v2: a Playwright chrome-headless-shell child ran on all 24 cores, using 16, under a capped run
   const { enforce } = await import('../src/core/throttle.js');

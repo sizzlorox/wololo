@@ -110,10 +110,11 @@ if (prompt.includes('You are the planner')) {
 
 test('a builder that runs out of time does not land its task on a green gate: a fresh builder continues it', () => {
   writeFileSync(join(scratch, 'agent.cjs'), HALF_DONE_AGENT('finish'));
-  setup({ agentTimeoutMinutes: 0.03, verifiers: 0 });
+  // The first attempt waits indefinitely. Give both real Git commits time on one core.
+  setup({ agentTimeoutMinutes: 0.2, verifiers: 0 });
   const r = wololo(['autopilot', '--goal', 'Add part 1 and part 2', '--verifiers', '0']);
   assert.equal(r.code, 0, r.out + r.err);
-  assert.match(r.err, /builder did not finish \(timed out after 0\.03m\); a fresh builder continues it \(1\/2\)/);
+  assert.match(r.err, /builder did not finish \(timed out after 0\.2m\); a fresh builder continues it \(1\/2\)/);
   const builders = prompts().filter((p) => p.includes('You are the builder'));
   assert.equal(builders.length, 2);
   assert.match(builders[1], /did not finish[\s\S]*feat: part 1/, 'the next builder is told what already landed');
