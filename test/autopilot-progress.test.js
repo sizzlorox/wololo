@@ -5,6 +5,23 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { GREENFIELD_AGENT, prompts, repo, scratch, setup, wololo } from './helpers/autopilot-fixture.js';
 
+for (const role of ['builder', 'verifier']) {
+  test(`a blocked ${role} exiting zero cannot land on a green baseline`, () => {
+    writeFileSync(join(scratch, 'agent.cjs'), `
+      if (process.argv[2].includes('You are ${role === 'builder' ? 'the builder' : 'a verifier'}')) {
+        if ('${role}' === 'builder') {
+          console.error('helper_unknown_error: setup refresh had errors');
+          console.log('Blocked before implementation. No changes made.');
+        } else console.log('WOLOLO_BLOCKED: cannot access the workspace');
+      }
+    `);
+    setup({ verifiers: 1 });
+    const r = wololo(['autopilot', '--goal', 'Add alpha', '--max', '1']);
+    assert.equal(r.code, 1, r.out + r.err);
+    assert.match(r.out + r.err, role === 'builder' ? /builder blocked: sandbox setup failed/ : /verifier blocked: cannot access the workspace/);
+  });
+}
+
 test('a hung agent is killed (with its children) after autopilot.agentTimeoutMinutes, and the loop moves on', () => {
   const hang = `
 const { spawn } = require('node:child_process');

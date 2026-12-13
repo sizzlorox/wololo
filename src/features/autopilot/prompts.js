@@ -36,6 +36,7 @@ export function fixerPrompt(bin, failures, opts = {}) {
 export function verifierPrompt(bin, focus, base, opts = {}) {
   return [
     `You are a verifier agent. Fuzz the current change with a focus on: ${focus}.`,
+    'If unable to perform verification, start your final answer with WOLOLO_BLOCKED: followed by the reason.',
     // Without a base, "the current change" reads as the latest commit, which is the previous verifier's fix:
     // each verifier then fuzzes that fix deeper and the loop never converges.
     ...(base ? [`The change is the whole task: ${diffHint(base)} (its commits plus the working tree), not just the latest commit.`] : []),
@@ -80,6 +81,7 @@ export function builderPrompt(bin, goal, opts = {}) {
   const r = opts.resume;
   return [
     'You are the builder in an autopilot loop.',
+    'If unable to implement or verify the task, start your final answer with WOLOLO_BLOCKED: followed by the reason.',
     ...(h
       ? [
           '',
