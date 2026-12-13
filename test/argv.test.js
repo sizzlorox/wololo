@@ -6,6 +6,11 @@ import { test } from 'node:test';
 import { defaultConfig } from '../src/core/config.js';
 import { agentArgv } from '../src/features/autopilot/argv.js';
 
+test('Codex exec requests workspace writes with supported sandbox flags', () => {
+  assert.deepEqual(agentArgv(defaultConfig('/tmp/x'), 'codex', 'build it'),
+    ['codex', 'exec', '--sandbox', 'workspace-write', 'build it']);
+});
+
 /** @param {Record<string, string>} [models] */
 const config = (models) => {
   const c = defaultConfig('/tmp/x');
