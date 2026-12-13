@@ -170,16 +170,17 @@ test('web apps: a page that draws passes with a screenshot; blank, broken assets
     assert.match(r.problems.join(), /no Chrome, Chromium or Edge found/, 'without a browser the check fails loudly, never passes silently');
     return;
   }
-  const good = await runAppCheck({ url: 'good.html', expect: 'canvas', waitMs: 300 }, where('good'));
+  // these check opening and judging, not watching (its own test above): watchMs 0
+  const good = await runAppCheck({ url: 'good.html', expect: 'canvas', waitMs: 300, watchMs: 0 }, where('good'));
   assert.deepEqual(good.problems, []);
   assert.ok(good.screenshot && existsSync(good.screenshot) && statSync(good.screenshot).size > 1000, 'a real screenshot is kept');
-  assert.deepEqual((await runAppCheck({ url: 'webgl.html', expect: 'canvas', waitMs: 500 }, where('webgl'))).problems, [], 'WebGL draws headless too (a game renderer)');
+  assert.deepEqual((await runAppCheck({ url: 'webgl.html', expect: 'canvas', waitMs: 500, watchMs: 0 }, where('webgl'))).problems, [], 'WebGL draws headless too (a game renderer)');
   // pages meant to fail: a short settleMs, or each waits the default minute for a drawing that never comes
   assert.match((await runAppCheck({ url: 'blank.html', expect: 'canvas', waitMs: 300, settleMs: 1000 }, where('blank'))).problems.join('\n'), /"canvas" is blank/);
   assert.match((await runAppCheck({ url: 'broken-asset.html', expect: 'canvas', waitMs: 300 }, where('asset'))).problems.join('\n'), /villager\.png/, 'an asset that fails to load is named');
   assert.match((await runAppCheck({ url: 'throws.html', expect: 'canvas', waitMs: 300, settleMs: 1000 }, where('throws'))).problems.join('\n'), /uncaught: ReferenceError: undefinedRenderer/);
   assert.match((await runAppCheck({ url: 'no-canvas.html', expect: 'canvas', waitMs: 300, settleMs: 1000 }, where('missing'))).problems.join('\n'), /nothing matches "canvas"/);
-  assert.deepEqual((await runAppCheck({ url: 'broken-asset.html', expect: 'canvas', waitMs: 300, allow: ['villager.png'] }, where('allowed'))).problems, [], 'allow ignores a known problem');
+  assert.deepEqual((await runAppCheck({ url: 'broken-asset.html', expect: 'canvas', waitMs: 300, watchMs: 0, allow: ['villager.png'] }, where('allowed'))).problems, [], 'allow ignores a known problem');
 });
 
 test('web apps: the app is started first; a 404 from it fails, and a server that dies says so', { timeout: 180_000 }, async () => {
@@ -190,7 +191,7 @@ test('web apps: the app is started first; a 404 from it fails, and a server that
 createServer((q, s) => { try { s.end(readFileSync('.' + (q.url === '/' ? '/good.html' : q.url))); } catch { s.statusCode = 404; s.end('no'); } }).listen(5291);`,
   );
   page('good-with-missing.html', `${draw2d}<script src="/main.js"></script>`);
-  assert.deepEqual((await runAppCheck({ start: 'node server.mjs', url: 'http://127.0.0.1:5291/', expect: 'canvas', waitMs: 300 }, where('served'))).problems, []);
+  assert.deepEqual((await runAppCheck({ start: 'node server.mjs', url: 'http://127.0.0.1:5291/', expect: 'canvas', waitMs: 300, watchMs: 0 }, where('served'))).problems, []);
   assert.match((await runAppCheck({ start: 'node server.mjs', url: 'http://127.0.0.1:5291/good-with-missing.html', expect: 'canvas', waitMs: 300 }, where('served-404'))).problems.join('\n'), /404 http:\/\/127\.0\.0\.1:5291\/main\.js/);
   assert.match((await runAppCheck({ start: 'node -e "process.exit(3)"', url: 'http://127.0.0.1:5292/', waitMs: 0 }, where('dies'))).problems.join('\n'), /exited \(3\) before/);
   assert.match((await runAppCheck({ start: 'node -e "setTimeout(() => {}, 1e6)"', url: 'http://127.0.0.1:5293/', waitMs: 0, readyMs: 1500 }, where('never'))).problems.join('\n'), /never answered/);
@@ -209,7 +210,7 @@ createServer((q, s) => {
   s.setHeader('content-type', 'text/html'); s.end(readFileSync('./good.html'));
 }).listen(5294);`,
   );
-  const check = { start: 'node redirect.mjs', expect: 'canvas', waitMs: 300 };
+  const check = { start: 'node redirect.mjs', expect: 'canvas', waitMs: 300, watchMs: 0 };
   const notFound = await runAppCheck({ ...check, url: 'http://127.0.0.1:5294/items/1' }, where('redirect-404'));
   assert.match(notFound.problems.join('\n'), /redirected from http:\/\/127\.0\.0\.1:5294\/items\/1 to http:\/\/127\.0\.0\.1:5294\/errors\/not-found/);
   assert.deepEqual((await runAppCheck({ ...check, url: 'http://127.0.0.1:5294/old' }, where('redirect-ok'))).problems, [], 'a redirect to a page that is not an error is fine');

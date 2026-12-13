@@ -323,7 +323,8 @@ export async function runWeb(check, where) {
     // a drawn app (a canvas: a game, a sim) is watched: frames spread over watchMs, kept as
     // <name>-t<N>s.png, so judges see behaviour over time, not a still. v-sim-v2: animals walked in
     // place, then villagers looked static and nothing like the brief; stills never showed either.
-    const watchMs = check.watchMs ?? (/canvas/.test(selector) ? 30_000 : 0);
+    // (not a page that already failed: frames add nothing to "it does not open")
+    const watchMs = problems.length ? 0 : (check.watchMs ?? (/canvas/.test(selector) ? 30_000 : 0));
     const count = watchMs > 0 ? Math.max(1, check.frames ?? 6) : 0;
     /** @type {string[]} */
     const frames = [];
