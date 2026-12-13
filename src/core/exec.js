@@ -137,15 +137,18 @@ function spawnCapture(file, args, opts) {
  */
 export function processes() {
   const win = process.platform === 'win32';
-  const out = win
-    ? spawnSync('powershell', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | % { "$($_.ProcessId) $($_.ParentProcessId) $($_.KernelModeTime + $_.UserModeTime) $($_.CreationDate.Ticks) $($_.CommandLine)" }'], { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 }).stdout
-    : spawnSync('ps', ['-A', '-ww', '-o', 'pid=,ppid=,time=,lstart=,args='], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).stdout;
+  const probe = win
+    ? spawnSync('powershell', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | % { "$($_.ProcessId) $($_.ParentProcessId) $($_.KernelModeTime + $_.UserModeTime) $($_.CreationDate.Ticks) $($_.CommandLine)" }'], { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 })
+    : spawnSync('ps', ['-A', '-ww', '-o', 'pid=,ppid=,time=,lstart=,args='], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  // The measurement process is itself a child. Its startup time is not agent progress.
+  const out = probe.stdout;
   // lstart is five words (Wed Dec  2 20:00:00 2026); the ticks one
   const startWords = win ? 1 : 5;
   // windows: 100ns units; ps: [[dd-]hh:]mm:ss
   const seconds = (/** @type {string} */ t) => (win ? Number(t) / 1e7 : t.split(/[-:]/).map(Number).reduce((s, n, i, a) => s + n * [86400, 3600, 60, 1].slice(-a.length)[i], 0)) || 0;
   return (out ?? '').split('\n').flatMap((line) => {
     const [p, pp, cpu, ...rest] = line.trim().split(/\s+/);
+    if (Number(p) === probe.pid) return [];
     return Number(p) ? [{ pid: Number(p), ppid: Number(pp), cpu: seconds(cpu ?? ''), started: rest.slice(0, startWords).join(' '), cmd: rest.slice(startWords).join(' ') }] : [];
   });
 }

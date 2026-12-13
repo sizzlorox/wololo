@@ -154,6 +154,16 @@ export async function connect(wsUrl) {
   };
 }
 
+/** @param {() => Promise<{type:string,webSocketDebuggerUrl?:string}[]>} list */
+export async function pageSocket(list, attempts = 50) {
+  for (let i = 0; i < attempts; i++) {
+    if (i) await sleep(100);
+    const url = (await list()).find(t => t.type === 'page' && t.webSocketDebuggerUrl)?.webSocketDebuggerUrl;
+    if (url) return url;
+  }
+  throw new Error('the browser opened no debuggable page');
+}
+
 /**
  * Start the browser headless with a fresh profile and return its DevTools page socket.
  * @param {string} bin
@@ -185,19 +195,21 @@ export async function launch(bin) {
     throw failed ?? new Error(`the browser did not start: ${err.slice(-300)}`);
   }
   const http = `http://127.0.0.1:${port}`;
-  const targets = /** @type {any[]} */ (await (await fetch(`${http}/json/list`)).json());
-  const page = targets.find((/** @type {any} */ t) => t.type === 'page');
   // The process wololo spawned may be a launcher that already exited (Edge 158's msedge.exe): ask the
   // browser itself for its process, so stop() can make sure that one is gone.
-  const version = /** @type {{ webSocketDebuggerUrl: string }} */ (await (await fetch(`${http}/json/version`)).json());
-  const control = await connect(version.webSocketDebuggerUrl);
+  const signal = AbortSignal.timeout(15000);
+  const control = await fetch(`${http}/json/version`, { signal })
+    .then(r => r.json()).then(v => {
+      if (!v || typeof v !== 'object' || !('webSocketDebuggerUrl' in v) || typeof v.webSocketDebuggerUrl !== 'string') throw new Error('missing browser socket');
+      return connect(v.webSocketDebuggerUrl);
+    })
+    .catch(e => { killTree(child.pid); throw e; });
   /** @type {number | undefined} */
   const pid = (await control.send('SystemInfo.getProcessInfo').catch(() => null))?.processInfo?.find((/** @type {any} */ p) => p.type === 'browser')?.id ?? child.pid;
   // never change a running browser's core set or priority: re-capping one (in-process SwiftShader) made
   // v-sim-v2's page grow ~70 MB/s, 35 GB in one app check, until the machine ran out of memory. Started
   // from the capped run it inherits the cap; one that does not (Brave) is not used (openBrowser).
-  return {
-    ws: /** @type {string} */ (page.webSocketDebuggerUrl),
+  const browser = {
     pid,
     /** The kinds of process the browser runs (browser, renderer, GPU, utility), from the browser itself. */
     processTypes: async () => /** @type {string[]} */ (((await control.send('SystemInfo.getProcessInfo').catch(() => null))?.processInfo ?? []).map((/** @type {any} */ p) => p.type)),
@@ -218,6 +230,16 @@ export async function launch(bin) {
       }
     },
   };
+  try {
+    const ws = await pageSocket(async () => {
+      const targets = await (await fetch(`${http}/json/list`, { signal })).json();
+      return Array.isArray(targets) ? targets : [];
+    });
+    return { ...browser, ws };
+  } catch (error) {
+    await browser.stop();
+    throw error;
+  }
 }
 
 /** @param {number | undefined} pid */

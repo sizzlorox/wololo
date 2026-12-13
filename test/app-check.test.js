@@ -8,6 +8,13 @@ import { kindOf, runAppCheck } from '../src/features/verify/app/index.js';
 import { blankness } from '../src/features/verify/app/png.js';
 import { chromiumFrom, findBrowser, launch } from '../src/features/verify/app/web.js';
 
+test('a browser may list targets before it has a debuggable page', async () => {
+  const { pageSocket } = await import('../src/features/verify/app/web.js');
+  const pages = [[], [{ type: 'page' }], [{ type: 'page', webSocketDebuggerUrl: 'ws://page' }]];
+  assert.equal(await pageSocket(async () => pages.shift() ?? []), 'ws://page');
+  await assert.rejects(pageSocket(async () => [], 1), /no debuggable page/);
+});
+
 test("the user's default browser is used when it speaks the DevTools protocol", () => {
   // Brave was the default, but wololo went for Edge because Chrome was not installed
   const yes = () => true;
