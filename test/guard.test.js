@@ -107,6 +107,40 @@ test('a file a step leaves out (--exclude, --ignore) is not part of the gate: ed
   rmSync(p.root, { recursive: true, force: true });
 });
 
+test('a file a step only checks exists (test -f) is guarded against deletion, not against edits', () => {
+  // v-sim-v2 run 34: a step added notes to docs/notes/banished.md, whose step only checked it exists, and
+  // the ratchet blocked it on a human as "part of the gate, was edited"
+  const p = project();
+  p.w('docs/notes.md', '# notes\n');
+  p.w('docs/b.md', '# b\n');
+  p.w('docs/c.md', '# c\n');
+  const steps = [
+    { name: 'notes', run: 'test -f docs/notes.md && [ -e "docs/notes.md" ]' },
+    { name: 'b', run: `node -e "require('fs').existsSync('docs/b.md') || process.exit(1)"` },
+    { name: 'c', run: 'powershell -c "if (!(Test-Path docs/c.md)) { exit 1 }"' },
+    { name: 'min', run: 'node verify.mjs' },
+  ];
+  p.w('wololo.config.json', JSON.stringify({ project: 'p', harnesses: [], ci: { provider: 'none', setup: [] }, verify: { steps } }));
+  const before = contractOf(p.ctx());
+  p.w('docs/b.md', '# b, grown\n');
+  p.w('docs/c.md', '# c, grown\n');
+  assert.deepEqual(compare(before, contractOf(p.ctx())).weakened, [], 'existsSync and Test-Path only check presence too');
+  const locked = contractOf(p.ctx());
+  p.w('docs/notes.md', '# notes\n\nmore, learned since\n');
+  assert.deepEqual(compare(locked, contractOf(p.ctx())).weakened, []);
+  // a lock taken before this hashed its content: any content now is fine, as long as the file is there
+  assert.deepEqual(compare({ ...locked, files: { ...locked.files, 'docs/notes.md': 'old-hash' } }, contractOf(p.ctx())).weakened, []);
+  rmSync(join(p.root, 'docs/notes.md'));
+  assert.match(compare(locked, contractOf(p.ctx())).weakened.join('\n'), /docs\/notes\.md, part of the gate, was deleted/);
+  // named any other way too (a script run on it), its content is the gate again
+  p.w('docs/notes.md', '# notes\n');
+  p.w('wololo.config.json', JSON.stringify({ project: 'p', harnesses: [], ci: { provider: 'none', setup: [] }, verify: { steps: [{ name: 'notes', run: 'test -f docs/notes.md && node verify.mjs docs/notes.md' }] } }));
+  const strict = contractOf(p.ctx());
+  p.w('docs/notes.md', '# changed\n');
+  assert.match(compare(strict, contractOf(p.ctx())).weakened.join('\n'), /docs\/notes\.md, part of the gate, was edited/);
+  rmSync(p.root, { recursive: true, force: true });
+});
+
 test('the ratchet: the first run locks, growth raises the lock, weakening fails until a human approves', () => {
   const p = project();
   assert.equal(ratchet(p.ctx()).ok, true, 'no lock yet: today is the baseline');

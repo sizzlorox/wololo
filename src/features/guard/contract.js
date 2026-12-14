@@ -133,9 +133,18 @@ export function contractOf(ctx, base) {
     const used = scriptsRun(run, scripts);
     for (const [name, cmd] of Object.entries(used)) c.scripts[`${key(join(s.cwd, 'package.json'))}#${name}`] = cmd;
     // files a command names (a verify script, a config passed with -c): editing one changes what the step checks
-    for (const cmd of [run, ...Object.values(used)])
+    for (const cmd of [run, ...Object.values(used)]) {
+      // a file only checked to exist (test -f x, [ -e x ], existsSync('x'), Test-Path x): its content checks
+      // nothing, so only its presence is guarded (v-sim-v2: adding to notes a step only checked exist needed
+      // a human's approval)
+      const exists = /(?:(?:\btest|\[)\s+-[ef]\s+|\bTest-Path\s+)("[^"]*"|'[^']*'|[^\s;&|\])]+)|\bexistsSync\(\s*("[^"]*"|'[^']*')\s*\)/g;
+      for (const m of cmd.matchAll(exists)) {
+        const rel = (m[1] ?? m[2]).replace(/^["']|["']$/g, '');
+        if ((sources.get(s.cwd) ?? source(s.cwd, undefined)).read(rel) !== undefined) c.files[key(join(s.cwd, rel))] ??= EXISTS;
+      }
       // a path a step leaves out (--exclude x, --ignore=x) is not one it runs
-      for (const t of cmd.replace(/--(?:exclude|ignore)(?:[\s=]+("[^"]*"|'[^']*'|\S+))/g, ' ').split(/[\s"'=]+/)) if (/[\w-]\.[a-z]{1,5}$/i.test(t) && !/^https?:/.test(t)) addFile(s.cwd, t);
+      for (const t of cmd.replace(exists, ' ').replace(/--(?:exclude|ignore)(?:[\s=]+("[^"]*"|'[^']*'|\S+))/g, ' ').split(/[\s"'=]+/)) if (/[\w-]\.[a-z]{1,5}$/i.test(t) && !/^https?:/.test(t)) addFile(s.cwd, t);
+    }
   }
   addFile(root, `${WOLOLO_DIR}/rubric.json`);
   for (const [dir, src] of sources) {
@@ -151,6 +160,9 @@ export function contractOf(ctx, base) {
   }
   return c;
 }
+
+/** In `files`: a file a step only checks exists; any content is fine, deleting it is not. */
+const EXISTS = 'exists';
 
 /** Settings that only give an app check more time to look: changing them weakens nothing. */
 const APP_TIMING = new Set(['waitMs', 'settleMs', 'watchMs', 'frames', 'readyMs']);
@@ -203,7 +215,7 @@ export function compare(locked, now) {
     if (!(f in now.files)) {
       if (!(f in now.tests)) weakened.push(`${f}, part of the gate, was deleted`);
     }
-    else if (now.files[f] !== h) weakened.push(`${f}, part of the gate, was edited`);
+    else if (now.files[f] !== h && now.files[f] !== EXISTS && h !== EXISTS) weakened.push(`${f}, part of the gate, was edited`);
   }
   for (const f of Object.keys(now.files)) if (!(f in locked.files)) added.push(f);
   for (const [f, n] of Object.entries(locked.tests)) {
