@@ -197,6 +197,23 @@ createServer((q, s) => { try { s.end(readFileSync('.' + (q.url === '/' ? '/good.
   assert.match((await runAppCheck({ start: 'node -e "setTimeout(() => {}, 1e6)"', url: 'http://127.0.0.1:5293/', waitMs: 0, readyMs: 1500 }, where('never'))).problems.join('\n'), /never answered/);
 });
 
+test('two checks on the same port at once each test their own server: the turn covers the server too', { timeout: 180_000 }, async () => {
+  if (!browser) return;
+  // v-sim-v2: parallel worktrees ran the same app steps on the same port (5199); a check could reach the
+  // other worktree's server, and two Vite servers raced on one deps cache (504s)
+  writeFileSync(
+    join(dir, 'own.mjs'),
+    `import { createServer } from 'node:http'; import { readFileSync } from 'node:fs';
+const me = process.argv[2];
+const srv = createServer((q, s) => { if (q.url !== '/' + me) { s.statusCode = 404; return s.end('not mine'); } s.setHeader('content-type', 'text/html'); s.end(readFileSync('./good.html')); });
+srv.on('error', () => process.exit(4)); srv.listen(5295);`,
+  );
+  const check = (/** @type {string} */ me) => runAppCheck({ start: `node own.mjs ${me}`, url: `http://127.0.0.1:5295/${me}`, expect: 'canvas', waitMs: 300, watchMs: 0 }, where(`own-${me}`));
+  const [a, b] = await Promise.all([check('a'), check('b')]);
+  assert.deepEqual(a.problems, []);
+  assert.deepEqual(b.problems, []);
+});
+
 test('web apps: a page that redirects to an error or not-found page fails, unless the step opts out', { timeout: 180_000 }, async () => {
   if (!browser) return;
   // a real run: every details page redirected to /errors/not-found (the local seed data was incomplete),

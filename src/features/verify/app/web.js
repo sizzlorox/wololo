@@ -270,13 +270,14 @@ export async function runWeb(check, where) {
   /** @type {(() => void) | undefined} */
   let handOn;
   try {
+    // one app check at a time across the run, its server included: browsers render on ~10 cores, and
+    // parallel worktrees run the same steps on the same port and dev-server cache (see turn.js)
+    handOn = await browserTurn(statePath(where.root));
     if (check.start) {
       server = startApp(check.start, where.cwd);
       const up = await Promise.race([reachable(url, check.readyMs ?? 90_000), server.exited.then(() => false)]);
       if (!up) return { ok: false, problems: [server.exit() !== null ? `\`${check.start}\` exited (${server.exit()}) before ${url} answered:\n${tail(server.output(), 20)}` : `the app never answered at ${url} after \`${check.start}\``] };
     }
-    // one browser check at a time across the run (each renders on ~10 cores): see turn.js
-    handOn = await browserTurn(statePath(where.root));
     browser = await openBrowser();
     const cdp = await connect(browser.ws);
     /** @type {Map<string, string>} */
@@ -346,7 +347,8 @@ export async function runWeb(check, where) {
     return { ok: false, problems: [...problems, `could not open the app: ${/** @type {Error} */ (e).message}`] };
   } finally {
     await browser?.stop();
+    // gone before the next check may start its own on the same port
+    if (server) { server.stop(); await Promise.race([server.exited, sleep(5000)]); }
     handOn?.();
-    server?.stop();
   }
 }
