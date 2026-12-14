@@ -7,9 +7,17 @@ import { statePath } from '../../../core/state.js';
 
 /** What every way of opening an app shares: starting it, waiting, keeping what was seen. */
 
+/**
+ * The shots folder: a parallel worker's own (all workers share the main checkout's state, and one
+ * step's judge read frames another step's check had just written), otherwise the main checkout's.
+ * ponytail: workers' folders stay after their step; `wololo clean` territory if they ever add up.
+ * @param {string} root
+ */
+const shotsDir = (root) => statePath(root, 'shots', ...(process.env.WOLOLO_WORKER ? [process.env.WOLOLO_WORKER.replace(/[^\w.-]+/g, '-')] : []));
+
 /** Where what the check saw is kept. @param {import('./index.js').Where} where @param {string} ext */
 export function shotPath(where, ext) {
-  const dir = statePath(where.root, 'shots');
+  const dir = shotsDir(where.root);
   ensureDir(dir);
   return join(dir, `${where.name.replace(/[^\w.-]+/g, '-')}.${ext}`);
 }
@@ -41,7 +49,7 @@ export const CRASH = /^(Traceback \(most recent call last\)|thread '.*' panicked
 
 /** What the app checks saw last (one file per app step, replaced each run). @param {string} root */
 export function listShots(root) {
-  const dir = statePath(root, 'shots');
+  const dir = shotsDir(root);
   try {
     return readdirSync(dir).filter((f) => /\.(png|txt)$/.test(f)).map((f) => join(dir, f));
   } catch {
