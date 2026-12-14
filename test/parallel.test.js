@@ -136,11 +136,26 @@ if (prompt.includes('You are the planner')) {
   execSync('git add -A && git commit -qm "feat: ' + m[1] + '"');
 }
 `);
-  // the test step fails when both flags exist without the fix: each step alone is green
-  writeFileSync(join(repo, 'package.json'), JSON.stringify({ name: 'demo', scripts: { test: `node -e "const f=require('fs');process.exit(f.existsSync('a.flag')&&f.existsSync('b.flag')&&!f.existsSync('fixed')?1:0)"` } }));
+  // the test step fails when both flags exist without the fix: each step alone is green. It also notes
+  // whether the branch itself holds that failing merge while the gate runs (v-sim-v2: workers merged the
+  // branch mid-gate and took a merge that was then undone)
+  const seen = join(scratch, 'branch-during-gate.log');
+  writeFileSync(seen, '');
+  writeFileSync(
+    join(repo, 'check.cjs'),
+    `const f = require('fs'); const { spawnSync } = require('child_process');
+const failing = f.existsSync('a.flag') && f.existsSync('b.flag') && !f.existsSync('fixed');
+const onBranch = spawnSync('git', ['symbolic-ref', '-q', 'HEAD']).status === 0;
+f.appendFileSync(${JSON.stringify(seen)}, (failing && onBranch ? 'BRANCH HOLDS FAILING MERGE' : 'ok') + '\\n');
+process.exit(failing ? 1 : 0);
+`,
+  );
+  writeFileSync(join(repo, 'package.json'), JSON.stringify({ name: 'demo', scripts: { test: 'node check.cjs' } }));
   setup({ workers: 2, gapRounds: 0, verifiers: 0 });
   const r = wololo(['autopilot', '--goal', 'flags', '--plan']);
   assert.equal(r.code, 0, r.out + r.err);
+  assert.doesNotMatch(readFileSync(seen, 'utf8'), /BRANCH HOLDS FAILING MERGE/, 'the branch only moves to a merge once its gate is green');
+  assert.notEqual(git(['rev-parse', '--abbrev-ref', 'HEAD']).stdout.trim(), 'HEAD', 'the checkout is back on its branch, not left detached');
   for (const f of ['a.flag', 'b.flag', 'fixed']) assert.ok(existsSync(join(repo, f)), `${f} on main`);
   assert.ok(prompts().some((p) => p.includes('You are the merger') && p.includes('fails the gate')), 'the merger was told the merged result fails the gate');
   assert.equal(git(['status', '--porcelain', '--untracked-files=no']).stdout.trim(), '', 'main is clean');

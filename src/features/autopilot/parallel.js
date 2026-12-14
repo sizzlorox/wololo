@@ -7,6 +7,7 @@ import { heads, listRepos, repoDir, resetTo } from '../../core/repos.js';
 import { refreshConfig } from './adopt.js';
 import { mirrorWorkspace } from './mirror.js';
 import { removeWorktree, shareDeps } from '../../core/worktree.js';
+import { detach, reattach } from './trial-merge.js';
 import { closeSync, existsSync, mkdirSync, openSync, writeFileSync } from 'node:fs';
 import { quickStops } from './respawn.js';
 import { basename, dirname, join } from 'node:path';
@@ -62,6 +63,9 @@ export async function runParallel(ctx, group, opts) {
   process.env.WOLOLO_CONFIG = join(root, CONFIG_FILE);
   const all = () => readTasks(root).filter((t) => t.group === group).sort((a, b) => order(a) - order(b) || a.created.localeCompare(b.created));
   if (!all().length) return { ok: false, summary: `no tasks in group ${group}` };
+  // a run stopped mid-gate left the checkout on an unverified trial merge: back onto the branch, without it
+  const stuck = reattach(root, false);
+  if (stuck) return { ok: false, summary: `a stopped run left a trial merge checked out; ${stuck}` };
   // Steps merge into the checked-out branch. On a detached HEAD, make one for this plan, named
   // the way the repo names branches (feature/…, fix/…), so the work lands somewhere you can find.
   const goal = all().find((t) => t.goal)?.goal ?? group;
@@ -280,8 +284,14 @@ export async function runParallel(ctx, group, opts) {
       snapshot(t.title);
       const before = heads(root);
       carryCommitted(root, pre, before);
+      // the merge and its gate happen on a detached HEAD: the branch, which workers merge from, only
+      // ever holds merges whose gate is green
+      detach(root, repos);
       let { problem, refused } = mergeIn();
-      if (refused || problem) resetTo(root, before, KEEP_UNTRACKED); // a step lands in every repo or in none
+      if (refused || problem) {
+        resetTo(root, before, KEEP_UNTRACKED); // a step lands in every repo or in none
+        reattach(root, false);
+      }
       if (problem) last = problem.conflicts.length ? `conflicts in ${problem.conflicts.slice(0, 5).join(', ')}${problem.conflicts.length > 5 ? ', …' : ''}` : `the merged result fails the gate (${(problem.failures ?? '').split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 2).join('; ').slice(0, 160)})`;
       if (refused) last = `git would not start the merge: ${refused}`;
       if (refused) {
@@ -312,6 +322,13 @@ export async function runParallel(ctx, group, opts) {
             problem = { conflicts: [], failures: clip(gateFailures(gate), failureBudget(ctx.config.autopilot.contextWindow)) };
           }
         }
+      }
+      // green: the branch moves to the merge; red: back onto the branch as it was (the merger needs it)
+      const back = reattach(root, !problem);
+      if (back) {
+        state(back);
+        log(`${t.title}: ${back}`);
+        break;
       }
       if (!problem) {
         removeStep(id);
