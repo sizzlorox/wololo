@@ -25,7 +25,11 @@ export function pickReady(tasks, now) {
     if (now.running.includes(t.id)) continue;
     const open = t.status === 'todo' || (t.status === 'claimed' && t.agent?.startsWith('autopilot:'));
     if (!open || !(t.deps ?? []).every(landed)) continue;
-    if ([...busy, ...picked].some((o) => overlaps(t.touches ?? [], o.touches ?? []))) continue;
+    if ([...busy, ...picked].some((o) => overlaps(t.touches ?? [], o.touches ?? []))) {
+      // an urgent step (making a red main green) is not overtaken: start nothing new until it can run
+      if (t.urgent) break;
+      continue;
+    }
     picked.push(t);
   }
   return picked;

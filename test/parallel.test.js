@@ -33,6 +33,16 @@ test('pickReady: a split step counts as landed only when all its parts landed; b
   assert.deepEqual(pickReady(plan, { running: [], unmerged: [], workers: 4 }).map((x) => x.id), ['a1-s2', 'e5']);
 });
 
+test('pickReady: an urgent step (main is red) that must wait for running work is not overtaken by new steps', () => {
+  // v-sim-v2 run 36: the "make main green again" step declared no areas, so it waited for a free slot
+  // while feature steps kept starting past it and landing on the red branch
+  const plan = [t('fix', 'todo', { seq: 0, touches: [], urgent: true }), t('a1', 'claimed', { agent: 'autopilot:claude' }), t('b2', 'todo'), t('c3', 'todo')];
+  assert.deepEqual(pickReady(plan, { running: ['a1'], unmerged: [], workers: 3 }), [], 'running work drains; nothing new starts');
+  assert.deepEqual(pickReady(plan.filter((x) => x.id !== 'a1'), { running: [], unmerged: [], workers: 3 }).map((x) => x.id), ['fix'], 'then it runs (alone: it may touch anything)');
+  const plain = [t('x', 'todo', { seq: 0, touches: [] }), t('a1', 'claimed', { agent: 'autopilot:claude' }), t('b2', 'todo')];
+  assert.deepEqual(pickReady(plain, { running: ['a1'], unmerged: [], workers: 3 }).map((x) => x.id), ['b2'], 'an ordinary step that must wait does not hold others');
+});
+
 test('pickReady: a step a crashed run left claimed is resumed; one an outside agent claimed is left alone', () => {
   const plan = [t('a1', 'claimed', { agent: 'autopilot:omp' }), t('b2', 'claimed', { agent: 'alice' })];
   assert.deepEqual(pickReady(plan, { running: [], unmerged: [], workers: 4 }).map((x) => x.id), ['a1']);

@@ -4,6 +4,7 @@ import { parseBase, repoDir } from '../../core/repos.js';
 import { statePath } from '../../core/state.js';
 import { allSteps, runVerify } from '../verify/command.js';
 import { commands as boardCommands } from '../board/command.js';
+import { writeTask } from '../board/store.js';
 
 const board = Object.fromEntries(boardCommands.map((c) => [c.name, c]));
 
@@ -27,6 +28,9 @@ export async function repairRed(ctx, group, names, failures, main) {
     },
     ctx,
   );
+  // urgent: new steps wait for it instead of piling onto the red branch (v-sim-v2 run 36: it sat queued
+  // while two feature steps started and landed past it)
+  if (r.ok) writeTask(ctx.root, { ...r.data, urgent: true });
   return r.ok;
 }
 

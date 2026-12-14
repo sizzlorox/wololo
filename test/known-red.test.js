@@ -79,6 +79,7 @@ test('main going red queues a step that fixes it, once, with the failures', asyn
   const [t] = readTasks(ctx.root).filter((x) => x.group === 'g');
   assert.match(t.title, /test, test-fast/);
   assert.match(t.body ?? '', /planner\.test\.ts/, 'with what fails');
+  assert.equal(t.urgent, true, 'urgent: new steps wait for it');
   assert.equal(await repairRed(ctx, 'g', ['test', 'test-fast'], 'same', 'feature/x'), false, 'not a second one for the same red');
   assert.equal(readTasks(ctx.root).filter((x) => x.group === 'g').length, 1);
   rmSync(ctx.root, { recursive: true, force: true });
