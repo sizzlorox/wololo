@@ -8,6 +8,7 @@ import { refreshConfig } from './adopt.js';
 import { mirrorWorkspace } from './mirror.js';
 import { removeWorktree, shareDeps } from '../../core/worktree.js';
 import { detach, reattach } from './trial-merge.js';
+import { clearUnfinishedMerge as clearMerge, snapshot as commitLocal } from './checkout.js';
 import { closeSync, existsSync, mkdirSync, openSync, writeFileSync } from 'node:fs';
 import { quickStops } from './respawn.js';
 import { basename, dirname, join } from 'node:path';
@@ -108,41 +109,8 @@ export async function runParallel(ctx, group, opts) {
     if (repos[0] !== '.') removeWorktree(root, dirOf(id)); // the step folder: unlinks the mirrored workspace files first
   };
 
-  /**
-   * Reset a step's worktree to its branch when an interrupted merge (or merger) left it mid-way.
-   * @param {string} dir
-   */
-  const clearUnfinishedMerge = (dir) => {
-    if (!existsSync(join(dir, '.git'))) return;
-    const merging = git(dir, ['rev-parse', '-q', '--verify', 'MERGE_HEAD']).status === 0;
-    const dirty = git(dir, ['status', '--porcelain']).stdout.trim();
-    if (!merging && !dirty) return;
-    if (merging) git(dir, ['merge', '--abort']);
-    git(dir, ['reset', '-q', '--hard', 'HEAD']);
-    git(dir, ['clean', '-fdq']);
-    log(`cleared an unfinished merge in ${dir}: the step's committed work is kept, the merge starts over`);
-  };
-
-  /**
-   * Commit the main checkout's uncommitted changes to tracked files (and the given untracked files).
-   * @param {string} title  the step about to merge
-   * @param {string[]} [paths]
-   */
-  const snapshot = (title, paths = []) => {
-    for (const r of repos) {
-      const d = repoDir(root, r);
-      const mine = paths.filter((p) => r === '.' || p.startsWith(`${r}/`)).map((p) => (r === '.' ? p : p.slice(r.length + 1)));
-      if (mine.length) git(d, ['add', '--', ...mine]);
-      const dirty = git(d, ['status', '--porcelain', '--untracked-files=no']).stdout.split('\n').filter(Boolean);
-      if (!dirty.length) continue;
-      const where = r === '.' ? 'the main checkout' : `${r}`;
-      const c = git(d, ['commit', '-q', '-a', '--no-verify', '-m', `autopilot: commit uncommitted changes in ${where} before merging "${title}"`]);
-      if (c.status === 0) {
-        log(`committed ${dirty.length} uncommitted file(s) in ${where} before merging ${title}: ${dirty.map((l) => l.slice(3)).slice(0, 6).join(', ')}${dirty.length > 6 ? ', …' : ''}`);
-        post(root, group, { from: 'wololo', title: 'wololo', text: `committed ${dirty.length} uncommitted file(s) in ${where} before merging "${title}"` });
-      }
-    }
-  };
+  const clearUnfinishedMerge = (/** @type {string} */ dir) => clearMerge(dir, log);
+  const snapshot = (/** @type {string} */ title, /** @type {string[]} */ paths = []) => commitLocal({ root, repos, group, log }, title, paths);
 
   const publish = () => {
     writeFileSync(statePath(root, 'claims', `${group}.json`), JSON.stringify(Object.fromEntries([...running].map(([id, w]) => [id, { title: w.title, touches: w.touches }]))));
