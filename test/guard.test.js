@@ -107,6 +107,22 @@ test('a file a step leaves out (--exclude, --ignore) is not part of the gate: ed
   rmSync(p.root, { recursive: true, force: true });
 });
 
+test('a file a step writes (gitignored output, like a screenshot) is not part of the gate', () => {
+  // v-sim-v2: `check-watch --out out/check-watch/watch.png` rewrote its screenshot every run, and the
+  // ratchet blocked a merge on a human as "out/check-watch/watch.png, part of the gate, was edited"
+  const p = project();
+  p.w('.gitignore', '.wololo/state/\nout/\n');
+  p.w('out/watch.png', 'frame 1');
+  p.w('wololo.config.json', JSON.stringify({ project: 'p', harnesses: [], ci: { provider: 'none', setup: [] }, verify: { steps: [{ name: 'watch', run: 'node verify.mjs --out out/watch.png' }] } }));
+  const before = contractOf(p.ctx());
+  assert.deepEqual(Object.keys(before.files).sort(), ['verify.mjs', 'vitest.config.ts']);
+  p.w('out/watch.png', 'frame 2');
+  assert.deepEqual(compare(before, contractOf(p.ctx())).weakened, []);
+  // a lock taken before this hashed the screenshot: it is not "deleted" now
+  assert.deepEqual(compare({ ...before, files: { ...before.files, 'out/watch.png': 'h' } }, contractOf(p.ctx())).weakened, []);
+  rmSync(p.root, { recursive: true, force: true });
+});
+
 test('a file a step only checks exists (test -f) is guarded against deletion, not against edits', () => {
   // v-sim-v2 run 34: a step added notes to docs/notes/banished.md, whose step only checked it exists, and
   // the ratchet blocked it on a human as "part of the gate, was edited"

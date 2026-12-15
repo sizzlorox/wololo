@@ -19,6 +19,7 @@ import { allSteps } from '../verify/command.js';
  * @property {Record<string, string>} scripts package.json scripts a step runs, directly or through other scripts → their command
  * @property {Record<string, number>} tests   test file → assertions in it
  * @property {number} minScore
+ * @property {string[]} [outputs] gitignored files a command names: what it writes, not part of the gate
  */
 
 /** Test-runner and compiler configs: one line in them (an exclude, a lowered strictness) silently skips checks. */
@@ -122,6 +123,9 @@ export function contractOf(ctx, base) {
   const c = { steps: {}, files: {}, scripts: {}, tests: {}, minScore: config.gate.minScore };
   const key = (/** @type {string} */ abs) => relative(root, abs).replace(/\\/g, '/');
   const addFile = (/** @type {string} */ dir, /** @type {string} */ rel) => {
+    // a gitignored file a command names is its output (a screenshot, a report), rewritten every run, not
+    // a check (v-sim-v2: `--out out/check-watch/watch.png` blocked a merge as "edited")
+    if (git(dir, ['check-ignore', '-q', '--', rel]).status === 0) return void (c.outputs ??= []).push(key(join(dir, rel)));
     const text = (sources.get(dir) ?? source(dir, undefined)).read(rel);
     if (text !== undefined) c.files[key(join(dir, rel))] = hash(text);
   };
@@ -213,7 +217,7 @@ export function compare(locked, now) {
   for (const [f, h] of Object.entries(locked.files)) {
     // a test file no step names any more (left out with --exclude) is still guarded by its assertion count below
     if (!(f in now.files)) {
-      if (!(f in now.tests)) weakened.push(`${f}, part of the gate, was deleted`);
+      if (!(f in now.tests) && !now.outputs?.includes(f)) weakened.push(`${f}, part of the gate, was deleted`);
     }
     else if (now.files[f] !== h && now.files[f] !== EXISTS && h !== EXISTS) weakened.push(`${f}, part of the gate, was edited`);
   }
