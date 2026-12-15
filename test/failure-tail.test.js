@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { failureTail } from '../src/core/text.js';
 
-const passing = (n) => Array.from({ length: n }, (_, i) => ` ✓ tests/t${i}.test.ts (3 tests) 4ms`);
+const passing = (/** @type {number} */ n) => Array.from({ length: n }, (_, i) => ` ✓ tests/t${i}.test.ts (3 tests) 4ms`);
 
 test('trimmed test output keeps the failing tests, not just the last lines', () => {
   // v-sim-v2: a repair step got "FAIL test-fast … (213 lines omitted)" and 60 passing lines; the
