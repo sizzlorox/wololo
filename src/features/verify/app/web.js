@@ -143,10 +143,24 @@ export async function connect(wsUrl) {
       else p.ok(msg.result);
     } else if (msg.method) for (const l of listeners) l(msg.method, msg.params);
   };
+  // a browser that dies (crashed, killed) closes the socket: fail what is waiting, and what comes after,
+  // instead of waiting forever (a Mac: the browser crashed and the check never noticed)
+  /** @type {Error | undefined} */
+  let gone;
+  /** @param {string} why */
+  const end = (why) => {
+    gone ??= new Error(why);
+    for (const p of pending.values()) p.fail(gone);
+    pending.clear();
+  };
+  ws.onclose = () => end('the browser closed the connection: it crashed or was killed');
+  // a crashed page keeps its socket open but never answers again
+  listeners.push((method) => method === 'Inspector.targetCrashed' && end('the page crashed (the browser killed its renderer)'));
   return {
     /** @param {string} method @param {Record<string, any>} [params] @returns {Promise<any>} */
     send: (method, params = {}) =>
       new Promise((ok, fail) => {
+        if (gone) return fail(gone);
         pending.set(++id, { ok, fail });
         ws.send(JSON.stringify({ id, method, params }));
       }),
@@ -157,16 +171,25 @@ export async function connect(wsUrl) {
 }
 
 /**
+ * The headless browser's command line.
+ * swiftshader: WebGL renders without a GPU, so a canvas game draws in CI and over SSH too.
+ * in-process-gpu (Windows only): renders inside the browser process, which keeps the run's core cap;
+ * Brave's separate GPU process ran SwiftShader on 15 cores and Windows refused to cap it (protected).
+ * Chromium on macOS crashes with it.
+ * @param {string} profile @param {string} [platform]
+ */
+export const browserArgs = (profile, platform = process.platform) => [
+  '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check',
+  '--use-angle=swiftshader', '--enable-unsafe-swiftshader', ...(platform === 'win32' ? ['--in-process-gpu'] : []), '--window-size=1280,800', 'about:blank',
+];
+
+/**
  * Start the browser headless with a fresh profile and return its DevTools page socket.
  * @param {string} bin
  */
 export async function launch(bin) {
   const profile = mkdtempSync(join(tmpdir(), 'wololo-browser-'));
-  // swiftshader: WebGL renders without a GPU, so a canvas game draws in CI and over SSH too.
-  // in-process-gpu: and it renders inside the browser process, which keeps the run's core cap; Brave's
-  // separate GPU process ran SwiftShader on 15 cores and Windows refused to cap it (protected)
-  const args = ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--in-process-gpu', '--window-size=1280,800', 'about:blank'];
-  const child = spawn(bin, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+  const child = spawn(bin, browserArgs(profile), { stdio: ['ignore', 'ignore', 'pipe'] });
   let err = '';
   child.stderr?.on('data', (b) => (err += b));
   /** @type {Error | undefined} */
@@ -285,7 +308,8 @@ export async function runWeb(check, where) {
     cdp.on((method, p) => {
       if (method === 'Network.requestWillBeSent') urls.set(p.requestId, p.request.url);
       let problem = '';
-      if (method === 'Runtime.exceptionThrown') problem = `uncaught: ${p.exceptionDetails.exception?.description ?? p.exceptionDetails.text}`;
+      if (method === 'Inspector.targetCrashed') problem = 'the page crashed (the browser killed its renderer)';
+      else if (method === 'Runtime.exceptionThrown') problem = `uncaught: ${p.exceptionDetails.exception?.description ?? p.exceptionDetails.text}`;
       else if (method === 'Runtime.consoleAPICalled' && p.type === 'error') problem = `console.error: ${p.args.map((/** @type {any} */ a) => a.value ?? a.description ?? '').join(' ')}`;
       // the browser asks for /favicon.ico on its own; a missing one is not the app's doing
       else if (method === 'Network.responseReceived' && p.response.status >= 400 && !p.response.url.endsWith('/favicon.ico')) problem = `${p.response.status} ${p.response.url}`;

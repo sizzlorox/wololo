@@ -6,7 +6,7 @@ import { deflateSync } from 'node:zlib';
 import { test } from 'node:test';
 import { kindOf, runAppCheck } from '../src/features/verify/app/index.js';
 import { blankness } from '../src/features/verify/app/png.js';
-import { chromiumFrom, findBrowser, launch } from '../src/features/verify/app/web.js';
+import { browserArgs, chromiumFrom, connect, findBrowser, launch } from '../src/features/verify/app/web.js';
 
 test("the user's default browser is used when it speaks the DevTools protocol", () => {
   // Brave was the default, but wololo went for Edge because Chrome was not installed
@@ -34,6 +34,41 @@ test('a stopped browser is gone: its real process, not just the launcher wololo 
   assert.equal(alive(), true);
   await b.stop();
   assert.equal(alive(), false, 'stop() returns only once the browser is gone');
+});
+
+test('the GPU-in-the-browser-process flag is for Windows only: Chromium on macOS crashes with it', () => {
+  // a Mac: wololo's browser died on --in-process-gpu. The flag exists for a Windows-only reason
+  // (Brave's GPU process refused the core cap), so no other platform gets it.
+  assert.ok(browserArgs('/p', 'win32').includes('--in-process-gpu'));
+  for (const os of ['darwin', 'linux']) assert.ok(!browserArgs('/p', os).includes('--in-process-gpu'), os);
+  assert.ok(browserArgs('/p', 'darwin').includes('--user-data-dir=/p'));
+});
+
+test('a browser that dies mid-check fails the check at once, instead of leaving it waiting forever', { skip: !findBrowser() && 'no browser installed', timeout: 60_000 }, async () => {
+  // a Mac: the browser crashed and wololo never noticed; calls to a dead browser never answered
+  const b = await launch(/** @type {string} */ (findBrowser()));
+  const page = await connect(b.ws);
+  try {
+    process.kill(/** @type {number} */ (b.pid));
+    const started = Date.now();
+    await assert.rejects(page.send('Runtime.evaluate', { expression: 'new Promise(() => {})', awaitPromise: true }), /browser closed|crashed/);
+    assert.ok(Date.now() - started < 15_000, 'noticed promptly');
+    await assert.rejects(page.send('Runtime.evaluate', { expression: '1' }), /browser closed|crashed/, 'and later calls fail too');
+  } finally {
+    await b.stop().catch(() => {});
+  }
+});
+
+test('a page that crashes fails its calls at once: its socket stays open but it never answers again', { skip: !findBrowser() && 'no browser installed', timeout: 60_000 }, async () => {
+  const b = await launch(/** @type {string} */ (findBrowser()));
+  try {
+    const page = await connect(b.ws);
+    await assert.rejects(page.send('Page.crash'), /page crashed/);
+    await assert.rejects(page.send('Runtime.evaluate', { expression: '1' }), /page crashed/);
+    page.close();
+  } finally {
+    await b.stop();
+  }
 });
 
 const dir = mkdtempSync(join(tmpdir(), 'wololo-app-'));
@@ -64,7 +99,7 @@ function png(/** @type {number} */ w, /** @type {number} */ h, /** @type {(x: nu
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
 
-test('the check browser draws WebGL in its own process: no separate GPU process to escape the core cap', { skip: !findBrowser() && 'no browser installed', timeout: 120_000 }, async () => {
+test('the check browser draws WebGL in its own process: no separate GPU process to escape the core cap', { skip: (process.platform !== 'win32' || !findBrowser()) && 'windows with a browser', timeout: 120_000 }, async () => {
   // v-sim-v2: Brave's GPU process ran SwiftShader on 15 cores under a 4-core run; Windows denied
   // capping it (raised priority, protected), while the browser process itself kept the cap
   const { connect } = await import('../src/features/verify/app/web.js');
