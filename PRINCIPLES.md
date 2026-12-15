@@ -11,6 +11,7 @@ Credit: Lauren Tan's principles for working with coding agents.
 - Treat building agent output like a Michelin kitchen, not a factory: aim for quality and craft, not just volume. As the human, you're the head chef or tech lead. You no longer write the code, but you're still responsible for the outcome and your name is on it.
 - The trust ladder: the more you trust your agents, the more you can hand off and the more agents you can run. You earn that trust through tooling, not hope.
 - Sharpen your knives. With dull tools you end up micromanaging and never get time to improve your setup. The engineer's new job is mostly building the environment the agents work in.
+- No narration. Don't narrate your work. No announcing what you are about to do ("Let me…", "I'll now…", "Next, I'm going to…"), no play-by-play of tool calls, no commentary between steps ("Great, that worked", "Now let's check…"), no restating the request, and no recap of steps the user already watched happen. Act silently. Write to the user only what they need: results, findings, decisions that need them, blockers and questions. A final report states the outcome and what changed, not the journey.
 
 ## Verification
 
