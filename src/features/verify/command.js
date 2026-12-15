@@ -3,7 +3,7 @@ import { sh } from '../../core/exec.js';
 import { readJson, writeJson } from '../../core/files.js';
 import { isWorkspace, listRepos, repoDir } from '../../core/repos.js';
 import { CONFIG_FILE, recordEvent, statePath } from '../../core/state.js';
-import { tail } from '../../core/text.js';
+import { failureTail } from '../../core/text.js';
 import { loadSchema, validate } from '../../core/schema.js';
 import { compare, contractOf } from '../guard/contract.js';
 import { runAppCheck } from './app/index.js';
@@ -97,7 +97,7 @@ export async function runVerify(ctx, opts) {
     else {
       const r = await sh(step.run, { cwd: step.cwd, timeoutMs: (step.timeoutSec ?? config.verify.timeoutSec) * 1000, env: { CI: '1', FORCE_COLOR: '0' } });
       const ok = r.code === 0 && !r.timedOut;
-      results.push({ name: step.name, ok, code: r.code, ms: r.ms, timedOut: r.timedOut, output: ok ? '' : tail(`${r.stdout}\n${r.stderr}`, 60) });
+      results.push({ name: step.name, ok, code: r.code, ms: r.ms, timedOut: r.timedOut, output: ok ? '' : `${r.timedOut ? `timed out after ${Math.round(r.ms / 1000)}s (killed; the output ends there)\n` : ''}${failureTail(`${r.stdout}\n${r.stderr}`, 60)}` });
     }
     if (!results.at(-1)?.ok && opts.bail) break;
   }

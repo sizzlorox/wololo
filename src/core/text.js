@@ -88,6 +88,34 @@ export function tail(s, n) {
   return lines.length > n ? [`… (${lines.length - n} lines omitted)`, ...lines.slice(-n)].join('\n') : lines.join('\n');
 }
 
+const FAILED = /(^|\s)(×|✗|✖|FAIL\b|not ok\b|AssertionError|Error:|Timeout|timed out)/;
+
+/**
+ * The last `n` lines, plus every failure line (and the 3 after it) from earlier on: a test runner that
+ * prints failures mid-run, or one cut off by a timeout, leaves only passing lines at the end
+ * (v-sim-v2: a repair step got 60 passing lines and no failing test).
+ * @param {string} s
+ * @param {number} n
+ */
+export function failureTail(s, n) {
+  const lines = s.trimEnd().split('\n');
+  if (lines.length <= n) return lines.join('\n');
+  const start = lines.length - n;
+  /** @type {Set<number>} */
+  const keep = new Set();
+  for (let i = 0; i < start && keep.size < 40; i++) if (FAILED.test(lines[i])) for (let j = i; j < Math.min(i + 4, start); j++) keep.add(j);
+  /** @type {string[]} */
+  const out = [];
+  let last = -1;
+  for (const i of [...keep].sort((a, b) => a - b)) {
+    if (i > last + 1) out.push(`… (${i - last - 1} lines omitted)`);
+    out.push(lines[i]);
+    last = i;
+  }
+  if (start > last + 1) out.push(`… (${start - last - 1} lines omitted)`);
+  return [...out, ...lines.slice(start)].join('\n');
+}
+
 /**
  * @param {number} ms
  */
