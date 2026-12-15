@@ -41,6 +41,21 @@ test('a check green on main before the merge was broken by it: not pre-existing'
   assert.equal(await alreadyRed(ctx, gate([verifyRed]), 'sha1'), null);
 });
 
+test('main that passed its whole gate at this commit is not red: a failure re-running it there is a flake', async () => {
+  // v-sim-v2: the branch had just passed its full gate; a perf test failed under load re-run at the same
+  // commit, so the branch was marked red and two steps landed without their tests passing
+  const { markGreen } = await import('../src/features/autopilot/known-red.js');
+  const ctx = project();
+  writeFileSync(join(ctx.root, FLAG), ''); // the re-run "fails" (a flake)
+  markGreen(ctx.root, 'sha1');
+  assert.equal(await alreadyRed(ctx, gate([verifyRed]), 'sha1'), null, 'the merge is judged: a merger re-runs it');
+  const { carryRed } = await import('../src/features/autopilot/known-red.js');
+  carryRed(ctx.root, 'sha1', 'sha1b', ['.wololo/skills/x/learned.json']);
+  assert.equal(await alreadyRed(ctx, gate([verifyRed]), 'sha1b'), null, 'a housekeeping commit keeps it green');
+  assert.deepEqual(await alreadyRed(ctx, gate([verifyRed]), 'sha2'), ['suite'], 'another commit is checked as before');
+  rmSync(ctx.root, { recursive: true, force: true });
+});
+
 test('anything else red (constraints, ratchet, coverage) still blocks', async () => {
   const ctx = project();
   writeFileSync(join(ctx.root, FLAG), '');
@@ -82,6 +97,19 @@ test('main going red queues a step that fixes it, once, with the failures', asyn
   assert.equal(t.urgent, true, 'urgent: new steps wait for it');
   assert.equal(await repairRed(ctx, 'g', ['test', 'test-fast'], 'same', 'feature/x'), false, 'not a second one for the same red');
   assert.equal(readTasks(ctx.root).filter((x) => x.group === 'g').length, 1);
+  rmSync(ctx.root, { recursive: true, force: true });
+});
+
+test('a long failure keeps its end in the repair step: test runners print what failed last', async () => {
+  // v-sim-v2: the body kept the first 4000 characters, all passing tests; the failing one was cut off
+  const { repairRed } = await import('../src/features/autopilot/known-red.js');
+  const { readTasks } = await import('../src/features/board/store.js');
+  const ctx = project();
+  const out = `FAIL test-fast\n${' ✓ tests/ok.test.ts (3 tests) 4ms\n'.repeat(300)} × tests/perf.test.ts > a decade under 10 s\n Test Files  1 failed | 99 passed`;
+  await repairRed(ctx, 'g', ['test-fast'], out, 'feature/x');
+  const [t] = readTasks(ctx.root).filter((x) => x.group === 'g');
+  assert.match(t.body ?? '', /× tests\/perf\.test\.ts > a decade/);
+  assert.ok((t.body ?? '').length < 5000);
   rmSync(ctx.root, { recursive: true, force: true });
 });
 

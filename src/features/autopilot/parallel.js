@@ -24,7 +24,7 @@ import { gateFailures, log, runLoop } from './loop.js';
 import { order, scaffoldIfUnverifiable } from './plan.js';
 import { mergerPrompt } from './prompts.js';
 import { judgedGate } from './climb.js';
-import { alreadyRed, carryCommitted, markRed, repairRed } from './known-red.js';
+import { alreadyRed, carryCommitted, markGreen, markRed, repairRed } from './known-red.js';
 import { largeSteps } from '../verify/command.js';
 import { overlaps } from './areas.js';
 import { overwritten, pickReady, waitReasons } from './schedule.js';
@@ -268,6 +268,7 @@ export async function runParallel(ctx, group, opts) {
         log(`could not start merging ${t.title}: ${refused}`);
         break;
       }
+      let gateGreen = false;
       if (!problem) {
         state('gate on the merged result');
         // checks the step brought (a test suite, an app to open) join the gate before it judges the merge
@@ -275,6 +276,7 @@ export async function runParallel(ctx, group, opts) {
         // only the config: anything else uncommitted in the main checkout is not ours to commit
         if (gitOut(root, ['status', '--porcelain', '--', CONFIG_FILE])) git(root, ['commit', '-qm', 'wololo: verification grew with the project', '--', CONFIG_FILE]);
         const gate = await judgedGate(ctx, { goal: [t.title, t.body].filter(Boolean).join('\n\n'), base: before, spawn: (role, prompt) => runAgent(ctx, agentArgv(ctx.config, opts.agent, prompt, { root, role }), `${role} · ${t.title}`, log) });
+        gateGreen = gate.ok;
         if (!gate.ok) {
           resetTo(root, before, KEEP_UNTRACKED); // uncommitted work was committed before the merge: this only undoes the merge
           // red on main already (a suite that hangs there too) is not this step's fault: no merger, land it
@@ -299,6 +301,7 @@ export async function runParallel(ctx, group, opts) {
         break;
       }
       if (!problem) {
+        if (gateGreen) markGreen(root, JSON.stringify(heads(root)));
         removeStep(id);
         raise(ctx, `autopilot: merged ${id}`);
         await board['task note'].run({ id, note: `autopilot: merged into ${main}` }, ctx);

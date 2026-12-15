@@ -2,6 +2,8 @@ import { readJson, writeJson } from '../../core/files.js';
 import { git, gitOut } from '../../core/git.js';
 import { parseBase, repoDir } from '../../core/repos.js';
 import { statePath } from '../../core/state.js';
+import { failureTail } from '../../core/text.js';
+import { clip } from './budget.js';
 import { allSteps, runVerify } from '../verify/command.js';
 import { commands as boardCommands } from '../board/command.js';
 import { writeTask } from '../board/store.js';
@@ -24,7 +26,7 @@ export async function repairRed(ctx, group, names, failures, main) {
     {
       title: `Make ${main} green again: ${names.join(', ')}`,
       group,
-      body: [`${main} fails ${names.join(', ')}, and steps are landing past it. Find which merge broke it (git log, bisect if needed) and fix the cause; never weaken or skip a test to get green.`, '', 'What failed:', failures.slice(0, 4000)].join('\n'),
+      body: [`${main} fails ${names.join(', ')}, and steps are landing past it. Find which merge broke it (git log, bisect if needed) and fix the cause; never weaken or skip a test to get green.`, '', 'What failed:', clip(failureTail(failures, 40), 4000)].join('\n'), // runners print what failed last
     },
     ctx,
   );
@@ -32,6 +34,19 @@ export async function repairRed(ctx, group, names, failures, main) {
   // while two feature steps started and landed past it)
   if (r.ok) writeTask(ctx.root, { ...r.data, urgent: true });
   return r.ok;
+}
+
+/** Main as of the last merge that passed the whole gate. @param {string} root */
+const greenFile = (root) => statePath(root, 'main-green.json');
+
+/**
+ * Main passed its whole gate at `at` (a green merge moved it there): a check failing on a re-run at that
+ * same commit is a flake, not red main (v-sim-v2: a perf test failed under load right after the branch
+ * passed, the branch was marked red, and two steps landed without their tests passing).
+ * @param {string} root @param {string} at  heads() as JSON
+ */
+export function markGreen(root, at) {
+  writeJson(greenFile(root), { at });
 }
 
 /** @param {string} root @param {string[]} names @param {string} at */
@@ -48,6 +63,7 @@ export function markRed(root, names, at) {
  */
 export function carryRed(root, from, to, files, housekeeping = (f) => String(f).startsWith('.wololo/')) {
   if (!files.every(housekeeping)) return;
+  if (readJson(greenFile(root), { at: '' }).at === from) markGreen(root, to);
   /** @type {Record<string, string>} */
   const known = readJson(file(root), {});
   const red = Object.keys(known).filter((n) => known[n] === from);
@@ -121,6 +137,7 @@ export async function alreadyRed(ctx, gate, base, title = '') {
   if (red.some((p) => p.name !== 'verify' && p.name !== 'rubric')) return null;
   const failed = red.find((p) => p.name === 'verify')?.failed ?? [];
   if (!failed.length || aimedAt(ctx, title, failed).length) return null;
+  if (readJson(greenFile(ctx.root), { at: '' }).at === base) return null;
   /** @type {Record<string, string>} */
   const known = readJson(file(ctx.root), {});
   const unknown = failed.filter((n) => known[n] !== base);
