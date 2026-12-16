@@ -91,6 +91,17 @@ export function loadConfig(root) {
   }
   const errors = validate(loadSchema('wololo.config'), raw);
   if (errors.length) throw new Error(`Invalid ${CONFIG_FILE}:\n  ${errors.join('\n  ')}`);
+  // ...but its verify steps are its own: a step that moves a gate script points its worktree's config at
+  // the new path, and main's would run the old one (v-sim-v2 step 97 could never pass). Weakening them
+  // there is the ratchet's to catch, as for any change in a worktree.
+  if (file !== join(root, CONFIG_FILE) && existsSync(join(root, CONFIG_FILE))) {
+    try {
+      const own = readJson(join(root, CONFIG_FILE), /** @type {any} */ ({}));
+      if (own.verify && !validate(loadSchema('wololo.config'), own).length) raw = { ...raw, verify: own.verify };
+    } catch {
+      // the worktree's copy does not parse: main's verify steps, as before
+    }
+  }
   return {
     ...base,
     ...raw,
