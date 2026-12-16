@@ -5,10 +5,9 @@ import { isWorkspace, listRepos, repoDir } from '../../core/repos.js';
 import { CONFIG_FILE, recordEvent, statePath } from '../../core/state.js';
 import { failureTail } from '../../core/text.js';
 import { loadSchema, validate } from '../../core/schema.js';
-import { compare, contractOf } from '../guard/contract.js';
 import { runAppCheck } from './app/index.js';
 import { repoSteps } from './steps.js';
-import { notHuman, readLock, writeLock } from '../guard/lock.js';
+import { approvable, notHuman, writeLock } from '../guard/lock.js';
 import { adoptMissing } from '../guard/coverage.js';
 
 /**
@@ -197,13 +196,12 @@ commands.push({
   async run(input, ctx) {
     const no = notHuman();
     if (no) return { ok: false, summary: no, exitCode: 2 };
-    const now = contractOf(ctx);
-    const lock = readLock(ctx.root);
-    const { weakened, added } = lock ? compare(lock.contract, now) : { weakened: [], added: [] };
+    // from a step's worktree: only that step's own changes (see approvable)
+    const { weakened, added, next } = approvable(ctx);
     // every pending weakening is accepted at once, so the person reads them all first
     if (weakened.length && !input.yes)
       return { ok: false, exitCode: 1, summary: `${weakened.length} weakening(s) pending; nothing approved yet`, details: [...weakened.map((w) => `would accept: ${w}`), 'Read each one. Put back what you did not mean to lose, then accept the rest: wololo verify approve --yes'], data: { weakened, added } };
-    writeLock(ctx.root, now, 'human');
+    writeLock(ctx.root, next, 'human');
     return {
       ok: true,
       summary: weakened.length ? `approved ${weakened.length} weakening(s); this is the bar now` : 'nothing was weakened; the lock is the current verification',

@@ -1,5 +1,6 @@
 import { readJson, writeJson } from '../../core/files.js';
-import { mainCheckout, mainHeads } from '../../core/repos.js';
+import { gitOut } from '../../core/git.js';
+import { mainCheckout, mainHeads, parseBase, repoDir } from '../../core/repos.js';
 import { statePath } from '../../core/state.js';
 import { compare, contractOf } from './contract.js';
 
@@ -62,6 +63,52 @@ export function ratchet(ctx, opts = {}) {
     return { ok: true, weakened: [], inherited: [], added: [], contract };
   }
   return judge(lock.contract, opts.base);
+}
+
+/**
+ * Where a worktree's branch left main (heads() format), or undefined outside a worktree.
+ * @param {string} root
+ */
+function forkPoint(root) {
+  if (mainCheckout(root) === root) return undefined;
+  const main = parseBase(mainHeads(root));
+  const fork = Object.fromEntries(Object.entries(main).map(([r, sha]) => [r, gitOut(repoDir(root, r), ['merge-base', 'HEAD', sha])]));
+  return Object.keys(fork).length === 1 && fork['.'] ? fork['.'] : JSON.stringify(fork);
+}
+
+/**
+ * What `verify approve` would accept, and the lock it would write. From the main checkout: every
+ * weakening against the lock, and the tree as it is. From a step's worktree: only what that step
+ * changed since its branch left main, applied to the lock, so another step's pending approval or a
+ * test main gained since the fork is neither listed nor undone (v-sim-v2: step 99's approve listed
+ * step 97's approved move in reverse; a worktree cut before step 95 listed its new test as deleted).
+ * @param {import('../../core/types.js').Ctx} ctx
+ * @returns {{ weakened: string[], added: string[], next: import('./contract.js').Contract }}
+ */
+export function approvable(ctx) {
+  const now = contractOf(ctx);
+  const lock = readLock(ctx.root)?.contract;
+  const fork = forkPoint(ctx.root);
+  if (!lock) return { weakened: [], added: [], next: now };
+  if (!fork) return { ...compare(lock, now), next: now };
+  const base = contractOf(ctx, fork);
+  const subject = (/** @type {string} */ w) => w.split(': ')[0];
+  const mine = compare(base, now);
+  const own = new Set(mine.weakened.map(subject));
+  const { weakened, added } = compare(lock, now);
+  /** @type {import('./contract.js').Contract} */
+  const next = { ...lock, steps: { ...lock.steps }, files: { ...lock.files }, scripts: { ...lock.scripts }, tests: { ...lock.tests } };
+  for (const part of /** @type {const} */ (['steps', 'files', 'scripts', 'tests'])) {
+    /** @type {Record<string, string | number>} */
+    const to = next[part];
+    for (const k of new Set([...Object.keys(base[part]), ...Object.keys(now[part])])) {
+      if (base[part][k] === now[part][k]) continue;
+      if (k in now[part]) to[k] = now[part][k];
+      else delete to[k];
+    }
+  }
+  if (base.minScore !== now.minScore) next.minScore = now.minScore;
+  return { weakened: weakened.filter((w) => own.has(subject(w))), added: added.filter((a) => mine.added.includes(a)), next };
 }
 
 /**
