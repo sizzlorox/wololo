@@ -1,6 +1,7 @@
+import { resolve } from 'node:path';
 import { readJson, writeJson } from '../../core/files.js';
-import { gitOut } from '../../core/git.js';
-import { mainCheckout, mainHeads, parseBase, repoDir } from '../../core/repos.js';
+import { git, gitOut } from '../../core/git.js';
+import { heads, mainCheckout, mainHeads, parseBase, repoDir } from '../../core/repos.js';
 import { statePath } from '../../core/state.js';
 import { compare, contractOf } from './contract.js';
 
@@ -56,13 +57,64 @@ export function ratchet(ctx, opts = {}) {
     return { ok: own.length === 0, weakened: own, inherited: weakened.filter((w) => theirs.has(w)), added, contract };
   };
   // ponytail: a worker always runs in a worktree of main; outside one, mainHeads is its own HEAD and nothing would count
-  if (process.env.WOLOLO_WORKER && opts.base) return judge(contractOf(ctx, opts.base), mainHeads(ctx.root), readLock(ctx.root)?.contract);
-  const lock = readLock(ctx.root);
+  if (process.env.WOLOLO_WORKER && opts.base) return judge(contractOf(ctx, opts.base), mainHeads(ctx.root), lockHere(ctx.root));
+  const lock = lockHere(ctx.root);
   if (!lock) {
     writeLock(ctx.root, contract, 'first gate run');
     return { ok: true, weakened: [], inherited: [], added: [], contract };
   }
-  return judge(lock.contract, opts.base);
+  return judge(lock, opts.base);
+}
+
+/**
+ * Approvals given from a step's worktree wait here until that step lands: keyed by the commits approved
+ * (heads() JSON), so only a tree that contains them is judged by them. Applying one to the lock at once
+ * made every other step in flight look like it undid it (v-sim-v2: approving the perf-test fix made
+ * step 99's merge read as "tests/perf.test.ts lost assertions: 9 → 3").
+ * @typedef {{ steps: Record<string, string | null>, files: Record<string, string | null>, scripts: Record<string, string | null>, tests: Record<string, number | null>, minScore?: number }} Delta
+ */
+const approvedFile = (/** @type {string} */ root) => statePath(mainCheckout(root), 'verify-approved.json');
+/** @param {string} root @returns {Record<string, { at: string, delta: Delta }>} */
+const readApproved = (root) => readJson(approvedFile(root), {});
+
+/** The tree at `root` contains every commit in `heads` (a heads() value). @param {string} root @param {string} heads */
+function contains(root, heads) {
+  return Object.entries(parseBase(heads)).every(([r, sha]) => git(repoDir(root, r), ['merge-base', '--is-ancestor', sha, 'HEAD']).status === 0);
+}
+
+/** The lock as it applies to the tree at `root`: plus the approvals of steps that tree contains. @param {string} root */
+function lockHere(root) {
+  const lock = readLock(root)?.contract;
+  if (!lock) return undefined;
+  return Object.entries(readApproved(root)).filter(([heads]) => contains(root, heads)).reduce((c, [, a]) => applyDelta(c, a.delta), lock);
+}
+
+/** What changed from `base` to `now`, per entry (null: removed). @param {import('./contract.js').Contract} base @param {import('./contract.js').Contract} now @returns {Delta} */
+function deltaOf(base, now) {
+  /** @type {Delta} */
+  const d = { steps: {}, files: {}, scripts: {}, tests: {} };
+  for (const part of /** @type {const} */ (['steps', 'files', 'scripts', 'tests'])) {
+    /** @type {Record<string, string | number | null>} */
+    const to = d[part];
+    for (const k of new Set([...Object.keys(base[part]), ...Object.keys(now[part])])) if (base[part][k] !== now[part][k]) to[k] = k in now[part] ? now[part][k] : null;
+  }
+  if (base.minScore !== now.minScore) d.minScore = now.minScore;
+  return d;
+}
+
+/** @param {import('./contract.js').Contract} c @param {Delta} d @returns {import('./contract.js').Contract} */
+function applyDelta(c, d) {
+  /** @type {import('./contract.js').Contract} */
+  const next = { ...c, steps: { ...c.steps }, files: { ...c.files }, scripts: { ...c.scripts }, tests: { ...c.tests }, minScore: d.minScore ?? c.minScore };
+  for (const part of /** @type {const} */ (['steps', 'files', 'scripts', 'tests'])) {
+    /** @type {Record<string, string | number>} */
+    const to = next[part];
+    for (const [k, v] of Object.entries(d[part])) {
+      if (v === null) delete to[k];
+      else to[k] = v;
+    }
+  }
+  return next;
 }
 
 /**
@@ -70,7 +122,7 @@ export function ratchet(ctx, opts = {}) {
  * @param {string} root
  */
 function forkPoint(root) {
-  if (mainCheckout(root) === root) return undefined;
+  if (resolve(mainCheckout(root)) === resolve(root)) return undefined; // git answers with / on Windows
   const main = parseBase(mainHeads(root));
   const fork = Object.fromEntries(Object.entries(main).map(([r, sha]) => [r, gitOut(repoDir(root, r), ['merge-base', 'HEAD', sha])]));
   return Object.keys(fork).length === 1 && fork['.'] ? fork['.'] : JSON.stringify(fork);
@@ -82,42 +134,35 @@ function forkPoint(root) {
  * changed since its branch left main, applied to the lock, so another step's pending approval or a
  * test main gained since the fork is neither listed nor undone (v-sim-v2: step 99's approve listed
  * step 97's approved move in reverse; a worktree cut before step 95 listed its new test as deleted).
+ * The worktree's approval waits (see readApproved) until the step lands; the main checkout's is the lock.
  * @param {import('../../core/types.js').Ctx} ctx
- * @returns {{ weakened: string[], added: string[], next: import('./contract.js').Contract }}
+ * @returns {{ weakened: string[], added: string[], accept: () => void }}
  */
 export function approvable(ctx) {
   const now = contractOf(ctx);
-  const lock = readLock(ctx.root)?.contract;
+  const lock = lockHere(ctx.root);
   const fork = forkPoint(ctx.root);
-  if (!lock) return { weakened: [], added: [], next: now };
-  if (!fork) return { ...compare(lock, now), next: now };
+  if (!lock || !fork) return { ...(lock ? compare(lock, now) : { weakened: [], added: [] }), accept: () => writeLock(ctx.root, now, 'human') };
   const base = contractOf(ctx, fork);
   const subject = (/** @type {string} */ w) => w.split(': ')[0];
   const mine = compare(base, now);
   const own = new Set(mine.weakened.map(subject));
   const { weakened, added } = compare(lock, now);
-  /** @type {import('./contract.js').Contract} */
-  const next = { ...lock, steps: { ...lock.steps }, files: { ...lock.files }, scripts: { ...lock.scripts }, tests: { ...lock.tests } };
-  for (const part of /** @type {const} */ (['steps', 'files', 'scripts', 'tests'])) {
-    /** @type {Record<string, string | number>} */
-    const to = next[part];
-    for (const k of new Set([...Object.keys(base[part]), ...Object.keys(now[part])])) {
-      if (base[part][k] === now[part][k]) continue;
-      if (k in now[part]) to[k] = now[part][k];
-      else delete to[k];
-    }
-  }
-  if (base.minScore !== now.minScore) next.minScore = now.minScore;
-  return { weakened: weakened.filter((w) => own.has(subject(w))), added: added.filter((a) => mine.added.includes(a)), next };
+  const accept = () => writeJson(approvedFile(ctx.root), { ...readApproved(ctx.root), [heads(ctx.root)]: { at: new Date().toISOString(), delta: deltaOf(base, now) } });
+  return { weakened: weakened.filter((w) => own.has(subject(w))), added: added.filter((a) => mine.added.includes(a)), accept };
 }
 
 /**
  * Raise the lock to what landed: only ever after a green gate with nothing weakened, so the bar
- * moves up with the project and never down.
+ * moves up with the project and never down. Approvals of steps that landed are in it now.
  * @param {import('../../core/types.js').Ctx} ctx @param {string} by
  */
 export function raise(ctx, by) {
   const r = ratchet(ctx);
-  if (r.ok) writeLock(ctx.root, r.contract, by);
+  if (!r.ok) return r;
+  writeLock(ctx.root, r.contract, by);
+  const approved = readApproved(ctx.root);
+  const landed = Object.keys(approved).filter((h) => contains(ctx.root, h));
+  if (landed.length) writeJson(approvedFile(ctx.root), Object.fromEntries(Object.entries(approved).filter(([h]) => !landed.includes(h))));
   return r;
 }
