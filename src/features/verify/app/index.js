@@ -22,11 +22,12 @@ import { runWindow } from './window.js';
  * @property {number} [settleMs] url: after waitMs, keep looking this long for `expect` drawn before failing (default 60000)
  * @property {number} [watchMs]  url: keep watching this long after the first screenshot, taking `frames` evenly spread frames (<name>-t<N>s.png), so judges see behaviour over time (default 30000 when expect is a canvas, else 0)
  * @property {number} [frames]   url: how many frames over watchMs (default 6)
+ * @property {number} [burst]    url: then this many consecutive frames 0.1 s apart (<name>-b<N>.png), to see how things move (default 4 when watching)
  * @property {number} [readyMs]  how long a server may take to answer (default 90000)
  * @property {string[]} [allow]  substrings of errors to ignore (a known third-party warning)
  * @property {boolean} [allowErrorRedirect]  url: landing on an error or not-found path is what this check means to open
  *
- * @typedef {{ ok: boolean, problems: string[], screenshot?: string, frames?: string[] }} AppResult  frames: the watched sequence, in order
+ * @typedef {{ ok: boolean, problems: string[], screenshot?: string, frames?: string[], burst?: string[] }} AppResult  frames: the watched sequence, in order; burst: consecutive frames after it
  * @typedef {{ cwd: string, root: string, name: string }} Where
  */
 

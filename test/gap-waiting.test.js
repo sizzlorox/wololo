@@ -44,6 +44,15 @@ test('the judge gets the same sequence instructions', async () => {
   assert.match(p, /watched sequence/);
 });
 
+test('a burst of consecutive frames asks judges how things move and how fast time passes', async () => {
+  // v-sim-v2 at 1x: the clock raced and villagers teleported; frames seconds apart never showed it
+  const { judgePrompt } = await import('../src/features/autopilot/climb.js');
+  const withBurst = judgePrompt('wololo', 'goal', 'base', [{ id: 'looks' }], 'judge.json', ['shots/app.png', 'shots/app-t5s.png', 'shots/app-b1.png', 'shots/app-b2.png']);
+  assert.match(withBurst, /-b<N>\.png are consecutive frames.*never jump across the screen \(teleporting\)/);
+  assert.match(withBurst, /clock or date on screen should advance at a pace/);
+  assert.doesNotMatch(judgePrompt('wololo', 'goal', 'base', [{ id: 'looks' }], 'judge.json', ['shots/app.png', 'shots/app-t5s.png']), /-b<N>\.png/, 'no burst, no burst instructions');
+});
+
 test('the gap reviewer is told what waits on a person, so it does not queue it again', () => {
   const p = gapReviewPrompt('wololo', 'goal', ['a'], [], 'gaps.json', { maxTasks: 5, waiting: ['Real art for 106 stand-ins (PixelLab credits ran out)'] });
   assert.match(p, /waiting on a person[^\n]*\n- Real art for 106 stand-ins \(PixelLab credits ran out\)/i);

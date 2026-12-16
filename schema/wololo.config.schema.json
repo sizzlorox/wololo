@@ -42,6 +42,7 @@
                   "settleMs": { "type": "number", "description": "url: after waitMs, keep looking this long for expect to be on screen and drawn before failing, for pages that load data or compile on a dev server's first visit (default 60000)" },
                   "watchMs": { "type": "number", "description": "url: keep watching this long after the first screenshot, taking evenly spread frames kept as <name>-t<N>s.png, so judges and gap reviewers see behaviour over time, not a still (default 30000 when expect is a canvas, else 0)" },
                   "frames": { "type": "integer", "minimum": 1, "description": "url: how many frames to take over watchMs (default 6)" },
+                  "burst": { "type": "integer", "minimum": 0, "description": "url: then this many consecutive frames 0.1 s apart, to see how things move (default 4 when watching)" },
                   "readyMs": { "type": "number", "description": "How long the app may take to answer or open its window (default 90000 for a url, 30000 for a window)" },
                   "allow": { "type": "array", "items": { "type": "string" }, "description": "Substrings of errors to ignore (a known third-party warning)" },
                   "allowErrorRedirect": { "type": "boolean", "description": "url: the check fails when the page redirects to a path matching error, not-found or 404 (an error page has a body too). true: that page is what this check means to open" }

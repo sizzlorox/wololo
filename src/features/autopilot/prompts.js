@@ -135,6 +135,9 @@ export function watched(shots) {
   if (!shots.some((s) => /-t\d+s\.png$/.test(s))) return [];
   return [
     'Files ending in -t<N>s.png are the same view N seconds after the file without the suffix: together they are a watched sequence. Judge the behaviour across it as the person watching the app would, against what the goal and the docs it points at describe (who does what, how things move, how work gets done). Activity the goal describes that does not show across the frames is a defect: a scene that barely changes, characters standing around or animating in place, work that never visibly progresses. Say what the goal describes and what the frames show.',
+    ...(shots.some((s) => /-b\d+\.png$/.test(s))
+      ? ['Files ending in -b<N>.png are consecutive frames a tenth of a second apart, taken right after the sequence. Compare them in order for how things move and how fast time passes, the way a person watching would feel it: things should move a little between them, never jump across the screen (teleporting), and a clock or date on screen should advance at a pace that suits the app at its normal speed (v-sim-v2 at 1x raced and its villagers teleported; frames seconds apart never showed it).']
+      : []),
   ];
 }
 

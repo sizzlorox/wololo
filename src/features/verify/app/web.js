@@ -365,8 +365,18 @@ export async function runWeb(check, where) {
       writeFileSync(at, Buffer.from((await cdp.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
       frames.push(at);
     }
+    // then a burst a tenth of a second apart (<name>-b<N>.png): frames a second or more apart cannot show
+    // how things move (v-sim-v2 at 1x: villagers teleported and the clock raced; no judge could see it)
+    /** @type {string[]} */
+    const burst = [];
+    for (let i = 1; count && i <= (check.burst ?? 4); i++) {
+      await sleep(100);
+      const at = shotPath(where, 'png').replace(/\.png$/, `-b${i}.png`);
+      writeFileSync(at, Buffer.from((await cdp.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+      burst.push(at);
+    }
     cdp.close();
-    return { ok: problems.length === 0, problems, screenshot: file, ...(frames.length ? { frames } : {}) };
+    return { ok: problems.length === 0, problems, screenshot: file, ...(frames.length ? { frames } : {}), ...(burst.length ? { burst } : {}) };
   } catch (e) {
     return { ok: false, problems: [...problems, `could not open the app: ${/** @type {Error} */ (e).message}`] };
   } finally {

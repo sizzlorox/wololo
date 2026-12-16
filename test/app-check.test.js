@@ -197,6 +197,11 @@ test('a drawn app is watched: frames spread over a stretch of time, so judges se
   assert.ok(seq.every((f) => existsSync(f)), `frames at 1s, 2s and 3s are kept next to the first: ${seq.join(', ')}`);
   assert.notDeepEqual(readFileSync(seq[2]), readFileSync(shot), 'and show later moments');
   assert.deepEqual(r.frames, seq, 'the result lists them, in order');
+  // v-sim-v2: at 1x villagers teleported and the clock raced, and frames a second apart could not show it
+  const burst = [1, 2, 3, 4].map((n) => shot.replace(/\.png$/, `-b${n}.png`));
+  assert.deepEqual(r.burst, burst, 'then a burst of consecutive frames, a tenth of a second apart');
+  assert.ok(burst.every((f) => existsSync(f)));
+  assert.notDeepEqual(readFileSync(burst[0]), readFileSync(burst[3]), 'close enough together to see how things move');
 });
 
 test('web apps: a page that draws passes with a screenshot; blank, broken assets, errors and missing elements fail', { timeout: 180_000 }, async () => {
