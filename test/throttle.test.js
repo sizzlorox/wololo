@@ -57,6 +57,44 @@ test('a process that dropped the cap (Chromium starts its children with a fresh 
   }
 });
 
+test('a process past the memory ceiling is killed and logged; the run itself never is', { skip: process.platform !== 'win32', timeout: 120_000 }, async () => {
+  // v-sim-v2: a leaking browser grew to 5.5 GB (+67 MB/s) in a gate's check, then to 9 GB in a bench an
+  // agent ran, until a person noticed. An idle node (~30 MB) against a 1 MB ceiling: no load is made.
+  const { enforce } = await import('../src/core/throttle.js');
+  const { mkdtempSync, readFileSync, existsSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const log = join(mkdtempSync(join(tmpdir(), 'wololo-keeper-')), 'killed.jsonl');
+  // a run (the wrapper) with one child; 23 cores: a mask nothing else on the machine carries
+  const run = spawn(process.execPath, ['-e', "const c=require('child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)']);console.log(c.pid);setInterval(()=>{},1000)"], { stdio: ['ignore', 'pipe', 'ignore'] });
+  const kid = Number(await new Promise((ok) => run.stdout?.once('data', (b) => ok(String(b).trim()))));
+  const alive = (/** @type {number} */ pid) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  try {
+    enforce(/** @type {number} */ (run.pid), 23, [], { maxMB: 1, log });
+    for (let i = 0; i < 30 && alive(kid); i++) await new Promise((r) => setTimeout(r, 100));
+    assert.equal(alive(kid), false, 'the child past the ceiling is killed');
+    assert.equal(alive(/** @type {number} */ (run.pid)), true, 'the run itself is not');
+    assert.ok(existsSync(log));
+    const line = JSON.parse(readFileSync(log, 'utf8').trim().split('\n')[0].replace(/^﻿/, ''));
+    assert.equal(line.pid, kid);
+    assert.equal(line.limitMB, 1);
+    assert.ok(line.mb > 1 && /setInterval/.test(line.command), JSON.stringify(line));
+    const before = readFileSync(log, 'utf8');
+    enforce(/** @type {number} */ (run.pid), 23, [], {});
+    assert.equal(readFileSync(log, 'utf8'), before, 'no ceiling given: nothing is killed');
+  } finally {
+    run.kill();
+    if (alive(kid)) process.kill(kid);
+  }
+});
+
 test('a child of anything already carrying the cap is put back, even with the chain to the run broken', { skip: process.platform !== 'win32', timeout: 120_000 }, async () => {
   // v-sim-v2: npm run season-shots via Git Bash (parent chain broken, relative paths) started
   // Playwright; its browser kept the cap, its GPU process did not, and nothing named the worktree

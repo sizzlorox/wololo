@@ -39,9 +39,13 @@ const BROWSER_NAMES = 'chrome|chromium|msedge|brave|opera|vivaldi|headless';
  * parent chain): Chromium starts its children with a fresh core set, and one Playwright child ran on
  * all 24 cores under a capped run. Call it periodically; one PowerShell call, Windows only (elsewhere
  * children keep the inherited set).
+ * Any one of them past `maxMB` of memory is killed (with what it started) and logged as a JSON line
+ * to `log`: a leaking browser grew without bound twice in a day in v-sim-v2 (5.5 GB at +67 MB/s in a
+ * gate's own check; 9 GB in a bench script an agent ran) until a person noticed.
  * @param {number} pid @param {number | undefined} cpus @param {string[]} dirs
+ * @param {{ maxMB?: number, log?: string }} [limit]
  */
-export function enforce(pid, cpus, dirs) {
+export function enforce(pid, cpus, dirs, limit = {}) {
   if (process.platform !== 'win32') return;
   const n = cpus ?? (Number(process.env.WOLOLO_CPUS) || Math.log2(cpuMask(undefined) + 1));
   const mask = 2 ** n - 1;
@@ -58,6 +62,11 @@ export function enforce(pid, cpus, dirs) {
     // only tighten: a process already held to fewer cores (a test, a person's own choice) is left alone.
     // A browser only gets lowered priority: changing a running Chromium's core set made it leak (~70 MB/s,
     // 35 GB in one v-sim-v2 app check, until the machine ran out of memory).
+    ...(limit.maxMB && limit.log
+      ? [
+          `foreach ($i in ($ids | Select-Object -Unique)) { if ($i -eq ${pid}) { continue }; try { $g = Get-Process -Id $i -ErrorAction Stop; if ($g.WorkingSet64 -gt ${Math.round(limit.maxMB)}MB) { $c = "$(($all | Where-Object ProcessId -eq $i).CommandLine)"; taskkill /PID $i /T /F | Out-Null; Add-Content -LiteralPath '${limit.log.replace(/'/g, "''")}' -Value (@{ at = (Get-Date).ToString('o'); pid = $i; name = $g.ProcessName; mb = [int]($g.WorkingSet64 / 1MB); limitMB = ${Math.round(limit.maxMB)}; command = $c.Substring(0, [Math]::Min(300, $c.Length)) } | ConvertTo-Json -Compress) } } catch {} }`,
+        ]
+      : []),
     `foreach ($i in ($ids | Select-Object -Unique)) { if ($i -eq ${pid}) { continue }; try { $g = Get-Process -Id $i -ErrorAction Stop; if ($g.ProcessName -match '${BROWSER_NAMES}') { if ($g.PriorityClass -notin 'BelowNormal','Idle') { $g.PriorityClass = 'BelowNormal' } } elseif (($g.ProcessorAffinity.ToInt64() -bor ${mask}) -ne ${mask}) { $g.ProcessorAffinity = [IntPtr]${mask}; $g.PriorityClass = 'BelowNormal' } } catch {} }`,
   ].join('\n');
   spawnSync('powershell', ['-NoProfile', '-Command', script], { stdio: 'ignore' });
@@ -67,13 +76,15 @@ export function enforce(pid, cpus, dirs) {
  * Start the cap keeper (keeper.js) for the run `pid`: it re-applies the cap every `ms` from its own
  * process and exits when the run is gone. Windows only (elsewhere children keep the inherited set).
  * @param {number} pid @param {number | undefined} cpus @param {string[]} dirs @param {number} [ms]
+ * @param {{ maxMB?: number, log?: string }} [limit]  memory ceiling per process (see enforce)
  */
-export function startKeeper(pid, cpus, dirs, ms = 10_000) {
+export function startKeeper(pid, cpus, dirs, ms = 10_000, limit = {}) {
   const n = cpus ?? (Number(process.env.WOLOLO_CPUS) || undefined);
   const file = fileURLToPath(new URL('./keeper.js', import.meta.url));
   // not in the run's folder: it outlives the run by up to `ms`, and a folder a process sits in cannot be
   // deleted on Windows (a bench run's temp folder failed with EPERM); a deleted one breaks its spawns
-  const child = spawn(process.execPath, [file, String(pid), String(n ?? ''), String(ms), ...dirs], { stdio: 'ignore', detached: true, cwd: dirname(file) });
+  const env = { ...process.env, ...(limit.maxMB ? { WOLOLO_KEEPER_MAX_MB: String(limit.maxMB) } : {}), ...(limit.log ? { WOLOLO_KEEPER_LOG: limit.log } : {}) };
+  const child = spawn(process.execPath, [file, String(pid), String(n ?? ''), String(ms), ...dirs], { stdio: 'ignore', detached: true, cwd: dirname(file), env });
   child.unref();
   return child;
 }

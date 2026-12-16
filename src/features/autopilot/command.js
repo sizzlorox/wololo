@@ -116,7 +116,8 @@ export const commands = [
           const trees = join(dirname(root), `.${basename(root)}-wololo-worktrees`);
           // (the worktrees are wololo's; the main checkout may run the person's own dev server, left alone).
           // From its own process: this one blocks on synchronous checks, and a timer here could not fire.
-          if (process.platform === 'win32') startKeeper(process.pid, config.autopilot.cpus, [trees]);
+          // ...and kills any one process past a memory ceiling (a leaking browser grew to 9 GB twice in a day)
+          if (process.platform === 'win32') startKeeper(process.pid, config.autopilot.cpus, [trees], undefined, { maxMB: (config.autopilot.maxProcessGB ?? 6) * 1024, log: statePath(root, 'killed.jsonl') });
         }
       }
       if (!process.env.WOLOLO_WORKER) {
