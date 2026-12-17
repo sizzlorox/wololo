@@ -184,7 +184,11 @@ export function reapOrphans(dir) {
   // `bash … npx vite preview`, and only the node under it names the worktree. Never a tree this process
   // is in: Git Bash's own shells look parentless too, and one of them may be our ancestor.
   const orphans = list.filter((p) => {
-    if (mine.has(p.pid) || pids.has(p.ppid)) return false;
+    if (p.pid <= 1 || mine.has(p.pid)) return false;
+    // Unix reparents orphans to init. A launch service can also have PID 1 as parent.
+    const adopted = process.platform !== 'win32' && p.ppid === 1;
+    if (!adopted && pids.has(p.ppid)) return false;
+    if (adopted && !norm(p.cmd).includes(here) && !/^(?:\S*\/)?(?:node|bash|sh|zsh)\s/.test(p.cmd)) return false;
     const tree = descendants(p.pid, list);
     return !tree.includes(process.pid) && tree.some((d) => norm(by.get(d)?.cmd ?? '').includes(here));
   });

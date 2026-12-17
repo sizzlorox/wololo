@@ -60,8 +60,8 @@ test('an orphan running from a worktree is stopped; one with a live parent, or f
 test('an orphan whose own command line does not name the worktree, but a process under it does, is stopped', { timeout: 180_000 }, async () => {
   // v-sim-v2: the orphan root was Git Bash running `npx vite preview`; only the node under it named the worktree
   const tree = mkdtempSync(join(tmpdir(), 'wololo-orphan-wt-'));
-  const inner = `require('child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)',${JSON.stringify(tree)}],{stdio:'ignore'});setInterval(()=>{},1000)`;
-  const launcher = spawn(process.execPath, ['-e', `const c=require('child_process').spawn(process.execPath,['-e',${JSON.stringify(inner)}],{detached:true,stdio:'ignore'});c.unref();console.log(c.pid)`], { stdio: ['ignore', 'pipe', 'ignore'] });
+  const inner = `require('child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)',process.env.TEST_WORKTREE],{stdio:'ignore'});setInterval(()=>{},1000)`;
+  const launcher = spawn(process.execPath, ['-e', `const c=require('child_process').spawn(process.execPath,['-e',${JSON.stringify(inner)}],{detached:true,stdio:'ignore'});c.unref();console.log(c.pid)`], { stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, TEST_WORKTREE: tree } });
   const root = await new Promise((resolve) => launcher.stdout.once('data', (d) => resolve(Number(String(d).trim()))));
   await new Promise((r) => launcher.once('close', r));
   await wait(1000); // the grandchild starts
