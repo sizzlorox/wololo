@@ -5,7 +5,7 @@ export default {
   binary: 'codex',
   skillDirs: ['.agents/skills'],
   model: (m) => ['--model', m],
-  headless: (prompt) => ['codex', 'exec', '--full-auto', prompt],
+  headless: (prompt) => ['codex', 'exec', '--sandbox', 'workspace-write', prompt],
   ops: (ctx) => [
     {
       kind: 'block',
