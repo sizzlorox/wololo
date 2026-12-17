@@ -56,6 +56,44 @@ test('main that passed its whole gate at this commit is not red: a failure re-ru
   rmSync(ctx.root, { recursive: true, force: true });
 });
 
+test("main stays green across wololo's own commits since, generated skill copies included", async () => {
+  // v-sim-v2: a learned skill was committed after a green merge (.wololo/ plus its generated copy under
+  // .claude/skills/), so the next merge's base was "unknown", a perf flake there marked main red, and a
+  // step landed without its tests passing
+  const { markGreen } = await import('../src/features/autopilot/known-red.js');
+  const { spawnSync } = await import('node:child_process');
+  const { mkdirSync } = await import('node:fs');
+  const ctx = project();
+  const g = (/** @type {string[]} */ a) => spawnSync('git', a, { cwd: ctx.root, encoding: 'utf8' }).stdout.trim();
+  const w = (/** @type {string} */ f, /** @type {string} */ s) => {
+    mkdirSync(join(ctx.root, f, '..'), { recursive: true });
+    writeFileSync(join(ctx.root, f), s);
+  };
+  g(['init', '-q']);
+  g(['config', 'user.email', 't@t']);
+  g(['config', 'user.name', 't']);
+  w('src/a.js', '1\n');
+  w('.wololo/generated.json', JSON.stringify({ files: {} }));
+  g(['add', '-A']);
+  g(['commit', '-qm', 'base']);
+  const green = g(['rev-parse', 'HEAD']);
+  markGreen(ctx.root, JSON.stringify(green));
+  w('.git/info/exclude', `${FLAG}\n`);
+  writeFileSync(join(ctx.root, FLAG), ''); // a re-run there "fails": a flake (not committed)
+  w('.wololo/learned/x/learned.json', '{}');
+  w('.claude/skills/learned-x/SKILL.md', '# x\n');
+  w('.wololo/generated.json', JSON.stringify({ files: { '.claude/skills/learned-x/SKILL.md': 'h' } }));
+  g(['add', '-A']);
+  g(['commit', '-qm', 'wololo: learned skill on trial']);
+  const after = g(['rev-parse', 'HEAD']);
+  assert.equal(await alreadyRed(ctx, gate([verifyRed]), JSON.stringify(after)), null, 'still green: a merger judges the merge');
+  w('src/a.js', '2\n');
+  g(['add', '-A']);
+  g(['commit', '-qm', 'code']);
+  assert.deepEqual(await alreadyRed(ctx, gate([verifyRed]), JSON.stringify(g(['rev-parse', 'HEAD']))), ['suite'], 'a code change since: checked again');
+  rmSync(ctx.root, { recursive: true, force: true });
+});
+
 test('anything else red (constraints, ratchet, coverage) still blocks', async () => {
   const ctx = project();
   writeFileSync(join(ctx.root, FLAG), '');

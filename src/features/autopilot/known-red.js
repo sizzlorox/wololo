@@ -1,7 +1,8 @@
+import { join } from 'node:path';
 import { readJson, writeJson } from '../../core/files.js';
 import { git, gitOut } from '../../core/git.js';
 import { parseBase, repoDir } from '../../core/repos.js';
-import { statePath } from '../../core/state.js';
+import { MANIFEST_FILE, statePath } from '../../core/state.js';
 import { failureTail } from '../../core/text.js';
 import { clip } from './budget.js';
 import { allSteps, runVerify } from '../verify/command.js';
@@ -47,6 +48,32 @@ const greenFile = (root) => statePath(root, 'main-green.json');
  */
 export function markGreen(root, at) {
   writeJson(greenFile(root), { at });
+}
+
+/**
+ * Main is green at `base` (heads() as JSON): it passed its whole gate there, or since then it gained only
+ * wololo's own commits (a learned skill on trial: .wololo/ plus the copies sync generates from it).
+ * @param {string} root @param {string} base
+ */
+function greenAt(root, base) {
+  const at = readJson(greenFile(root), { at: '' }).at;
+  if (!at || at === base) return at === base;
+  /** @param {string} k  heads() as JSON (a sha, or a repo map), as the merge loop keys main */
+  const heads = (k) => {
+    try {
+      return parseBase(JSON.parse(k));
+    } catch {
+      return {};
+    }
+  };
+  const from = heads(at);
+  const to = heads(base);  if (!Object.keys(to).length || Object.keys(to).some((r) => !from[r])) return false;
+  return Object.keys(to).every((r) => {
+    const dir = repoDir(root, r);
+    if (git(dir, ['merge-base', '--is-ancestor', from[r], to[r]]).status !== 0) return false;
+    const generated = new Set(Object.keys(readJson(join(dir, MANIFEST_FILE), { files: {} }).files ?? {}));
+    return gitOut(dir, ['diff', '--name-only', from[r], to[r]]).split('\n').filter(Boolean).every((f) => f.startsWith('.wololo/') || generated.has(f));
+  });
 }
 
 /** @param {string} root @param {string[]} names @param {string} at */
@@ -137,7 +164,7 @@ export async function alreadyRed(ctx, gate, base, title = '') {
   if (red.some((p) => p.name !== 'verify' && p.name !== 'rubric')) return null;
   const failed = red.find((p) => p.name === 'verify')?.failed ?? [];
   if (!failed.length || aimedAt(ctx, title, failed).length) return null;
-  if (readJson(greenFile(ctx.root), { at: '' }).at === base) return null;
+  if (greenAt(ctx.root, base)) return null;
   /** @type {Record<string, string>} */
   const known = readJson(file(ctx.root), {});
   const unknown = failed.filter((n) => known[n] !== base);
