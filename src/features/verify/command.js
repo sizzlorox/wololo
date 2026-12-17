@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { sh } from '../../core/exec.js';
 import { readJson, writeJson } from '../../core/files.js';
@@ -94,7 +95,9 @@ export async function runVerify(ctx, opts) {
       results.push({ name: step.name, ok: w.ok, code: w.ok ? 0 : 1, ms: Date.now() - started, timedOut: false, output: w.ok ? '' : w.problems.join('\n'), screenshot: w.screenshot });
     } else if (!step.run) results.push({ name: step.name, ok: false, code: 1, ms: 0, timedOut: false, output: 'this step has neither run (a command) nor app (something to open and look at)' });
     else {
-      const r = await sh(step.run, { cwd: step.cwd, timeoutMs: (step.timeoutSec ?? config.verify.timeoutSec) * 1000, env: { CI: '1', FORCE_COLOR: '0' } });
+      const locked = /^pytest(?:\s|$)/.test(step.run) && existsSync(join(step.cwd, 'uv.lock'));
+      const run = locked ? `uv run --locked ${step.run}` : step.run;
+      const r = await sh(run, { cwd: step.cwd, timeoutMs: (step.timeoutSec ?? config.verify.timeoutSec) * 1000, env: { CI: '1', FORCE_COLOR: '0' } });
       const ok = r.code === 0 && !r.timedOut;
       results.push({ name: step.name, ok, code: r.code, ms: r.ms, timedOut: r.timedOut, output: ok ? '' : `${r.timedOut ? `timed out after ${Math.round(r.ms / 1000)}s (killed; the output ends there)\n` : ''}${failureTail(`${r.stdout}\n${r.stderr}`, 60)}` });
     }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
 import { loadConfig } from '../src/core/config.js';
 import { runVerify } from '../src/features/verify/command.js';
@@ -16,6 +16,22 @@ function project(steps, slowSec) {
   return /** @type {any} */ ({ root, config: loadConfig(root) });
 }
 const ran = (/** @type {{ results: { name: string }[] }} */ r) => r.results.map((x) => x.name);
+
+test('a pytest step uses the worktree lock even when the parent environment is first on PATH', async () => {
+  const ctx = project([{ name: 'test', run: 'pytest -q' }]);
+  writeFileSync(join(ctx.root, 'uv.lock'), '');
+  const win = process.platform === 'win32';
+  writeFileSync(join(ctx.root, win ? 'uv.cmd' : 'uv'), win ? '@echo %*\r\n@exit /b 1' : '#!/bin/sh\necho "$@"\nexit 1\n', { mode: 0o755 });
+  const path = process.env.PATH;
+  try {
+    process.env.PATH = ctx.root + delimiter + path;
+    const result = await runVerify(ctx, { record: false });
+    assert.equal(result.ok, false);
+    assert.match(result.results[0].output, /run --locked pytest -q/);
+  } finally {
+    process.env.PATH = path;
+  }
+});
 
 test('a step marked when: merge is deferred from a step gate to the merge gate, and says so', async () => {
   const ctx = project([{ name: 'unit', run: 'node -e "0"' }, { name: 'fuzz', run: 'node -e "0"', when: 'merge' }]);
