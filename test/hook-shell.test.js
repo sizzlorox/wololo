@@ -1,6 +1,30 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { shellEditProblem, shellWaitProblem } from '../src/features/hook/shell.js';
+import { shellEditProblem, shellLoadProblem, shellWaitProblem } from '../src/features/hook/shell.js';
+
+// v-sim-v2: to reproduce a perf test that flakes under load, a builder wrote burn.mjs (a busy loop) and
+// ran 4, then 8, copies on the person's machine. Load-sensitive failures are reproduced by injecting
+// the delay into the test; load and stress testing only ever run on remote machines.
+test('generating artificial load on the machine is stopped; normal parallel work is not', () => {
+  const blocked = [
+    'B=C:/Users/sizzl/AppData/Local/Temp/permload; for i in 1 2 3 4; do node $B/burn.mjs 100 & done DUMP=$B/load.json npx vitest run tests/perf.test.ts',
+    'for i in $(seq 8); do node -e "while(true){}" & done',
+    'stress-ng --cpu 8 --timeout 60s',
+    'for i in 1 2 3 4 5 6 7 8; do node scripts/spin.js & done; sleep 30',
+    'node -e "const end=Date.now()+60000; while (Date.now() < end) {}" &',
+    'yes > /dev/null & yes > /dev/null &',
+  ];
+  for (const c of blocked) assert.match(shellLoadProblem(c) ?? '', /artificial load/, c);
+  const allowed = [
+    'npx vitest run tests/perf.test.ts',
+    'npx tsx src/sim/balance.ts --seeds 8 --years 50 --jobs 4',
+    'for f in tests/*.test.ts; do echo $f; done',
+    'node scripts/check-pace.mjs & sleep 2; curl -s localhost:5173',
+    'while ! curl -s localhost:5173 >/dev/null; do sleep 1; done',
+    'git log --oneline -5',
+  ];
+  for (const c of allowed) assert.equal(shellLoadProblem(c), undefined, c);
+});
 
 // v-sim-v2, three times: an agent started the full suite in the background and polled its log
 // until the agent's 45 minutes ran out. The suite hung; the agent learned nothing.

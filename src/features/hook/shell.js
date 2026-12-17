@@ -33,6 +33,26 @@ export function shellWaitProblem(command, background = false) {
 }
 
 /**
+ * Artificial load on the person's machine: a CPU, memory or disk burner, or the same process started
+ * several times in the background to saturate cores. v-sim-v2: to reproduce a perf test that flaked
+ * under load, a builder wrote burn.mjs and ran 4, then 8, copies of it. Load-sensitive failures are
+ * reproduced by injecting the delay into the test; load and stress tests only run on remote machines.
+ * @param {string} command
+ * @returns {string | undefined}
+ */
+export function shellLoadProblem(command) {
+  // a named load tool, or a burner by name
+  const tool = /\b(?:stress(?:-ng)?|cpuburn|burnP\d|prime95|mprime)\b|\b[\w-]*(?:burn|spin|hog|stress)[\w-]*\.(?:[cm]?[jt]s|py|sh)\b/i.test(command);
+  // an inline busy loop: while(true){}, for(;;){}, or spinning on the clock
+  const busy = /while\s*\(\s*(?:true|1)\s*\)\s*\{\s*\}|for\s*\(\s*;\s*;\s*\)\s*\{\s*\}|while\s*\(\s*Date\.now\(\)\s*<[^)]*\)\s*\{\s*\}/.test(command);
+  // `yes`, or the same thing started in the background inside a loop (a fan-out of copies)
+  const yes = /(?:^|[;&|]\s*)yes\s*>\s*\/dev\/null/.test(command);
+  const fanOut = /\bfor\b[^;]*;\s*do\b[^;]*?\b(?:node|python3?|bash|sh)\b[^;&]*&\s*(?:done|;)/.test(command);
+  if (!tool && !busy && !yes && !fanOut) return undefined;
+  return 'Do not generate artificial load on this machine (CPU, memory, disk or network burners, busy loops, or copies started in the background to saturate cores): it is the person\'s own computer. Reproduce a load-sensitive failure by injecting the delay into the test (slow the code under test, or the measurement, in the test itself). Load and stress testing only runs on remote or cloud machines.';
+}
+
+/**
  * Why this shell command must not run, or undefined when it may.
  * @param {string} command
  * @returns {string | undefined}

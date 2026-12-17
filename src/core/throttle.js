@@ -28,7 +28,7 @@ export function affinityOf(pid) {
 export function coresRule(cpus, total = availableParallelism()) {
   // inside the capped run the OS reports the capped cores: the run's own count, passed down, is the truth
   const n = Number(process.env.WOLOLO_CPUS) || Math.log2(cpuMask(cpus, total) + 1);
-  return [`You and everything you start share ${n} CPU cores (the OS may report more; the rest are the person's). Size parallel work to that (--jobs ${n}, --maxWorkers ${n}) and keep long runs (sims, sweeps, fuzzing) to a few minutes while iterating: fewer seeds or years, then one full run at the end.`];
+  return [`You and everything you start share ${n} CPU cores (the OS may report more; the rest are the person's). Size parallel work to that (--jobs ${n}, --maxWorkers ${n}) and keep long runs (sims, sweeps, fuzzing) to a few minutes while iterating: fewer seeds or years, then one full run at the end. Never generate artificial load here (CPU or memory burners, busy loops, saturating cores) for any reason, including reproducing a failure "under load": inject the delay into the test instead.`];
 }
 
 /** Chromium-family browsers, by process name: their core set is never changed once running. */
