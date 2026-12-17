@@ -7,6 +7,8 @@ export default {
   model: (m) => ['--model', m],
   stream: ['--json'],
   headless: (prompt) => ['codex', 'exec', '--sandbox', 'workspace-write',
+    ...(process.env.WOLOLO_STATE ? ['--add-dir', process.env.WOLOLO_STATE] : []),
+    ...(process.env.WOLOLO_CODEX_NETWORK === '1' ? ['-c', 'sandbox_workspace_write.network_access=true'] : []),
     `${prompt}\n\nSandbox exception to commit instructions: .git is read-only. Leave verified edits in the working tree. Wololo will commit after the gate passes. Do not block on Git writes.`],
   ops: (ctx) => [
     {

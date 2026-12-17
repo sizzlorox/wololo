@@ -24,6 +24,20 @@ test('Codex streams replies and delegates commits to the host', () => {
   assert.equal(parseLine(JSON.stringify(reply)).text, 'Done');
 });
 
+test('Codex can write the shared board without granting network access by default', () => {
+  const env = process.env;
+  try {
+    process.env = { ...env, WOLOLO_STATE: '/tmp/project/.wololo/state', WOLOLO_CODEX_NETWORK: '0' };
+    const argv = agentArgv(config(), 'codex', 'Build it');
+    assert.equal(argv[argv.indexOf('--add-dir') + 1], process.env.WOLOLO_STATE);
+    assert.ok(!argv.includes('sandbox_workspace_write.network_access=true'));
+    process.env.WOLOLO_CODEX_NETWORK = '1';
+    assert.ok(agentArgv(config(), 'codex', 'Build it').includes('sandbox_workspace_write.network_access=true'));
+  } finally {
+    process.env = env;
+  }
+});
+
 test('Codex input includes cache hits', () => {
   const usage = { input_tokens: 45096, cached_input_tokens: 31792, output_tokens: 74 };
   assert.deepEqual(parseLine(JSON.stringify({ type: 'turn.completed', usage })).usage,
