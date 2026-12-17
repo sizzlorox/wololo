@@ -97,7 +97,9 @@ export function loadConfig(root) {
   if (file !== join(root, CONFIG_FILE) && existsSync(join(root, CONFIG_FILE))) {
     try {
       const own = readJson(join(root, CONFIG_FILE), /** @type {any} */ ({}));
-      if (own.verify && !validate(loadSchema('wololo.config'), own).length) raw = { ...raw, verify: own.verify };
+      if (!validate(loadSchema('wololo.config'), own).length) {
+        raw = { ...raw, verify: own.verify ?? raw.verify, ci: own.ci ?? raw.ci };
+      }
     } catch {
       // the worktree's copy does not parse: main's verify steps, as before
     }
