@@ -134,6 +134,24 @@ export function parseLine(line) {
   if (trimmed.startsWith('{')) {
     try {
       const e = JSON.parse(trimmed);
+      if (e.type === 'turn.completed' && e.usage) {
+        const cacheRead = Number(e.usage.cached_input_tokens) || 0;
+        const input = Math.max(0, Number(e.usage.input_tokens) - cacheRead) || 0;
+        return { usage: { input, cacheRead, cacheWrite: 0, output: Number(e.usage.output_tokens) || 0 } };
+      }
+      if (e.type === 'turn.failed') return { kind: 'error', say: oneLine(`error: ${e.error?.message}`) };
+      if (e.type === 'item.completed' && e.item?.type === 'agent_message') {
+        const text = textOf(e.item.text);
+        const say = oneLine(`says: ${text}`);
+        return e.item.phase === 'commentary' ? { say, kind: 'work' } : { say, text, kind: 'work' };
+      }
+      if (e.type === 'item.started' && e.item?.type === 'command_execution') {
+        return { tool: 'shell', say: call('shell', e.item), key: e.item.command, kind: 'work' };
+      }
+      if (e.type === 'item.started' && e.item?.type === 'mcp_tool_call') {
+        const tool = `mcp__${e.item.server}__${e.item.tool}`;
+        return { tool, say: call(tool, e.item.arguments), key: callKey(tool, e.item.arguments), kind: 'work' };
+      }
       const a = omp(e) ?? claude(e) ?? {};
       // omp and claude name the model on assistant messages; claude also in its `system` init event.
       const model = e.message?.model ?? (e.type === 'system' ? e.model : undefined);

@@ -39,6 +39,11 @@ const texts = (content) =>
  */
 export function entriesOf(e) {
   if (!e || typeof e !== 'object') return [];
+  const item = e.item;
+  if (e.type === 'item.completed' && item?.type === 'agent_message') return [{ kind: 'reply', text: String(item.text ?? '') }];
+  if (e.type === 'item.started' && item?.type === 'command_execution') return [{ kind: 'call', tool: 'shell', text: item.command }];
+  if (e.type === 'item.completed' && item?.type === 'command_execution') return [{ kind: 'result', tool: 'shell', text: item.aggregated_output ?? '', error: item.status === 'failed' }];
+  if (e.type === 'item.started' && item?.type === 'mcp_tool_call') return [{ kind: 'call', tool: `mcp__${item.server}__${item.tool}`, text: JSON.stringify(item.arguments ?? {}) }];
   const m = e.message;
   // omp
   if (e.type === 'message_start' && m?.role === 'assistant' && (m.provider || m.api)) return [{ kind: 'endpoint', text: [m.provider, m.api, m.model].filter(Boolean).join(' · ') }];

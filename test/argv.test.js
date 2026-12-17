@@ -5,12 +5,30 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { defaultConfig } from '../src/core/config.js';
 import { agentArgv } from '../src/features/autopilot/argv.js';
+import { parseLine } from '../src/features/autopilot/activity.js';
+import { entriesOf } from '../src/features/autopilot/transcript.js';
 
 /** @param {Record<string, string>} [models] */
 const config = (models) => {
   const c = defaultConfig('/tmp/x');
   return { ...c, autopilot: { ...c.autopilot, ...(models ? { models } : {}) } };
 };
+
+test('Codex streams replies and delegates commits to the host', () => {
+  const argv = agentArgv(config(), 'codex', 'Build it');
+  assert.ok(argv.includes('--json'));
+  assert.ok(argv.includes('workspace-write'));
+  assert.match(argv.join(' '), /Wololo will commit/);
+  const reply = { type: 'item.completed', item: { type: 'agent_message', text: 'Done' } };
+  assert.deepEqual(entriesOf(reply), [{ kind: 'reply', text: 'Done' }]);
+  assert.equal(parseLine(JSON.stringify(reply)).text, 'Done');
+});
+
+test('Codex input includes cache hits', () => {
+  const usage = { input_tokens: 45096, cached_input_tokens: 31792, output_tokens: 74 };
+  assert.deepEqual(parseLine(JSON.stringify({ type: 'turn.completed', usage })).usage,
+    { input: 13304, cacheRead: 31792, cacheWrite: 0, output: 74 });
+});
 
 test('each harness gets its own model flag from autopilot.models; no model set = no flag', () => {
   assert.deepEqual(agentArgv(config({ claude: 'opus' }), 'claude', 'p').slice(-5, -3), ['--model', 'opus']);
