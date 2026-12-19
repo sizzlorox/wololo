@@ -129,6 +129,8 @@ async function climb(input, ctx, progress) {
     let kept = 0;
     /** @type {Map<string, string[]>} */
     const failures = new Map();
+    /** @type {{target: string, detail: string}[]} */
+    const rejectedProposals = [];
     /** @type {string[]} */
     const history = [];
     /** @type {import('./evidence.js').Values | undefined} */
@@ -163,6 +165,7 @@ async function climb(input, ctx, progress) {
       /** @type {Record<string, any>} */
       const evidence = { branch, round, base, margin, samples };
       let fatal = true;
+      let expanding = false;
       try {
         const before = checkout(base);
         if (input.discover) {
@@ -186,12 +189,13 @@ async function climb(input, ctx, progress) {
         const initial = await read(before.root);
         evidence.initial = { ...initial };
         if (expandable && saturated(metrics, initial)) {
+          expanding = true;
           log(`round ${round}: researching a new measurement`);
           evidence.target = 'expansion';
           fatal = false;
           addition = await expand(before.root, base, saved, [...criteria, ...saved.map(criterion)],
             (role, prompt) => ask(role === 'planner' ? build : before, role, prompt),
-            (failures.get('expansion') ?? []).join('\n'));
+            rejectedProposals.length ? 'Recent rejections for planning only. Choose one problem. Avoid repeating failed approaches.\n' + JSON.stringify(rejectedProposals) : '');
           unchanged(build.root, base);
           unchanged(before.root, base);
           evidence.expansion = addition;
@@ -200,7 +204,8 @@ async function climb(input, ctx, progress) {
           initial[addition.spec.id] = addition.baseline.hits;
         }
         const target = addition?.spec.id ?? input.metric ?? chooseMetric(configured, initial, history);
-        const counterexamples = (failures.get(addition ? 'expansion' : target) ?? []).join('\n');
+        const previous = addition ? rejectedProposals.filter(p => p.target === target).map(p => p.detail) : failures.get(target);
+        const counterexamples = (previous ?? []).join('\n');
         const feedback = `Earlier failures for ${target}: ${counterexamples || 'none'}. Exercise these cases as well as the original problem.`;
         history.push(target);
         evidence.target = target;
@@ -297,8 +302,12 @@ async function climb(input, ctx, progress) {
         evidence.ok = false;
         if (evidence.target) {
           const detail = [evidence.reason, evidence.review?.evidence, evidence.research?.hypothesis].filter(Boolean).join(' ').slice(0, 1200);
-          const key = evidence.expansion ? 'expansion' : evidence.target;
-          failures.set(key, [...(failures.get(key) ?? []), detail].slice(-3));
+          if (expanding) {
+            rejectedProposals.push({ target: evidence.target, detail });
+            if (rejectedProposals.length > 3) rejectedProposals.shift();
+          } else {
+            failures.set(evidence.target, [...(failures.get(evidence.target) ?? []), detail].slice(-3));
+          }
         }
         if (fatal) throw error;
       } finally {

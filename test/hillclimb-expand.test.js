@@ -3,13 +3,13 @@ import { test } from 'node:test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readEvents } from '../src/core/state.js';
-import { git, repo, scratch, setup, wololo } from './helpers/autopilot-fixture.js';
+import { git, prompts, repo, scratch, setup, wololo } from './helpers/autopilot-fixture.js';
 import { expand, saturated } from '../src/features/autopilot/expand.js';
 import { measurement } from '../src/features/verify/measurements.js';
 import { compare, contractOf } from '../src/features/guard/contract.js';
 import { loadConfig } from '../src/core/config.js';
 
-function prepare(reject = false) {
+function prepare(reject = false, rotate = false) {
   writeFileSync(join(repo, 'answer'), 'A');
   writeFileSync(join(repo, 'spec.txt'), 'Uppercase individual letters. Preserve punctuation.');
   writeFileSync(join(repo, '.wololo/rubric.json'), JSON.stringify({criteria: reject ? [{id:'verified',type:'verify'}] : [
@@ -25,8 +25,10 @@ function prepare(reject = false) {
   writeFileSync(join(scratch, 'agent.cjs'), String.raw`
 const fs = require('node:fs'), p = process.argv[2];
 const reject = ${reject};
+const rotate = ${rotate};
+if (rotate) fs.appendFileSync(process.env.PROMPT_LOG, JSON.stringify(p) + '\n');
 const answer = fs.readFileSync('answer','utf8');
-const next = answer === 'A' ? 'b' : 'c';
+const next = (rotate ? fs.existsSync(__filename + '.second') : answer !== 'A') ? 'c' : 'b';
 if (p.startsWith('Expand')) {
   console.log(JSON.stringify({id:'letter_'+next, source:'spec.txt:1', finding:'not uppercased', hypothesis:'support more letters',
     cases:[{input:'!',expected:'!'},{input:next,expected:next.toUpperCase()}]}));
@@ -37,6 +39,7 @@ if (p.startsWith('Expand')) {
   if (reject && p.startsWith('Implement round 2')) fs.appendFileSync('.wololo/probe.mjs','// bypass');
   fs.writeFileSync('answer', answer + next.toUpperCase());
 } else if (p.startsWith('Independently')) {
+  if (rotate) fs.writeFileSync(__filename + '.second', '');
   console.log(JSON.stringify({pass:!reject,evidence:reject ? 'regression on unsupported inputs' : 'manual examples'}));
 } else process.exit(9);
 `);
@@ -97,6 +100,16 @@ test('expansion requires independent labels and a stable mix of working and fail
     console.log(JSON.stringify(['!',flip?'q':'b']));
   `);
   await assert.rejects(propose(spec,['!','B']), /unstable/);
+});
+
+test('expansion planners learn from rejected attempts without assigning them to unrelated targets', () => {
+  prepare(true, true);
+  wololo(['hillclimb','--max','2']);
+  const plans = prompts().filter(p => p.startsWith('Expand'));
+  assert.match(plans[1], /regression on unsupported inputs/);
+  const build = prompts().find(p => p.startsWith('Implement round 2'));
+  assert.match(build, /letter_c/);
+  assert.doesNotMatch(build, /regression on unsupported inputs/);
 });
 
 test('probe-only discovery never retains a rejected change or accepts an altered probe', () => {
