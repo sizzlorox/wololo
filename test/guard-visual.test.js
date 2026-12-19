@@ -10,6 +10,15 @@ import { judgedGate, judgePrompt } from '../src/features/autopilot/climb.js';
 import { runGate } from '../src/features/gate/command.js';
 import { git, prompts, repo, wololo } from './helpers/autopilot-fixture.js';
 
+test('sentence punctuation preserves visual words while filenames stay excluded', () => {
+  for (const text of ['Improve the UI.', 'Adjust the dashboard...', 'Update the desktop window.']) {
+    assert.equal(seenByPeople(text), true, text);
+  }
+  for (const text of ['Check ui.test.', 'Inspect src/renderer.', 'Ignore .ui.', 'Run panel.test.ts...']) {
+    assert.equal(seenByPeople(text), false, text);
+  }
+});
+
 test('steps about what people see are told apart from the rest', () => {
   for (const t of ['Art pass: replace placeholders with PixelLab art', 'Wire renderer to real SimBindings', 'Add an inspector panel to the UI', 'Draw the minimap']) assert.equal(seenByPeople(t), true, t);
   for (const t of ['Add pathfinding with A*', 'Tune food decay per season', 'Save and load the world to JSON']) assert.equal(seenByPeople(t), false, t);
