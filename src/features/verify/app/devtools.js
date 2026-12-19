@@ -1,12 +1,27 @@
 /**
  * A minimal DevTools-protocol client over the WebSocket Node ships.
  * @param {string} wsUrl
+ * @param {number} [timeoutMs] Deadline for each handshake or command.
  */
-export async function connect(wsUrl) {
+export async function connect(wsUrl, timeoutMs = 30_000) {
   const ws = new WebSocket(wsUrl);
+  let closed = false;
+  const close = () => {
+    if (!closed) {
+      closed = true;
+      ws.close();
+    }
+  };
   await new Promise((ok, fail) => {
-    ws.onopen = ok;
-    ws.onerror = () => fail(new Error(`cannot connect to the browser at ${wsUrl}`));
+    const timer = setTimeout(() => {
+      fail(new Error('browser WebSocket handshake timed out'));
+      close();
+    }, timeoutMs);
+    ws.onopen = () => { clearTimeout(timer); ok(undefined); };
+    ws.onerror = ws.onclose = () => {
+      clearTimeout(timer);
+      fail(new Error(`cannot connect to the browser at ${wsUrl}`));
+    };
   });
   let id = 0;
   /** @type {Map<number, { ok: (v: any) => void, fail: (e: Error) => void }>} */
@@ -37,15 +52,26 @@ export async function connect(wsUrl) {
   listeners.push((method) => method === 'Inspector.targetCrashed' && end('the page crashed (the browser killed its renderer)'));
   const client = {
     /** @param {string} method @param {Record<string, any>} [params] @returns {Promise<any>} */
-    send: (method, params = {}) =>
-      new Promise((ok, fail) => {
-        if (gone) return fail(gone);
-        pending.set(++id, { ok, fail });
-        ws.send(JSON.stringify({ id, method, params }));
-      }),
+    send: async (method, params = {}) => {
+      if (gone) throw gone;
+      const request = ++id;
+      const timer = setTimeout(() => {
+        end(`DevTools ${method} timed out after ${timeoutMs}ms`);
+        close();
+      }, timeoutMs);
+      try {
+        return await new Promise((ok, fail) => {
+          pending.set(request, { ok, fail });
+          ws.send(JSON.stringify({ id: request, method, params }));
+        });
+      } finally {
+        clearTimeout(timer);
+        pending.delete(request);
+      }
+    },
     /** @param {(method: string, params: any) => void} f */
     on: (f) => listeners.push(f),
-    close: () => ws.close(),
+    close,
   };
   // Subscribe before the first page command. The browser control socket has no Inspector domain.
   if (new URL(wsUrl).pathname.startsWith('/devtools/page/')) {
