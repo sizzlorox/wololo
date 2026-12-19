@@ -201,9 +201,16 @@ export function reapOrphans(dir) {
 
 /** A process and everything under it, from a processes() list. @param {number} pid @param {ReturnType<typeof processes>} list */
 export function descendants(pid, list) {
+  const starts = new Map(list.map(p => [p.pid, p.started]));
   /** @type {Map<number, number[]>} */
   const kids = new Map();
-  for (const p of list) kids.set(p.ppid, [...(kids.get(p.ppid) ?? []), p.pid]);
+  for (const p of list) {
+    // Windows retains the original parent ID even after reuse. Creation ticks
+    // exceed Number's exact range. Unix lstart strings are not numeric ticks.
+    const parent = starts.get(p.ppid);
+    if (parent && /^\d+$/.test(parent) && /^\d+$/.test(p.started) && BigInt(parent) > BigInt(p.started)) continue;
+    kids.set(p.ppid, [...(kids.get(p.ppid) ?? []), p.pid]);
+  }
   const all = [pid];
   for (let i = 0; i < all.length; i++) all.push(...(kids.get(all[i]) ?? []).filter((k) => !all.includes(k)));
   return all;
@@ -256,6 +263,7 @@ export function reaper(pid, file) {
     if (!pid) return;
     const list = processes();
     const by = new Map(list.map((p) => [p.pid, p]));
+    if (!by.has(pid)) return;
     for (const d of descendants(pid, list)) if (d !== pid) seen.set(d, by.get(d)?.started ?? '');
     if (seen.size) record((all) => Object.assign(all, Object.fromEntries(seen)));
   };

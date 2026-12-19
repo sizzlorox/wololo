@@ -4,7 +4,17 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { processes, reapOrphans, reapRecorded, reaper } from '../src/core/exec.js';
+import { descendants, processes, reapOrphans, reapRecorded, reaper } from '../src/core/exec.js';
+
+test('a reused Windows parent PID cannot claim an older child or its subtree', () => {
+  const root = { pid: 41, ppid: 1, started: '639332000000000001', cpu: 0, cmd: 'agent' };
+  const stale = { ...root, pid: 42, ppid: 41, started: '639332000000000000' };
+  const nested = { ...root, pid: 43, ppid: 42, started: '639332000000000003' };
+  const child = { ...root, pid: 44, ppid: 41, started: '639332000000000002' };
+  const list = [stale, nested, child, root];
+  assert.deepEqual(descendants(41, list), [41, 44]);
+  assert.deepEqual(descendants(42, list), [42, 43]);
+});
 
 // v-sim-v2: builders started test runs in the background and ended; 96 vitest workers kept the PC busy.
 
