@@ -7,7 +7,7 @@ import { spawn, spawnSync } from '../../../core/proc.js';
 import { tail } from '../../../core/text.js';
 import { blankness } from './png.js';
 import { shotPath, sleep, startApp } from './run.js';
-import { browserTurn } from './turn.js';
+import { browserTurn, finishTurn } from './turn.js';
 import { statePath } from '../../../core/state.js';
 import { connect } from './devtools.js';
 export { connect };
@@ -353,9 +353,11 @@ export async function runWeb(check, where) {
   } catch (e) {
     return { ok: false, problems: [...problems, `could not open the app: ${/** @type {Error} */ (e).message}`] };
   } finally {
-    await browser?.stop();
-    // gone before the next check may start its own on the same port
-    if (server) { server.stop(); await Promise.race([server.exited, sleep(5000)]); }
-    handOn?.();
+    const app = server;
+    await finishTurn(browser?.stop, async () => {
+      if (!app) return;
+      app.stop();
+      await Promise.race([app.exited, sleep(5000)]);
+    }, handOn);
   }
 }

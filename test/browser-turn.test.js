@@ -5,6 +5,24 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
+import { finishTurn } from '../src/features/verify/app/turn.js';
+
+test('a failed browser shutdown still stops the server before releasing the turn', async () => {
+  /** @type {string[]} */
+  const calls = [];
+  await assert.rejects(finishTurn(
+    async () => { calls.push('browser'); throw new Error('browser would not stop'); },
+    async () => { await Promise.resolve(); calls.push('server'); },
+    () => { calls.push('release'); },
+  ), /browser would not stop/);
+  assert.deepEqual(calls, ['browser', 'server', 'release']);
+});
+
+test('a failed server shutdown releases the turn', async () => {
+  let released = false;
+  await assert.rejects(finishTurn(undefined, async () => { throw new Error('server stuck'); }, () => { released = true; }), /server stuck/);
+  assert.ok(released);
+});
 
 // v-sim-v2: two workers' app checks each rendered the game in software for their 30s watch at once,
 // about 10 cores apiece: 98% CPU on the person's machine. Browser checks take turns, across processes.

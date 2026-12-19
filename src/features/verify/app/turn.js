@@ -2,6 +2,24 @@ import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeSync } from 
 import { join } from 'node:path';
 
 /**
+ * @param {(() => Promise<void>) | undefined} stopBrowser
+ * @param {() => Promise<void>} stopServer
+ * @param {(() => void) | undefined} release
+ */
+export async function finishTurn(stopBrowser, stopServer, release) {
+  const errors = [];
+  for (const stop of [stopBrowser, stopServer, release]) {
+    try {
+      await stop?.();
+    } catch (error) {
+      errors.push(error);
+    }
+  }
+  if (errors.length === 1) throw errors[0];
+  if (errors.length) throw new AggregateError(errors, errors.map(String).join('\n'));
+}
+
+/**
  * Wait for the browser turn in `dir` (a run's shared state): browser checks take turns, across the
  * run's processes. A browser renders a canvas in software on every core it likes (its core set is never
  * changed: that leaked), so two at once took ~20 cores; one at a time, ~10, at below-normal priority.
