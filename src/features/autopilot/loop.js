@@ -155,7 +155,11 @@ export async function runLoop(ctx, opts) {
     const output = tail(`${r.stdout}\n${r.stderr}`, 15);
     const overflow = overflowHint(output, config.autopilot);
     log(`${argv[0]} exited ${r.code}\n${output}${overflow ? `\n${overflow}` : ''}`);
-    return r;
+    // A non-interactive CLI can return success even when every tool call was denied.
+    const blocked = r.stdout.match(/^WOLOLO_BLOCKED:[ \t]*(.*)$/m)?.[1] ||
+      (r.stderr.includes('helper_unknown_error: setup refresh had errors') &&
+       /blocked|unable|could not|cannot|no changes made/i.test(r.stdout) ? 'sandbox setup failed' : undefined);
+    return { ...r, blocked };
   };
   /** @param {string} name @param {Record<string, any>} args */
   const onTask = async (name, args) => {
@@ -207,6 +211,7 @@ export async function runLoop(ctx, opts) {
     if (built.unfinished && built.waitingOn) return fail(slowCheck(built.waitingOn, config.autopilot.agentTimeoutMinutes), { iterations: 0, findings: 0 });
     if (built.unfinished && opts.split) return { ok: false, summary: `the builder did not finish (${built.unfinished})`, data: { split: built.unfinished, context: ranOut(built) } };
     if (built.unfinished) return fail(`the builder did not finish in ${stuckAfter + 1} attempt(s) (last: ${built.unfinished}); split the task or give agents more time (autopilot.agentTimeoutMinutes)`, { iterations: 0, findings: 0 });
+    if (built.blocked) return fail(`builder blocked: ${built.blocked}`, { iterations: 0, findings: 0 });
     await onTask('task note', { note: `autopilot: builder (${opts.agent}) finished` });
     // the builder stopped to ask a person (out of credits, a decision): its question stands, the step waits
     const asked = task ? readTask(root, task.id) : undefined;
@@ -281,7 +286,8 @@ export async function runLoop(ctx, opts) {
     for (const focus of skipVerifiers ? [] : opts.focuses) {
       const before = fingerprint(root);
       log(`iteration ${i}: gate green → verifier (${focus})`);
-      await spawnAgent(`verifier (${focus})`, verifierPrompt(config.bin, focus, base, { large: largeSteps(ctx) }));
+      const verdict = await spawnAgent(`verifier (${focus})`, verifierPrompt(config.bin, focus, base, { large: largeSteps(ctx) }));
+      if (verdict.blocked || verdict.unfinished) return fail(`verifier blocked: ${verdict.blocked || verdict.unfinished}`, { iterations: i, findings });
       const now = fingerprint(root);
       if (now === before) continue;
       if (seen.has(now)) return fail('stuck: verifiers returned the code to a state already seen (ping-pong)', { iterations: i, findings });

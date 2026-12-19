@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { constants, getPriority } from 'node:os';
+import { availableParallelism, constants, getPriority } from 'node:os';
 import { test } from 'node:test';
-import { cpuMask, throttle } from '../src/core/throttle.js';
+import { affinityOf, cpuMask, throttle } from '../src/core/throttle.js';
 
 // v-sim-v2: an agent ran a balance sim with --jobs 20 next to vitest and pegged all 24 cores while
 // the person was gaming. Everything an autopilot starts inherits its priority and core set.
@@ -31,6 +31,22 @@ test('agents are told the cores they really have: the OS still reports all of th
   } finally {
     if (prev === undefined) delete process.env.WOLOLO_CPUS;
     else process.env.WOLOLO_CPUS = prev;
+  }
+});
+
+test('a separate live process tree sharing a cap stays untouched', { skip: process.platform !== 'win32', timeout: 120_000 }, async () => {
+  const { enforce } = await import('../src/core/throttle.js');
+  const parent = spawn(process.execPath, ['-e', "const child=require('child_process').spawn(process.execPath,['-e','setTimeout(()=>{},60000)'],{stdio:'ignore'});console.log(child.pid)"], { stdio: ['ignore', 'pipe', 'ignore'] });
+  const child = await new Promise((resolve) => parent.stdout.once('data', d => resolve(Number(String(d).trim()))));
+  try {
+    spawnSync('powershell', ['-NoProfile', '-Command', `$p = Get-Process -Id ${parent.pid}; $p.ProcessorAffinity = [IntPtr]3; $p.PriorityClass = 'BelowNormal'; (Get-Process -Id ${child}).ProcessorAffinity = [IntPtr]7`]);
+    assert.equal(affinityOf(child), 7);
+    // An unrelated keeper with no descendants must leave this live family alone.
+    enforce(-1, 2, []);
+    assert.equal(affinityOf(child), 7);
+  } finally {
+    process.kill(child);
+    parent.kill();
   }
 });
 
@@ -183,12 +199,14 @@ test('a throttled process runs below normal, and what it starts after inherits t
   try {
     throttle(/** @type {number} */ (p.pid), 2);
     assert.ok(getPriority(/** @type {number} */ (p.pid)) >= constants.priority.PRIORITY_BELOW_NORMAL, 'below normal');
+    const expectedMask = availableParallelism() === 1 ? 0x1 : 0x3;
+    if (process.platform === 'win32') assert.equal(affinityOf(/** @type {number} */ (p.pid)), expectedMask, 'parent respects the available core count');
     p.stdin.write('go\n');
     const child = await new Promise((resolve) => p.stdout.once('data', (d) => resolve(Number(String(d).trim()))));
     assert.ok(getPriority(/** @type {number} */ (child)) >= constants.priority.PRIORITY_BELOW_NORMAL, 'its child too');
     if (process.platform === 'win32') {
       const mask = spawnSync('powershell', ['-NoProfile', '-Command', `(Get-Process -Id ${child}).ProcessorAffinity.ToInt64()`], { encoding: 'utf8' }).stdout.trim();
-      assert.equal(Number(mask), 0x3, 'and its core set');
+      assert.equal(Number(mask), expectedMask, 'and its core set');
     }
     process.kill(/** @type {number} */ (child));
   } finally {

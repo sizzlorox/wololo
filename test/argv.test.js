@@ -8,6 +8,18 @@ import { agentArgv } from '../src/features/autopilot/argv.js';
 import { parseLine } from '../src/features/autopilot/activity.js';
 import { entriesOf } from '../src/features/autopilot/transcript.js';
 
+test('Codex exec requests workspace writes with supported sandbox flags', () => {
+  const env = process.env;
+  try {
+    process.env = { ...env, WOLOLO_STATE: '', WOLOLO_CODEX_NETWORK: '0' };
+    const prompt = 'build it\n\nSandbox exception to commit instructions: .git is read-only. Leave verified edits in the working tree. Wololo will commit after the gate passes. Do not block on Git writes.';
+    assert.deepEqual(agentArgv(defaultConfig('/tmp/x'), 'codex', 'build it'),
+      ['codex', 'exec', '--sandbox', 'workspace-write', prompt, '--json']);
+  } finally {
+    process.env = env;
+  }
+});
+
 /** @param {Record<string, string>} [models] */
 const config = (models) => {
   const c = defaultConfig('/tmp/x');

@@ -9,6 +9,8 @@ import { blankness } from './png.js';
 import { shotPath, sleep, startApp } from './run.js';
 import { browserTurn } from './turn.js';
 import { statePath } from '../../../core/state.js';
+import { connect } from './devtools.js';
+export { connect };
 
 /**
  * Opening a url: a headless Chrome or Edge (already installed, driven over the DevTools protocol;
@@ -119,65 +121,14 @@ async function reachable(url, ms) {
   return false;
 }
 
-/**
- * A minimal DevTools-protocol client over the WebSocket Node ships.
- * @param {string} wsUrl
- */
-export async function connect(wsUrl) {
-  const ws = new WebSocket(wsUrl);
-  await new Promise((ok, fail) => {
-    ws.onopen = ok;
-    ws.onerror = () => fail(new Error(`cannot connect to the browser at ${wsUrl}`));
-  });
-  let id = 0;
-  /** @type {Map<number, { ok: (v: any) => void, fail: (e: Error) => void }>} */
-  const pending = new Map();
-  /** @type {((method: string, params: any) => void)[]} */
-  const listeners = [];
-  ws.onmessage = (m) => {
-    const msg = JSON.parse(String(m.data));
-    if (msg.id && pending.has(msg.id)) {
-      const p = /** @type {{ ok: (v: any) => void, fail: (e: Error) => void }} */ (pending.get(msg.id));
-      pending.delete(msg.id);
-      if (msg.error) p.fail(new Error(msg.error.message));
-      else p.ok(msg.result);
-    } else if (msg.method) for (const l of listeners) l(msg.method, msg.params);
-  };
-  // a browser that dies (crashed, killed) closes the socket: fail what is waiting, and what comes after,
-  // instead of waiting forever (a Mac: the browser crashed and the check never noticed)
-  /** @type {Error | undefined} */
-  let gone;
-  /** @param {string} why */
-  const end = (why) => {
-    gone ??= new Error(why);
-    for (const p of pending.values()) p.fail(gone);
-    pending.clear();
-  };
-  ws.onclose = () => end('the browser closed the connection: it crashed or was killed');
-  // a crashed page keeps its socket open but never answers again
-  listeners.push((method) => method === 'Inspector.targetCrashed' && end('the page crashed (the browser killed its renderer)'));
-  const client = {
-    /** @param {string} method @param {Record<string, any>} [params] @returns {Promise<any>} */
-    send: (method, params = {}) =>
-      new Promise((ok, fail) => {
-        if (gone) return fail(gone);
-        pending.set(++id, { ok, fail });
-        ws.send(JSON.stringify({ id, method, params }));
-      }),
-    /** @param {(method: string, params: any) => void} f */
-    on: (f) => listeners.push(f),
-    close: () => ws.close(),
-  };
-  // Subscribe before the first page command. The browser control socket has no Inspector domain.
-  if (new URL(wsUrl).pathname.startsWith('/devtools/page/')) {
-    try {
-      await client.send('Inspector.enable');
-    } catch (error) {
-      client.close();
-      throw error;
-    }
+/** @param {() => Promise<{type:string,webSocketDebuggerUrl?:string}[]>} list */
+export async function pageSocket(list, attempts = 50) {
+  for (let i = 0; i < attempts; i++) {
+    if (i) await sleep(100);
+    const url = (await list()).find(t => t.type === 'page' && t.webSocketDebuggerUrl)?.webSocketDebuggerUrl;
+    if (url) return url;
   }
-  return client;
+  throw new Error('the browser opened no debuggable page');
 }
 
 /**
@@ -220,19 +171,21 @@ export async function launch(bin) {
     throw failed ?? new Error(`the browser did not start: ${err.slice(-300)}`);
   }
   const http = `http://127.0.0.1:${port}`;
-  const targets = /** @type {any[]} */ (await (await fetch(`${http}/json/list`)).json());
-  const page = targets.find((/** @type {any} */ t) => t.type === 'page');
   // The process wololo spawned may be a launcher that already exited (Edge 158's msedge.exe): ask the
   // browser itself for its process, so stop() can make sure that one is gone.
-  const version = /** @type {{ webSocketDebuggerUrl: string }} */ (await (await fetch(`${http}/json/version`)).json());
-  const control = await connect(version.webSocketDebuggerUrl);
+  const signal = AbortSignal.timeout(15000);
+  const control = await fetch(`${http}/json/version`, { signal })
+    .then(r => r.json()).then(v => {
+      if (!v || typeof v !== 'object' || !('webSocketDebuggerUrl' in v) || typeof v.webSocketDebuggerUrl !== 'string') throw new Error('missing browser socket');
+      return connect(v.webSocketDebuggerUrl);
+    })
+    .catch(e => { killTree(child.pid); throw e; });
   /** @type {number | undefined} */
   const pid = (await control.send('SystemInfo.getProcessInfo').catch(() => null))?.processInfo?.find((/** @type {any} */ p) => p.type === 'browser')?.id ?? child.pid;
   // never change a running browser's core set or priority: re-capping one (in-process SwiftShader) made
   // v-sim-v2's page grow ~70 MB/s, 35 GB in one app check, until the machine ran out of memory. Started
   // from the capped run it inherits the cap; one that does not (Brave) is not used (openBrowser).
-  return {
-    ws: /** @type {string} */ (page.webSocketDebuggerUrl),
+  const browser = {
     pid,
     /** The kinds of process the browser runs (browser, renderer, GPU, utility), from the browser itself. */
     processTypes: async () => /** @type {string[]} */ (((await control.send('SystemInfo.getProcessInfo').catch(() => null))?.processInfo ?? []).map((/** @type {any} */ p) => p.type)),
@@ -253,6 +206,16 @@ export async function launch(bin) {
       }
     },
   };
+  try {
+    const ws = await pageSocket(async () => {
+      const targets = await (await fetch(`${http}/json/list`, { signal })).json();
+      return Array.isArray(targets) ? targets : [];
+    });
+    return { ...browser, ws };
+  } catch (error) {
+    await browser.stop();
+    throw error;
+  }
 }
 
 /** @param {number | undefined} pid */

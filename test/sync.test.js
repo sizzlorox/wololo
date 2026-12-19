@@ -74,12 +74,18 @@ test('omp adapter wires MCP, skills, agents and a hook module that feeds wololo 
     config.harnesses = ['omp'];
     config.ci.provider = 'none';
     // A fake wololo: post-edit rejects, stop rejects, both via exit 2 + stderr like the real hook.
-    writeFileSync(join(root, 'fake.sh'), '#!/bin/sh\ncat > "$(dirname "$0")/payload-$3.json"\necho "nope from $3" >&2\nexit 2\n', { mode: 0o755 });
-    config.bin = `sh ${join(root, 'fake.sh')}`;
+    writeFileSync(join(root, 'fake.cjs'), `
+      const fs = require('node:fs');
+      const event = process.argv[4];
+      fs.writeFileSync('payload-' + event + '.json', fs.readFileSync(0));
+      console.error('nope from ' + event);
+      process.exitCode = 2;
+    `);
+    config.bin = 'node fake.cjs';
     const ctx = { cwd: root, root, config, hasConfig: true, env: {}, readStdin: async () => '' };
     assert.equal(runSync(ctx, {}).ok, true);
 
-    assert.deepEqual(JSON.parse(readFileSync(join(root, '.mcp.json'), 'utf8')).mcpServers.wololo.command, 'sh');
+    assert.deepEqual(JSON.parse(readFileSync(join(root, '.mcp.json'), 'utf8')).mcpServers.wololo.command, 'node');
     assert.ok(readFileSync(join(root, '.omp', 'skills', 'verify', 'SKILL.md'), 'utf8').includes('verify'));
     assert.ok(readFileSync(join(root, '.omp', 'agents', 'verifier.md'), 'utf8').includes('name: verifier'));
 

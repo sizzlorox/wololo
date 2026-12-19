@@ -11,7 +11,7 @@ import { selfPart } from '../guard/self.js';
 /**
  * The merge gate: the single answer to "can this agent merge its own code?"
  * @param {import('../../core/types.js').Ctx} ctx
- * @param {{ judge?: Record<string, number>, base?: string, visual?: boolean }} [opts]  base: where this task started (a parallel worker's ratchet compares against it); visual: the step changes what people see
+ * @param {{ judge?: Record<string, number> | (() => Promise<Record<string, number>>), base?: string, visual?: boolean, strictMetrics?: boolean, onScore?: (score: Awaited<ReturnType<typeof runScore>>) => void }} [opts]  A judge callback sees the screenshots from this verification run.
  */
 export async function runGate(ctx, opts = {}) {
   /** @type {{ name: string, ok: boolean, detail: string[], failed?: string[] }[]} */
@@ -37,7 +37,9 @@ export async function runGate(ctx, opts = {}) {
   });
 
   if (existsSync(wololoPath(ctx.root, 'rubric.json'))) {
-    const score = await runScore(ctx, { verified: verify, judge: opts.judge, record: false });
+    const judge = typeof opts.judge === 'function' ? await opts.judge() : opts.judge;
+    const score = await runScore(ctx, { verified: verify, judge, record: false, strictMetrics: opts.strictMetrics });
+    opts.onScore?.(score);
     const pendingBlocks = ctx.config.gate.requireJudgment && score.pending.length > 0;
     const ok = !score.empty && score.total >= ctx.config.gate.minScore && !pendingBlocks;
     parts.push({

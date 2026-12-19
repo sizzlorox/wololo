@@ -94,8 +94,10 @@ test('when the planner agent fails, the error says how and shows its output', ()
 
 test('autopilot refuses up front when the agent CLI is not installed', () => {
   setup({ command: undefined, agent: 'claude' });
-  const which = spawnSync('which', ['git'], { encoding: 'utf8' }).stdout.trim();
-  const PATH = [dirname(process.execPath), dirname(which)].join(delimiter);
+  const locator = process.platform === 'win32' ? 'where.exe' : 'which';
+  const gitPath = spawnSync(locator, ['git'], { encoding: 'utf8' });
+  assert.equal(gitPath.status, 0, gitPath.stderr);
+  const PATH = [dirname(process.execPath), dirname(gitPath.stdout.split(/\r?\n/)[0])].join(delimiter);
   const r = spawnSync(process.execPath, [BIN, 'autopilot', '--goal', 'anything', '--plan'], { cwd: repo, encoding: 'utf8', env: { ...process.env, PATH, WOLOLO_HOME: scratch } });
   assert.equal(r.status, 2);
   assert.match(r.stdout + r.stderr, /claude.*not found on PATH/);

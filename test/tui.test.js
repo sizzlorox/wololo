@@ -1,16 +1,16 @@
 // wololo-ignore-file no-secrets: fake tokens on purpose, to test the secret detector
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import { loadConfig } from '../src/core/config.js';
-import { recordEvent } from '../src/core/state.js';
+import { readEvents, recordEvent } from '../src/core/state.js';
 import { readTasks, writeTask } from '../src/features/board/store.js';
 import { enqueue, readQueue } from '../src/features/queue/store.js';
 import { openTui } from '../src/features/tui/command.js';
 import { flatten } from '../src/features/tui/screens/config.js';
-import { BIN, repo, setup, wololo } from './helpers/autopilot-fixture.js';
+import { BIN, repo, scratch, setup, wololo } from './helpers/autopilot-fixture.js';
 
 const ANSI = /\x1b\[[0-9;?]*[a-zA-Z]/g;
 const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
@@ -47,6 +47,64 @@ function term(columns = 150, rows = 50) {
     },
   };
 }
+
+test('Hillclimb launches real discovery and stops a detached run after its active round', async () => {
+  writeFileSync(join(repo, '.wololo/rubric.json'), JSON.stringify({ criteria: [
+    { id: 'correct', type: 'metric', run: 'node -p "3"', max: 10 },
+  ] }));
+  setup();
+  writeFileSync(join(scratch, 'agent.cjs'), `
+    const proposal = {id:'goal',source:'package.json:1',workflow:'run CLI',measure:'successes',guard:'check status'};
+    if (process.argv[2].startsWith('Research round')) {
+      setTimeout(() => console.log(JSON.stringify({source:'package.json:1',finding:'missing cases',hypothesis:'fix cases'})), 500);
+    } else console.log(JSON.stringify({metrics:[proposal]}));
+  `);
+  const t = term();
+  const done = openTui(/** @type {any} */ ({ root: repo, config: loadConfig(repo) }), { tab: 'hillclimb', io: /** @type {any} */ (t), interval: 0.1, entry: BIN });
+  try {
+    await t.until(/No reports yet/);
+    t.type('dy');
+    await t.until(/run CLI/);
+    t.type('n2\rcorrect\r1\r');
+    await t.until(/Round 1\/2/);
+    t.type('xy');
+    await t.until(/Stopped · no proven improvement/);
+    assert.match(t.screen(), /REJECT/);
+    assert.equal(readEvents(repo, 'hillclimb').length, 1);
+  } finally {
+    t.type('q');
+    await done;
+  }
+});
+
+test('Hillclimb beside Autopilot shows round evidence, older runs and detached failures', async () => {
+  setup();
+  recordEvent(repo, { type: 'hillclimb-discovery', branch: 'hillclimb/old', ok: true, proposals: [{ id: 'speed', workflow: 'Open a file', measure: 'startup time' }] });
+  const before = { values: { speed: 42 }, checks: [] };
+  const after = { values: { speed: 21 }, checks: [] };
+  recordEvent(repo, { type: 'hillclimb', branch: 'hillclimb/new', round: 1, candidate: 'winner', target: 'speed', ok: true, before, after, margin: 0, samples: [{ before: before.values, after: after.values }] });
+  recordEvent(repo, { type: 'hillclimb', branch: 'hillclimb/new', round: 2, base: 'winner', target: 'speed', ok: false, reason: 'private regression' });
+  const t = term(80, 24);
+  const done = openTui(/** @type {any} */ ({ root: repo, config: loadConfig(repo) }), { io: /** @type {any} */ (t), interval: 0.2, entry: BIN });
+  try {
+    await t.until(/Autopilot/);
+    t.type('\t');
+    await t.until(/private regression/, 2000);
+    assert.match(t.screen(), /1\/2 kept/);
+    assert.match(t.screen(), /Retained winner · speed = 21/);
+    t.type('j');
+    await t.until(/42 → 21/);
+    t.type('[');
+    await t.until(/Open a file/);
+    t.type('1H]n');
+    await t.until(/Start Hillclimb/);
+    t.type('1\r\r\r');
+    await t.until(/configure a user-facing|clean standalone/);
+  } finally {
+    t.type('q');
+    await done;
+  }
+});
 
 test('the TUI manages wololo end to end: board, queue, usage, config, health, commands, autopilot', async () => {
   setup();
@@ -151,14 +209,18 @@ test('the Transcript tab shows a run live: the prompt, thinking as it streams, t
   setup();
   const { writeFileSync } = await import('node:fs');
   const { scratch } = await import('./helpers/autopilot-fixture.js');
-  // An omp-style agent: thinks slowly (so the test can watch it stream), calls a tool, gets a result holding a token, replies.
+  // Hold the live frame until the terminal has actually rendered it, even on a slow test runner.
+  const observed = join(scratch, 'stream-observed');
   writeFileSync(join(scratch, 'agent.cjs'), `
+const { existsSync } = require('node:fs');
 const out = (e) => console.log(JSON.stringify(e));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 (async () => {
   out({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text: process.argv[2] }] } });
   out({ type: 'message_start', message: { role: 'assistant', provider: 'dads-gpu', api: 'openai-completions', model: 'big-model', content: [] } });
   for (const w of ['Let ', 'me ', 'read ', 'the ', 'config']) { out({ type: 'message_update', assistantMessageEvent: { type: 'thinking_delta', delta: w } }); await sleep(250); }
+  const deadline = Date.now() + 20000;
+  while (!existsSync(${JSON.stringify(observed)}) && Date.now() < deadline) await sleep(100);
   out({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'thinking', thinking: 'Let me read the config' }, { type: 'toolCall', name: 'read', arguments: { path: '.env' } }] } });
   out({ type: 'message_end', message: { role: 'toolResult', toolName: 'read', content: [{ type: 'text', text: 'API=1 Authorization: Bearer abcdefghijklmnopqrstuvwxyz123456' }] } });
   out({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'All done here.' }] } });
@@ -171,6 +233,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   const run = (await import('node:child_process')).spawn(process.execPath, [BIN, 'autopilot', '--goal', 'Read the config', '--max', '1'], { cwd: repo, env: { ...process.env, WOLOLO_DETACHED: '1' } });
   tc.after(() => {
+    writeFileSync(observed, '');
     run.kill(); // a failed assertion must not leave the run or the TUI holding the test open
     t.type('q');
   });
@@ -178,6 +241,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   assert.match(t.screen(), /● live/);
   assert.match(t.screen(), /→ PROMPT[\s\S]*You are the builder/);
   assert.match(t.screen(), /sent to +dads-gpu · openai-completions · big-model/);
+  writeFileSync(observed, '');
 
   await t.until(/← REPLY[\s\S]*All done here\./, 20000);
   assert.match(t.screen(), /← read .*\.env/, 'arguments beside the tool, not raw JSON');

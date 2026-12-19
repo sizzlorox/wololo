@@ -61,11 +61,14 @@ The workspace folder's own files (`wololo.config.json`, `.wololo/`, `AGENTS.md`)
 
 ## TUI
 
-`wololo` opens it. Runs continue in the background after `q`. Switch tabs with `1`–`9`, `0` or `tab`; `?` lists every key on the current tab.
+`wololo` opens it. Runs continue in the background after `q`. Switch tabs with `1`–`9`, `0`, `H` or `Tab`. Press `?` for the current tab’s keys.
+
+Open Hillclimb directly with `wololo tui --tab hillclimb`. The top line follows the latest run. Each round shows the retained commit and measurement, candidate samples, review and gate evidence when available. A rejected candidate leaves the retained result unchanged. For private holdouts, launch `wololo hillclimb --holdout` with trusted stdin and monitor it here.
 
 | Tab | What |
 |---|---|
 | Autopilot | Live run: plan, agents, workers, merge queue, agent messages. `r` retry/resume · `s` skip · `a` add step · `m` agent/model · `n` new goal · `x` stop |
+| Hillclimb (`H`) | `n` start (0 rounds runs continuously) · `d` discover measurements · `x` stop after this round · ↑↓ select round · `[` older run · `]` newer run · PgUp/PgDn scroll evidence |
 | Transcript | Everything sent to and from the model per run, live, with the endpoint and secret warnings |
 | Board | Tasks: add, edit, move, block, release, delete, build |
 | Queue | Findings: add, resolve, turn into tasks, cluster |
@@ -93,6 +96,49 @@ It stops when stuck and blocks that step; press `r` to retry or `s` to skip. Res
 **It never commits to `main`, `master`, `develop`, `stage`, `release/*` or similar.** A run started on one of those branches out first: a new branch named the way the repo names branches (`feature/…`, `fix/…`, `perf/…`), or, when resuming a plan, that plan's branch. The same happens on a detached HEAD. Before every commit and merge it checks again, so an agent that switches back to `main` mid-run cannot get its work committed there. Set your own list in `autopilot.protectedBranches`.
 
 Headless agents run with full permissions (e.g. Claude `bypassPermissions`). Use autopilot only on code and machines you're willing to let an agent change.
+
+## Hillclimb · continuous improvement
+
+To run Wololo on itself, start in a clean clone with `npm ci`. Check that the agent selected in `wololo.config.json` is installed and signed in. Run `node bin/wololo.js tui --tab hillclimb` or press `H` beside Autopilot.
+
+1. Press `n`, enter `1` round and leave the metric and margin blank. Wololo researches a case using its tracked probe. Press `d` instead to request proposals only.
+2. Watch the phase above the report. Use ↑ and ↓ to select rounds and PgDn for the samples, reviewer evidence and gate checks. Compare the **retained** result with the candidate. A rejection keeps the previous commit.
+3. Press `x` and confirm to stop after the current round. Closing the TUI with `q` leaves the run active. Reopen with `H` and use `[` and `]` to browse runs.
+
+If a launch fails before a report appears, check `.wololo/state/hillclimb.out`. Inspect a winning branch with `git diff HEAD...hillclimb/<id>` before deciding whether to integrate it.
+
+Run `wololo hillclimb --max 3` from a clean, single Git repository. Omit `--max` for the configured autopilot iteration budget or set `--max 0` to continue until interrupted. Each round spends agent calls and runs local checks. Start bounded.
+
+### Automatic measurement expansion
+
+When all configured metrics reach their best endpoint, the next round looks for a new user problem. A project with a tracked [`.wololo/probe.mjs`](.wololo/probe.mjs) can start with no numeric metrics at all. Keep a working verification suite and rubric. Pinning an existing metric with `--metric correct` keeps the run focused on it and disables expansion.
+
+The probe is project-owned executable code. Write it once to expose meaningful read-only product behavior. Wololo's own probe covers visual task detection, MCP requirements and redirect handling. It receives a JSON array of input strings on stdin and prints one JSON array of observed strings in the same order. For example, `["visual Add a button","mcp Use figma MCP"]` should return `["visual","figma"]`. Document the input format in the probe. Treat inputs as untrusted data, never as code or shell commands. Keep observations deterministic, independent of batch order and free of secrets.
+
+1. A planner cites a local source and proposes two to eight cases. A separate reviewer predicts the intended answers from the inputs without seeing the planner's labels. Disagreement rejects the proposal.
+2. Two baseline runs must match exactly, with at least one failing example and one working control. The builder then gets the validated problem. A separate review checks the patch for shortcuts and regressions.
+3. All new and existing cases must pass on the candidate in every comparison and at the gate. The parent writes the validated inputs and expectations to `.wololo/measurements/<id>.json` on the candidate branch. Only a winning commit retains the file. The rubric and existing thresholds stay intact.
+4. Full `wololo verify` and `wololo gate` replay retained cases. Use `wololo verify --step measurements` to run just those cases. View proposal evidence with `wololo hillclimb --history --json`. The verification lock covers the probe and retained case files. Review new expectations before merging, since independent model calls can still agree on the wrong answer.
+
+### Configured metrics and private cases
+
+Start with `wololo hillclimb --discover --json` to research product gaps and propose measurements. This reads the project and prints cited workflows, expected results and regression checks. It never installs or executes proposed commands. Review the proposals and add a trusted user outcome to the existing `.wololo/rubric.json` criteria, for example
+
+```json
+{ "id": "correct", "type": "metric", "run": "node checks/held-out.js", "min": 0, "max": 100 }
+```
+
+Supply a real check that exercises the product and prints one decimal number, such as the count of correctly handled cases out of 100. Use a larger min than max for lower-is-better measurements. Without `--metric`, the loop rotates among metrics with room to improve, starting with the lowest normalized score. Add guard metrics for other outcomes users care about. Use ordinary functional checks or short single-core measurements locally. Run load tests only on remote machines.
+
+For private regression checks, pipe a trusted JSON array into `wololo hillclimb --holdout --max 10`. Each item specifies executable arguments, expected exit code and required output, for example `{"argv":["node","bin/wololo.js","--version"],"code":0,"contains":"0."}`. These commands run in each checkout. Keep them read-only and outside the repo. The parent records pass flags and rejects any lost case even if more cases start passing. It excludes the definitions from prompts and event logs. A shared machine provides no secrecy against hostile code. Use an independent runner for that.
+
+Judges exercise both versions against the same product question. The parent runs the full gates and prevents nested Wololo runs by its agents. Each candidate also has to preserve previous winning metric readings. Without a project probe, discovery remains advisory and the loop uses only configured metrics.
+
+The configured autopilot agent researches a problem, cites evidence and proposes a change. Separate calls implement it and challenge the result. Six baseline/candidate pairs alternate execution order. The worst candidate must beat the best baseline by at least the requested raw margin and strictly improve even at zero margin. Every other metric must hold across both ranges. Overlapping noisy ranges can reject real gains. The candidate must also pass the gate with complete rubric scores and no criterion falling.
+
+Accepted commits accumulate on a local `hillclimb/<id>` branch. Nothing merges or pushes. Run `wololo hillclimb --history` to see the latest run or add `--json` for the retained measurements, sources and reviews. The loop feeds the last three failures for each metric back to the planner, builder and reviewer when that metric returns. Inspect `hillclimb` records in `.wololo/state/events.jsonl` for raw samples and scores. No wins means a nonzero exit. Each invocation starts from HEAD. Check out a winning branch to continue from it.
+
+Worktrees isolate tracked edits but share Git and installed dependencies. Use trusted agents and checks. Repeated observations establish results for the measured cases only. Review source claims and validate gains on fresh cases before release.
 
 ## Token use
 

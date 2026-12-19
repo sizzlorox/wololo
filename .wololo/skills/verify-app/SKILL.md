@@ -41,6 +41,12 @@ Events: `.wololo/state/events.jsonl`. Board, queue, reviews: `.wololo/state/`. G
 15. Workspace mode (a folder holding repos): a fullstack plan builds in parallel with a worktree per repo per step, each repo branched from its configured base (refused, naming the setting, when a repo has master and develop and none is set), merged per repo all-or-nothing; per-repo verify names the failing repo; init records each repo's steps; learned skills scoped to a repo live in it. See `test/workspace.test.js`, `test/repos.test.js`.
 16. The TUI under random use: `npm run test:tui -- 3m` (Bombadil; in Docker on Windows) types keys, pastes and resizes in a scratch repo whose agent does nothing, and checks in every state that the tab bar is the top row and fits on it, every box is closed, no screen fails to load and no handler throws. After any TUI change, run it; a failure prints the `bombadil trace` command to replay what it saw. See `test/tui-fuzz/spec.ts`.
 
+17. Continuous research (`wololo hillclimb --discover`, then `--holdout --max 3` with trusted stdin cases). Confirm discovery leaves the rubric intact. Check `--history --json` for two measured gains around a rejected rubric edit and an unchanged original checkout. A lost private case must block promotion without exposing probe definitions. See `test/hillclimb.test.js`, `test/hillclimb-reject.test.js` and `test/hillclimb-evidence.test.js`.
+
+18. At saturation, use a tracked `.wololo/probe.mjs` and run two unpinned rounds. Confirm independent labels, a stable failure and a working control before each build. Check out the winner in the fixture, break its first gain and confirm ordinary verification fails. See `test/hillclimb-expand.test.js`.
+
+19. Open `wololo tui --tab hillclimb` in a clean fixture with a fake agent. Press `d` and confirm discovery, start two rounds with `n`, then press `x` and confirm during round one. Verify one report survives, `[` returns to discovery and `H` works from Autopilot. See `test/tui.test.js`.
+
 Seeing it yourself: open the TUI in a scratch repo (`node <repo>/bin/wololo.js`) with `autopilot.command` pointed at a fake agent script that prints omp-style JSON events (copy one from the tests above). That runs autopilot end to end without sending anything to a model.
 
 The tests named above automate these paths. When you add or change a feature, add its golden path here and to a test in the same change.

@@ -5,6 +5,23 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { GREENFIELD_AGENT, prompts, repo, scratch, setup, wololo } from './helpers/autopilot-fixture.js';
 
+for (const role of ['builder', 'verifier']) {
+  test(`a blocked ${role} exiting zero cannot land on a green baseline`, () => {
+    writeFileSync(join(scratch, 'agent.cjs'), `
+      if (process.argv[2].includes('You are ${role === 'builder' ? 'the builder' : 'a verifier'}')) {
+        if ('${role}' === 'builder') {
+          console.error('helper_unknown_error: setup refresh had errors');
+          console.log('Blocked before implementation. No changes made.');
+        } else console.log('WOLOLO_BLOCKED: cannot access the workspace');
+      }
+    `);
+    setup({ verifiers: 1 });
+    const r = wololo(['autopilot', '--goal', 'Add alpha', '--max', '1']);
+    assert.equal(r.code, 1, r.out + r.err);
+    assert.match(r.out + r.err, role === 'builder' ? /builder blocked: sandbox setup failed/ : /verifier blocked: cannot access the workspace/);
+  });
+}
+
 test('a hung agent is killed (with its children) after autopilot.agentTimeoutMinutes, and the loop moves on', () => {
   const hang = `
 const { spawn } = require('node:child_process');
@@ -93,10 +110,11 @@ if (prompt.includes('You are the planner')) {
 
 test('a builder that runs out of time does not land its task on a green gate: a fresh builder continues it', () => {
   writeFileSync(join(scratch, 'agent.cjs'), HALF_DONE_AGENT('finish'));
-  setup({ agentTimeoutMinutes: 0.03, verifiers: 0 });
+  // The first attempt waits indefinitely. Give both real Git commits time on one core.
+  setup({ agentTimeoutMinutes: 0.2, verifiers: 0 });
   const r = wololo(['autopilot', '--goal', 'Add part 1 and part 2', '--verifiers', '0']);
   assert.equal(r.code, 0, r.out + r.err);
-  assert.match(r.err, /builder did not finish \(timed out after 0\.03m\); a fresh builder continues it \(1\/2\)/);
+  assert.match(r.err, /builder did not finish \(timed out after 0\.2m\); a fresh builder continues it \(1\/2\)/);
   const builders = prompts().filter((p) => p.includes('You are the builder'));
   assert.equal(builders.length, 2);
   assert.match(builders[1], /did not finish[\s\S]*feat: part 1/, 'the next builder is told what already landed');

@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from '../../core/proc.js';
-import { openSync } from 'node:fs';
+import { closeSync, openSync } from 'node:fs';
 import { ensureDir } from '../../core/files.js';
 import { statePath } from '../../core/state.js';
 import { commands as boardCommands } from '../board/command.js';
@@ -19,9 +19,10 @@ const board = Object.fromEntries(boardCommands.map((c) => [c.name, c]));
  */
 export function launch(root, args, entry = process.argv[1]) {
   ensureDir(statePath(root));
-  const out = openSync(statePath(root, 'autopilot.out'), 'a');
+  const out = openSync(statePath(root, args[0] === 'hillclimb' ? 'hillclimb.out' : 'autopilot.out'), 'a');
   const child = spawn(process.execPath, [entry, ...args], { cwd: root, detached: true, windowsHide: true, stdio: ['ignore', out, out], env: { ...process.env, WOLOLO_DETACHED: '1' } });
   child.unref();
+  closeSync(out);
 }
 
 /** Stop a run and the agent it spawned. @param {number} pid */

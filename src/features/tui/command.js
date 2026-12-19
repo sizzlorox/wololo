@@ -1,5 +1,6 @@
 import { runApp } from './app.js';
 import { autopilot } from './screens/autopilot.js';
+import { hillclimb } from './screens/hillclimb.js';
 import { boardScreen } from './screens/board.js';
 import { commandsScreen } from './screens/commands.js';
 import { configScreen } from './screens/config.js';
@@ -10,7 +11,7 @@ import { queueScreen } from './screens/queue.js';
 import { transcriptScreen } from './screens/transcript.js';
 import { usage } from './screens/usage.js';
 
-export const TABS = ['autopilot', 'transcript', 'board', 'queue', 'review', 'learned', 'health', 'usage', 'config', 'commands'];
+export const TABS = ['autopilot', 'hillclimb', 'transcript', 'board', 'queue', 'review', 'learned', 'health', 'usage', 'config', 'commands'];
 
 /**
  * Open the TUI. The registry is imported here, not at the top, because it imports this file.
@@ -19,7 +20,7 @@ export const TABS = ['autopilot', 'transcript', 'board', 'queue', 'review', 'lea
  */
 export async function openTui(ctx, opts = {}) {
   const { COMMANDS } = await import('../../registry.js');
-  await runApp(ctx, { screens: [autopilot, transcriptScreen, boardScreen, queueScreen, reviewScreen, learnedScreen, health, usage, configScreen, commandsScreen(COMMANDS)], ...opts });
+  await runApp(ctx, { screens: [autopilot, hillclimb, transcriptScreen, boardScreen, queueScreen, reviewScreen, learnedScreen, health, usage, configScreen, commandsScreen(COMMANDS)], ...opts });
 }
 
 /** @type {import('../../core/types.js').Command[]} */

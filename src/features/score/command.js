@@ -8,7 +8,7 @@ import { runVerify } from '../verify/command.js';
 
 /**
  * @typedef {{ id: string, type: 'verify' | 'check' | 'command' | 'metric' | 'judgment', weight?: number, step?: string, run?: string, min?: number, max?: number, question?: string }} Criterion
- * @typedef {{ id: string, type: string, weight: number, score: number | null, note: string, question?: string }} Scored
+ * @typedef {{ id: string, type: string, weight: number, score: number | null, note: string, question?: string, value?: number }} Scored
  */
 
 /** @param {string} root @returns {{ criteria: Criterion[] }} */
@@ -19,11 +19,23 @@ export function loadRubric(root) {
   return rubric;
 }
 
+/** @param {Criterion} c @param {string} root @param {boolean} strict */
+export async function metricValue(c, root, strict) {
+  if (!c.run?.trim()) throw new Error(`missing metric command: ${c.id}`);
+  const r = await sh(c.run, { cwd: root, timeoutMs: 600_000 });
+  if (!strict) return Number(r.stdout.match(/-?\d+(?:\.\d+)?/g)?.at(-1));
+  const value = r.stdout.trim();
+  if (r.code !== 0 || r.timedOut || !/^-?\d+(?:\.\d+)?$/.test(value) || !Number.isFinite(Number(value))) {
+    throw new Error(`invalid measurement: ${c.id}, exit ${r.code}, expected one finite decimal`);
+  }
+  return Number(value);
+}
+
 /**
  * Deterministic criteria are computed here. Judgment criteria come from the agent via `judge`;
  * the script never pretends to have taste.
  * @param {import('../../core/types.js').Ctx} ctx
- * @param {{ judge?: Record<string, number>, verified?: Awaited<ReturnType<typeof runVerify>>, record?: boolean }} opts
+ * @param {{ judge?: Record<string, number>, verified?: Awaited<ReturnType<typeof runVerify>>, record?: boolean, strictMetrics?: boolean }} opts
  */
 export async function runScore(ctx, opts) {
   const { criteria } = loadRubric(ctx.root);
@@ -48,12 +60,11 @@ export async function runScore(ctx, opts) {
       const r = await sh(/** @type {string} */ (c.run), { cwd: ctx.root, timeoutMs: 600_000 });
       push(r.code === 0 ? 1 : 0, `exit ${r.code}`);
     } else if (c.type === 'metric') {
-      const r = await sh(/** @type {string} */ (c.run), { cwd: ctx.root, timeoutMs: 600_000 });
-      const nums = `${r.stdout}`.match(/-?\d+(?:\.\d+)?/g);
-      const value = nums ? Number(nums[nums.length - 1]) : NaN;
+      const value = await metricValue(c, ctx.root, !!opts.strictMetrics);
       const lo = c.min ?? 0;
       const hi = c.max ?? 1;
       push(Number.isNaN(value) ? 0 : clamp((value - lo) / (hi - lo)), `value ${value}`);
+      if (opts.strictMetrics) scored[scored.length - 1].value = value;
     } else {
       const j = opts.judge?.[c.id];
       push(j === undefined ? null : clamp(j), j === undefined ? 'pending judgment' : 'judged');

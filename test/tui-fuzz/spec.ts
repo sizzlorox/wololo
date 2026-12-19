@@ -37,7 +37,7 @@ export const tuiRecognised = eventually(() => drawn()).within(15, "seconds");
 /** The tab bar is always the first row: a frame that starts lower, or a cleared screen, is a broken redraw. */
 export const tabBarOnTop = settles(() => screen.current.rows[0].startsWith(" wololo "));
 
-const TABS = ["Autopilot", "Transcript", "Board", "Queue", "Review", "Learned", "Health", "Usage", "Config", "Commands"];
+const TABS = ["Autopilot", "Hillclimb", "Transcript", "Board", "Queue", "Review", "Learned", "Health", "Usage", "Config", "Commands"];
 /**
  * The tab bar fits on one row. Wider than the terminal it wrapped: a title split over the first two
  * rows ("9 C" / "onfig 0 Commands"), and every row below it one lower.
