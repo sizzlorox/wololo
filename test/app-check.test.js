@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { test } from 'node:test';
+import { descendants, processes } from '../src/core/exec.js';
 import { kindOf, runAppCheck } from '../src/features/verify/app/index.js';
 import { blankness } from '../src/features/verify/app/png.js';
 import { browserArgs, chromiumFrom, connect, findBrowser, launch } from '../src/features/verify/app/web.js';
@@ -93,8 +94,26 @@ test('a page that crashes fails its calls at once: its socket stays open but it 
   const b = await launch(/** @type {string} */ (findBrowser()));
   try {
     const page = await connect(b.ws);
-    await assert.rejects(page.send('Page.crash'), /page crashed/);
+    // Page.crash itself hangs on hosted Linux Chrome. Stop only the renderer
+    // children of this disposable browser, leaving the browser socket live.
+    const pending = page.send('Runtime.evaluate', { expression: 'new Promise(() => {})', awaitPromise: true });
+    const rejected = assert.rejects(pending, /page crashed/);
+    await page.send('Runtime.evaluate', { expression: '1' });
+    const started = Date.now();
+    if (process.platform === 'linux') {
+      assert.ok(b.pid);
+      const list = processes();
+      const owned = new Set(descendants(b.pid, list));
+      const renderers = list.filter(p => owned.has(p.pid) && p.pid !== b.pid && /(?:^|\s)--type=renderer(?:\s|$)/.test(p.cmd));
+      assert.ok(renderers.length, 'found a renderer in the test browser process tree');
+      for (const renderer of renderers) process.kill(renderer.pid, 'SIGKILL');
+    } else {
+      await assert.rejects(page.send('Page.crash'), /page crashed/);
+    }
+    await rejected;
     await assert.rejects(page.send('Runtime.evaluate', { expression: '1' }), /page crashed/);
+    assert.ok(Date.now() - started < 15_000, 'pending and subsequent calls failed promptly');
+    assert.ok((await b.processTypes()).includes('browser'), 'the browser survived the renderer crash');
     page.close();
   } finally {
     await b.stop();
