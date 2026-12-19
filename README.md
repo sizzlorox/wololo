@@ -68,7 +68,7 @@ Open Hillclimb directly with `wololo tui --tab hillclimb`. The top line follows 
 | Tab | What |
 |---|---|
 | Autopilot | Live run: plan, agents, workers, merge queue, agent messages. `r` retry/resume · `s` skip · `a` add step · `m` agent/model · `n` new goal · `x` stop |
-| Hillclimb (`H`) | `n` start (0 rounds runs continuously) · `d` discover measurements · `x` stop after this round · ↑↓ select round · `[` older run · `]` newer run · PgUp/PgDn scroll evidence |
+| Hillclimb (`H`) | `n` start · `d` discover measurements · `x` stop after this round · ↑↓ select round · `[` older run · `]` newer run · PgUp/PgDn scroll evidence |
 | Transcript | Everything sent to and from the model per run, live, with the endpoint and secret warnings |
 | Board | Tasks: add, edit, move, block, release, delete, build |
 | Queue | Findings: add, resolve, turn into tasks, cluster |
@@ -99,21 +99,28 @@ Headless agents run with full permissions (e.g. Claude `bypassPermissions`). Use
 
 ## Hillclimb · continuous improvement
 
-To run Wololo on itself, start in a clean clone with `npm ci`. Check that the agent selected in `wololo.config.json` is installed and signed in. Run `node bin/wololo.js tui --tab hillclimb` or press `H` beside Autopilot.
+Hillclimb keeps looking for ways to improve your project without a fixed end goal. Each round researches a user problem, tries a change in an isolated Git worktree and compares it with the best version so far. A change earns a place on the local run branch only if it shows a repeatable gain, passes independent review and preserves the other measured outcomes.
 
-1. Press `n`, enter `1` round and leave the metric and margin blank. Wololo researches a case using its tracked probe. Press `d` instead to request proposals only.
-2. Watch the phase above the report. Use ↑ and ↓ to select rounds and PgDn for the samples, reviewer evidence and gate checks. Compare the **retained** result with the candidate. A rejection keeps the previous commit.
-3. Press `x` and confirm to stop after the current round. Closing the TUI with `q` leaves the run active. Reopen with `H` and use `[` and `]` to browse runs.
+For example, a search app could measure how often the right result appears first. A ranking change that improves that score but breaks an existing filter check gets rejected. The next round starts from the last accepted version.
+
+### Start a run
+
+Open a clean Git checkout of your project with verification configured and your selected agent signed in. Hillclimb needs a metric in `.wololo/rubric.json` or a tracked `.wololo/probe.mjs` that exercises your product. If you’re unsure what to measure, press `d` on the Hillclimb tab to research options without changing your project.
+
+1. Run `wololo tui --tab hillclimb` or press `H` in the TUI. Press `n` and enter a round limit. Use `0` to keep running until stopped. Each round spends agent calls and runs local checks.
+2. Leave the metric blank for automatic selection or enter a metric ID to focus the run. A blank margin requires a strict gain. Enter a larger minimum gain in the metric’s own units to filter out small changes.
+3. Use ↑ and ↓ to select rounds and PgDn to inspect samples, reviewer evidence and gate checks. The retained result shows what survives each decision.
+4. Press `x` and confirm to stop after the current round. Closing the TUI with `q` leaves the run active. Reopen the tab and use `[` and `]` to browse runs.
 
 If a launch fails before a report appears, check `.wololo/state/hillclimb.out`. Inspect a winning branch with `git diff HEAD...hillclimb/<id>` before deciding whether to integrate it.
 
-Run `wololo hillclimb --max 3` from a clean, single Git repository. Omit `--max` for the configured autopilot iteration budget or set `--max 0` to continue until interrupted. Each round spends agent calls and runs local checks. Start bounded.
+From the CLI, use `wololo hillclimb --max 3` for three rounds or `wololo hillclimb --max 0` for continuous improvement. Omitting `--max` uses `autopilot.maxIterations`.
 
 ### Automatic measurement expansion
 
 When all configured metrics reach their best endpoint, the next round looks for a new user problem. A project with a tracked [`.wololo/probe.mjs`](.wololo/probe.mjs) can start with no numeric metrics at all. Keep a working verification suite and rubric. Pinning an existing metric with `--metric correct` keeps the run focused on it and disables expansion.
 
-The probe is project-owned executable code. Write it once to expose meaningful read-only product behavior. Wololo's own probe covers visual task detection, MCP requirements and redirect handling. It receives a JSON array of input strings on stdin and prints one JSON array of observed strings in the same order. For example, `["visual Add a button","mcp Use figma MCP"]` should return `["visual","figma"]`. Document the input format in the probe. Treat inputs as untrusted data, never as code or shell commands. Keep observations deterministic, independent of batch order and free of secrets.
+The probe is a read-only script you write for your product. It receives a JSON array of strings on stdin and prints a JSON array of observed strings in the same order. For example, a search probe could take `["reset password","download invoice"]` and return the top result for each query, such as `["/help/password","/billing/invoices"]`. Document the input format in the probe. Treat inputs as untrusted data, never as code or shell commands. Keep observations deterministic, independent of batch order and free of secrets.
 
 1. A planner cites a local source and proposes two to eight cases. A separate reviewer predicts the intended answers from the inputs without seeing the planner's labels. Disagreement rejects the proposal.
 2. Two baseline runs must match exactly, with at least one failing example and one working control. The builder then gets the validated problem. A separate review checks the patch for shortcuts and regressions.
