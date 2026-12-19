@@ -42,6 +42,8 @@ else if (prompt.startsWith('Implement')) {
   assert.match(results[0].reason, /weakened checks.*measure.cjs/);
   assert.match(results[1].reason, /review rejected/);
   assert.match(results[2].reason, /gate failed.*constraints/);
+  assert.equal(results[2].review, undefined, 'reject static violations before requesting independent review');
+  assert.deepEqual(results[2].samples, [], 'never benchmark a change already blocked by constraints');
   assert.match(results[3].reason, /invalid measurement/);
   assert.match(results[4].reason, /private regression/);
   assert.deepEqual(results[4].holdout, { before: [true], after: [false] });

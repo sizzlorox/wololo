@@ -6,7 +6,7 @@ import { git } from '../../core/git.js';
 import { recordEvent } from '../../core/state.js';
 import { coresRule, throttle } from '../../core/throttle.js';
 import { removeWorktree } from '../../core/worktree.js';
-import { runGate } from '../gate/command.js';
+import { constraintPart, runGate } from '../gate/command.js';
 import { seenByPeople } from '../guard/coverage.js';
 import { contractOf, compare as compareChecks } from '../guard/contract.js';
 import { loadRubric } from '../score/command.js';
@@ -256,6 +256,11 @@ async function climb(input, ctx, progress) {
         const after = checkout(candidate);
         const { weakened } = compareChecks(checks(before), checks(after));
         if (weakened.length) throw new Error('weakened checks: ' + weakened.join(', '));
+        const constraints = constraintPart(after);
+        if (!constraints.ok) {
+          if (addition && !retrying) retry = addition.spec;
+          throw new Error('gate failed: constraints ' + constraints.detail.join(' ').slice(0, 1200));
+        }
         update(stage + 'Independent review');
         const review = JSON.parse(await ask(after, 'verifier', [
           `Independently inspect git diff ${base} HEAD. Verify this research against its sources: ${goal}`,

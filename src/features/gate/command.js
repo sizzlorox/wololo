@@ -8,6 +8,12 @@ import { ratchet } from '../guard/lock.js';
 import { coverage } from '../guard/coverage.js';
 import { selfPart } from '../guard/self.js';
 
+/** @param {import('../../core/types.js').Ctx} ctx */
+export function constraintPart(ctx) {
+  const check = runCheck(ctx, { record: false });
+  return { name: 'constraints', ok: check.ok, detail: [...check.ruleErrors, ...check.violations.filter(v => v.severity === 'error').map(formatViolation)] };
+}
+
 /**
  * The merge gate: the single answer to "can this agent merge its own code?"
  * @param {import('../../core/types.js').Ctx} ctx
@@ -20,8 +26,7 @@ export async function runGate(ctx, opts = {}) {
   const sync = runSync(ctx, { check: true });
   parts.push({ name: 'adapters', ok: sync.ok, detail: [...sync.drift, ...sync.conflicts, ...sync.errors].map((d) => `drift: ${d}`) });
 
-  const check = runCheck(ctx, { record: false });
-  parts.push({ name: 'constraints', ok: check.ok, detail: [...check.ruleErrors, ...check.violations.filter((v) => v.severity === 'error').map(formatViolation)] });
+  parts.push(constraintPart(ctx));
 
   const verify = await runVerify(ctx, { record: false });
   parts.push({
