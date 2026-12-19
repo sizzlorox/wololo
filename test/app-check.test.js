@@ -245,7 +245,21 @@ test('a page that takes seconds to draw (a dev server compiling, data loading) i
 test('a drawn app is watched: frames spread over a stretch of time, so judges see behaviour, not a still', { skip: !findBrowser() && 'no browser installed', timeout: 180_000 }, async () => {
   // v-sim-v2: villagers looked static and nothing like the brief's town going about its work; one or two
   // stills cannot show that, so no judge or gap reviewer ever said so
-  page('moving.html', `<canvas width="200" height="100"></canvas><script>const g=document.querySelector('canvas').getContext('2d');let x=0;setInterval(()=>{['#fff','#0a0','#00c','#fc0'].forEach((c,i)=>{g.fillStyle=c;g.fillRect(i*50,0,50,100)});g.fillStyle='#c00';g.fillRect(x%150,25,50,50);x+=25},100)</script>`);
+  // Walk the square across successive rows. Even delayed captures cannot revisit
+  // a position within the test timeout (150 columns x 50 rows at 10 ticks/s).
+  page('moving.html', `<canvas width="200" height="100"></canvas><script>
+    const g = document.querySelector('canvas').getContext('2d');
+    let tick = 0;
+    setInterval(() => {
+      ['#fff', '#0a0', '#00c', '#fc0'].forEach((c, i) => {
+        g.fillStyle = c;
+        g.fillRect(i * 50, 0, 50, 100);
+      });
+      g.fillStyle = '#c00';
+      g.fillRect(tick % 150, Math.floor(tick / 150), 50, 50);
+      tick++;
+    }, 100);
+  </script>`);
   const r = await runAppCheck({ url: 'moving.html', expect: 'canvas', waitMs: 300, watchMs: 3000, frames: 3 }, where('moving'));
   assert.deepEqual(r.problems, []);
   const shot = /** @type {string} */ (r.screenshot);
@@ -258,6 +272,9 @@ test('a drawn app is watched: frames spread over a stretch of time, so judges se
   assert.deepEqual(r.burst, burst, 'then a burst of consecutive frames, a tenth of a second apart');
   assert.ok(burst.every((f) => existsSync(f)));
   assert.notDeepEqual(readFileSync(burst[0]), readFileSync(burst[3]), 'close enough together to see how things move');
+  const captures = [shot, ...seq, ...burst];
+  assert.equal(new Set(captures.map((file) => readFileSync(file, 'base64'))).size, captures.length,
+    'each capture shows a distinct moment of the moving fixture');
 });
 
 test('web apps: a page that draws passes with a screenshot; blank, broken assets, errors and missing elements fail', { timeout: 180_000 }, async () => {
