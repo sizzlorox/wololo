@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { busyTime } from '../src/core/exec.js';
+import './helpers/cpu-samples.js';
 
 // v-sim-v2: a builder waiting on its balance sim was killed as stalled (no output, no file changes)
 // while the sim used every core it had. Through Git Bash the sim had lost its parent chain.
@@ -23,11 +24,11 @@ test('cpu used by what runs from a worktree counts, even with its parent gone; i
   const tree = mkdtempSync(join(tmpdir(), 'wololo-busy-'));
   const other = mkdtempSync(join(tmpdir(), 'wololo-busy-other-'));
   const idle = mkdtempSync(join(tmpdir(), 'wololo-busy-idle-'));
-  const burn = 'for(;;){}';
-  const pids = [await orphan(tree, burn), await orphan(other, burn), await orphan(idle, 'setInterval(()=>{},1000)')];
+  const sleeper = 'setTimeout(()=>{},120000) /* wololo-simulated-cpu */';
+  const pids = [await orphan(tree, sleeper), await orphan(other, sleeper), await orphan(idle, 'setTimeout(()=>{},120000)')];
   try {
     const a = { tree: busyTime(tree, true), idle: busyTime(idle, true), other: busyTime(tree, false) };
-    // waits on the condition: on cores an autopilot shares, a burning process gets a fraction of one
+    // Wait for the OS to expose the orphan's command line.
     const deadline = Date.now() + 60_000;
     while (busyTime(tree, true) - a.tree < 1 && Date.now() < deadline) await wait(1000);
     assert.ok(busyTime(tree, true) - a.tree >= 1, 'the sim in the worktree used cpu');

@@ -8,10 +8,10 @@ import { shellEditProblem, shellLoadProblem, shellWaitProblem } from '../src/fea
 test('generating artificial load on the machine is stopped; normal parallel work is not', () => {
   const blocked = [
     'B=C:/Users/sizzl/AppData/Local/Temp/permload; for i in 1 2 3 4; do node $B/burn.mjs 100 & done DUMP=$B/load.json npx vitest run tests/perf.test.ts',
-    'for i in $(seq 8); do node -e "while(true){}" & done',
+    'for i in $(seq 8); do node -e "while(true){}" & done', // wololo-ignore no-test-spinners: input to the shell guard, never executed
     'stress-ng --cpu 8 --timeout 60s',
     'for i in 1 2 3 4 5 6 7 8; do node scripts/spin.js & done; sleep 30',
-    'node -e "const end=Date.now()+60000; while (Date.now() < end) {}" &',
+    'node -e "const end=Date.now()+60000; while (Date.now() < end) {}" &', // wololo-ignore no-test-spinners: input to the shell guard, never executed
     'yes > /dev/null & yes > /dev/null &',
   ];
   for (const c of blocked) assert.match(shellLoadProblem(c) ?? '', /artificial load/, c);

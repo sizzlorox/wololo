@@ -12,9 +12,9 @@ export let repo;
 export const scratch = mkdtempSync(join(tmpdir(), 'wololo-plan-home-'));
 export const LOG = join(scratch, 'prompts.jsonl');
 
-/** @param {string[]} args @param {string} [input] */
-export const wololo = (args, input) => {
-  const r = spawnSync(process.execPath, [BIN, ...args], { cwd: repo, encoding: 'utf8', input, env: { ...process.env, WOLOLO_HOME: scratch, PROMPT_LOG: LOG } });
+/** @param {string[]} args @param {string} [input] @param {string[]} [nodeArgs] */
+export const wololo = (args, input, nodeArgs = []) => {
+  const r = spawnSync(process.execPath, [...nodeArgs, BIN, ...args], { cwd: repo, encoding: 'utf8', input, env: { ...process.env, WOLOLO_HOME: scratch, PROMPT_LOG: LOG } });
   return { code: r.status, out: r.stdout, err: r.stderr };
 };
 /** @param {string[]} args */

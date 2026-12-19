@@ -156,7 +156,7 @@ export async function connect(wsUrl) {
   ws.onclose = () => end('the browser closed the connection: it crashed or was killed');
   // a crashed page keeps its socket open but never answers again
   listeners.push((method) => method === 'Inspector.targetCrashed' && end('the page crashed (the browser killed its renderer)'));
-  return {
+  const client = {
     /** @param {string} method @param {Record<string, any>} [params] @returns {Promise<any>} */
     send: (method, params = {}) =>
       new Promise((ok, fail) => {
@@ -168,6 +168,16 @@ export async function connect(wsUrl) {
     on: (f) => listeners.push(f),
     close: () => ws.close(),
   };
+  // Subscribe before the first page command. The browser control socket has no Inspector domain.
+  if (new URL(wsUrl).pathname.startsWith('/devtools/page/')) {
+    try {
+      await client.send('Inspector.enable');
+    } catch (error) {
+      client.close();
+      throw error;
+    }
+  }
+  return client;
 }
 
 /**

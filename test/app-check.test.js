@@ -59,6 +59,29 @@ test('a browser that dies mid-check fails the check at once, instead of leaving 
   }
 });
 
+test('subscribe to page crashes before sending commands, even when the socket stays open', async t => {
+  let enabled = false;
+  class Socket {
+    onopen = () => {};
+    /** @param {{data:string}} _event */
+    onmessage(_event) {}
+    constructor() { queueMicrotask(() => this.onopen()); }
+    /** @param {string} text */
+    send(text) {
+      const { id, method } = JSON.parse(text);
+      if (method === 'Inspector.enable') enabled = true;
+      const reply = enabled && method === 'Runtime.evaluate' ? { method: 'Inspector.targetCrashed' } : { id, result: {} };
+      this.onmessage({ data: JSON.stringify(reply) });
+    }
+    close() {}
+  }
+  t.mock.method(globalThis, 'WebSocket', function () { return new Socket(); });
+  const page = await connect('ws://localhost/devtools/page/1');
+  await assert.rejects(page.send('Runtime.evaluate'), /page crashed/);
+  await assert.rejects(page.send('Page.navigate'), /page crashed/);
+  page.close();
+});
+
 test('a page that crashes fails its calls at once: its socket stays open but it never answers again', { skip: !findBrowser() && 'no browser installed', timeout: 60_000 }, async () => {
   const b = await launch(/** @type {string} */ (findBrowser()));
   try {
