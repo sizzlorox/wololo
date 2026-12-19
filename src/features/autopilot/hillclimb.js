@@ -19,7 +19,7 @@ import { climbHistory, compare, measure, researchSource } from './evidence.js';
 import { chooseMetric, discoveryPrompt, proposals } from './research.js';
 import { losses, parseCases, replay } from './holdout.js';
 import { counts, measurements, PROBE } from '../verify/measurements.js';
-import { criterion, expand, saturated, saveMeasurement } from './expand.js';
+import { criterion, expand, proposalHistory, saturated, saveMeasurement } from './expand.js';
 
 /** @typedef {import('../../core/types.js').Ctx} Ctx */
 /** @param {string} root @param {...string} args */
@@ -129,8 +129,7 @@ async function climb(input, ctx, progress) {
     let kept = 0;
     /** @type {Map<string, string[]>} */
     const failures = new Map();
-    /** @type {{target: string, detail: string}[]} */
-    const rejectedProposals = [];
+    const proposalsTried = expandable ? proposalHistory(root) : undefined;
     /** @type {import('../verify/measurements.js').Measurement | undefined} */
     let retry;
     /** @type {string[]} */
@@ -203,7 +202,7 @@ async function climb(input, ctx, progress) {
           fatal = false;
           addition = await expand(before.root, base, saved, [...criteria, ...saved.map(criterion)],
             (role, prompt) => ask(role === 'planner' ? build : before, role, prompt),
-            rejectedProposals.length ? 'Recent rejections for planning only. Choose one problem. Avoid repeating failed approaches.\n' + JSON.stringify(rejectedProposals) : '', retrying);
+            proposalsTried?.plan() ?? '', retrying);
           unchanged(build.root, base);
           unchanged(before.root, base);
           evidence.expansion = addition;
@@ -212,10 +211,14 @@ async function climb(input, ctx, progress) {
           initial[addition.spec.id] = addition.baseline.hits;
         }
         const target = addition?.spec.id ?? input.metric ?? chooseMetric(configured, initial, history);
-        const previous = addition ? rejectedProposals.filter(p => p.target === target).map(p => p.detail) : failures.get(target);
+        const previous = addition ? proposalsTried?.feedback(target) : failures.get(target);
         const counterexamples = (previous ?? []).join('\n');
         const feedback = `Earlier failures for ${target}: ${counterexamples || 'none'}. Exercise these cases as well as the original problem.`;
-        history.push(target);
+        if (!addition) {
+          const index = history.indexOf(target);
+          if (index >= 0) history.splice(index, 1);
+          history.push(target);
+        }
         evidence.target = target;
         const stage = label + target + ' · ';
         update(stage + 'Researching');
@@ -224,7 +227,7 @@ async function climb(input, ctx, progress) {
         const research = addition?.spec ?? JSON.parse(await ask(build, 'planner', [
           `Research round ${round}. Find a concrete user problem affecting ${target}. Baseline ${JSON.stringify(initial)}. Rubric ${JSON.stringify(criteria)}.`,
           'Read project history, issues, user evidence and relevant primary literature or official docs when accessible. Compare alternatives. Cite one repo-relative path:line or HTTP(S) URL you actually inspected. Read only.',
-          'Try a different approach after rejection. Preserve all previous gains. If saturated, investigate a different failure mode. Recent hypotheses: ' + JSON.stringify(attempts.slice(-10)),
+          'Try a different approach after rejection. Preserve all previous gains. If saturated, investigate a different failure mode. Recent hypotheses: ' + JSON.stringify(attempts),
           feedback,
           'Return only JSON {"source":"...","finding":"...","hypothesis":"one falsifiable change and expected user benefit"}.',
         ].join('\n')));
@@ -232,6 +235,7 @@ async function climb(input, ctx, progress) {
         evidence.research = research;
         if (!researchSource(root, base, research.source)) throw new Error('invalid research citation');
         attempts.push({ target, hypothesis: research.hypothesis });
+        if (attempts.length > 10) attempts.shift();
         unchanged(build.root, base);
         const goal = JSON.stringify(research);
         update(stage + (retrying ? 'Revising' : 'Implementing'));
@@ -305,6 +309,7 @@ async function climb(input, ctx, progress) {
         incumbent = b.values;
         protectedCases = current;
         kept++;
+        if (addition) proposalsTried?.accept(target);
         evidence.ok = true;
       } catch (error) {
         evidence.reason = error instanceof Error ? error.message : String(error);
@@ -312,8 +317,7 @@ async function climb(input, ctx, progress) {
         if (evidence.target) {
           const detail = [evidence.reason, evidence.review?.evidence, evidence.research?.hypothesis].filter(Boolean).join(' ').slice(0, 1200);
           if (expanding) {
-            rejectedProposals.push({ target: evidence.target, detail });
-            if (rejectedProposals.length > 3) rejectedProposals.shift();
+            proposalsTried?.reject(evidence.target, detail);
           } else {
             failures.set(evidence.target, [...(failures.get(evidence.target) ?? []), detail].slice(-3));
           }

@@ -3,6 +3,57 @@ import { lstatSync } from 'node:fs';
 import { writeJson } from '../../core/files.js';
 import { measurement, observe, PROBE, SUITE } from '../verify/measurements.js';
 import { researchSource } from './evidence.js';
+import { readEvents } from '../../core/state.js';
+
+/** Share rejection counts across runs. Only reuse feedback from this run.
+ * @param {string} root */
+export function proposalHistory(root) {
+  /** @type {Map<string, number>} */
+  const counts = new Map();
+  /** @type {Map<string, string[]>} */
+  const byTarget = new Map();
+  /** @type {{target: string, detail: string}[]} */
+  const recent = [];
+  /** @param {string} target */
+  function count(target) {
+    const attempts = counts.get(target) ?? 0;
+    counts.delete(target);
+    counts.set(target, attempts + 1);
+    if (counts.size > 20) {
+      const oldest = [...counts.keys()][0];
+      counts.delete(oldest);
+      byTarget.delete(oldest);
+    }
+  }
+  for (const e of readEvents(root, 'hillclimb')) {
+    if (typeof e.target !== 'string' || !/^[a-z][a-z0-9_-]{0,47}$/.test(e.target) || e.expansion?.spec?.id !== e.target) continue;
+    if (e.ok === false) count(e.target);
+    if (e.ok === true) counts.delete(e.target);
+  }
+  return {
+    /** @param {string} target */
+    accept(target) {
+      counts.delete(target);
+      byTarget.delete(target);
+    },
+    /** @param {string} target @param {string} detail */
+    reject(target, detail) {
+      if (target !== 'expansion') {
+        count(target);
+        byTarget.set(target, [...(byTarget.get(target) ?? []), detail].slice(-3));
+      }
+      recent.push({ target, detail });
+      if (recent.length > 3) recent.shift();
+    },
+    /** @param {string} target */
+    feedback: target => byTarget.get(target) ?? [],
+    plan: () => [
+      'Prefer a different workflow over previously rejected targets, including renamed variants. Revisit a gap only with a materially different approach.',
+      'Recent rejected targets and counts across runs: ' + JSON.stringify(Object.fromEntries(counts)),
+      'Recent rejections for planning only: ' + JSON.stringify(recent.filter(p => p.target === 'expansion' || counts.has(p.target))),
+    ].join('\n'),
+  };
+}
 
 /** @typedef {import('../verify/measurements.js').Measurement} Measurement */
 /** @typedef {import('../score/command.js').Criterion} Criterion */

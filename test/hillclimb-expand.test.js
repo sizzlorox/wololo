@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { readEvents } from '../src/core/state.js';
+import { readEvents, recordEvent } from '../src/core/state.js';
 import { git, prompts, repo, scratch, setup, wololo } from './helpers/autopilot-fixture.js';
-import { expand, saturated } from '../src/features/autopilot/expand.js';
+import { expand, proposalHistory, saturated } from '../src/features/autopilot/expand.js';
 import { measurement } from '../src/features/verify/measurements.js';
 import { compare, contractOf } from '../src/features/guard/contract.js';
 import { loadConfig } from '../src/core/config.js';
@@ -100,6 +100,31 @@ test('expansion requires independent labels and a stable mix of working and fail
     console.log(JSON.stringify(['!',flip?'q':'b']));
   `);
   await assert.rejects(propose(spec,['!','B']), /unstable/);
+});
+
+test('rejection memory keeps three counterexamples per recent target and drops winners', () => {
+  const history = proposalHistory(repo);
+  for (const detail of ['one','two','three','four']) history.reject('gap', detail);
+  for (let i = 1; i < 20; i++) history.reject('gap_' + i, 'another issue');
+  assert.deepEqual(history.feedback('gap'), ['two','three','four']);
+  history.reject('gap_20', 'counterexample');
+  assert.deepEqual(history.feedback('gap'), []);
+  history.accept('gap_20');
+  assert.deepEqual(history.feedback('gap_20'), []);
+  assert.doesNotMatch(history.plan(), /gap_20/);
+});
+
+test('a restarted planner sees repeated rejected targets but no previous agent text', () => {
+  prepare(true, true);
+  for (const target of ['old_gap', 'old_gap', 'first', 'second', 'third', 'untrusted\ntext']) {
+    recordEvent(repo, { type: 'hillclimb', branch: 'hillclimb/old', target, ok: false,
+      expansion: { spec: { id: target } }, review: { evidence: 'old agent transcript' } });
+  }
+  wololo(['hillclimb','--max','1']);
+  const plan = prompts().find(p => p.startsWith('Expand'));
+  assert.match(plan, /"old_gap":2/);
+  assert.doesNotMatch(plan, /untrusted\\ntext|old agent transcript/);
+  assert.doesNotMatch(prompts().find(p => p.startsWith('Implement')), /old_gap/);
 });
 
 test('expansion planners learn from rejected attempts without assigning them to unrelated targets', () => {
