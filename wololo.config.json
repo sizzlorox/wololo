@@ -17,6 +17,10 @@
   "verify": {
     "steps": [
       {
+        "name": "tui",
+        "app": { "start": "node bin/wololo.js tui --tab hillclimb --once", "expect": "older/newer" }
+      },
+      {
         "name": "typecheck",
         "run": "npm run typecheck",
         "fast": true

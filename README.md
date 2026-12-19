@@ -103,6 +103,8 @@ Hillclimb keeps looking for ways to improve your project without a fixed end goa
 
 For example, a search app could measure how often the right result appears first. A ranking change that improves that score but breaks an existing filter check gets rejected. The next round starts from the last accepted version.
 
+Print a read-only report in a terminal or CI log with `wololo tui --tab hillclimb --once`. This shows the latest round without starting an interactive session.
+
 ### Start a run
 
 Open a clean Git checkout of your project with verification configured and your selected agent signed in. Hillclimb needs a metric in `.wololo/rubric.json` or a tracked `.wololo/probe.mjs` that exercises your product. If you’re unsure what to measure, press `d` on the Hillclimb tab to research options without changing your project.

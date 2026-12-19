@@ -48,6 +48,18 @@ function term(columns = 150, rows = 50) {
   };
 }
 
+test('tui --once prints the selected Hillclimb report without an interactive terminal', () => {
+  setup();
+  recordEvent(repo, { type: 'hillclimb', branch: 'hillclimb/example', round: 1, target: 'speed', ok: false, reason: 'slow search' });
+  const result = wololo(['tui', '--tab', 'hillclimb', '--once']);
+  assert.equal(result.code, 0, result.err);
+  assert.doesNotMatch(result.out, /\x1b/);
+  assert.match(result.out, /0\/1 kept/);
+  assert.match(result.out, /slow search/);
+  assert.match(result.out, /REJECT  speed/);
+  assert.equal(wololo(['tui', '--tab', 'missing', '--once']).code, 2);
+});
+
 test('Hillclimb launches real discovery and stops a detached run after its active round', async () => {
   writeFileSync(join(repo, '.wololo/rubric.json'), JSON.stringify({ criteria: [
     { id: 'correct', type: 'metric', run: 'node -p "3"', max: 10 },

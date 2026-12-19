@@ -7,7 +7,14 @@ import { test } from 'node:test';
 import { descendants, processes } from '../src/core/exec.js';
 import { kindOf, runAppCheck } from '../src/features/verify/app/index.js';
 import { blankness } from '../src/features/verify/app/png.js';
-import { browserArgs, chromiumFrom, connect, findBrowser, launch } from '../src/features/verify/app/web.js';
+import { browserArgs, chromiumFrom, connect, errorRedirect, findBrowser, launch } from '../src/features/verify/app/web.js';
+
+test('error redirects include common static and localized missing-page paths', () => {
+  for (const page of ['/404.html', '/en/404-page', '/errors/not-found']) {
+    assert.match(errorRedirect('https://example.org/shop', 'https://example.org' + page), /redirected from/);
+  }
+  assert.equal(errorRedirect('https://example.org/shop', 'https://example.org/items?status=404'), '');
+});
 
 test('a browser may list targets before it has a debuggable page', async () => {
   const { pageSocket } = await import('../src/features/verify/app/web.js');

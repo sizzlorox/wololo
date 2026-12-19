@@ -67,7 +67,7 @@ export function execWololo(root, entry, args) {
 
 /**
  * @param {import('../../core/types.js').Ctx} ctx
- * @param {{ screens: Screen[], tab?: string, io?: Io, interval?: number, entry?: string }} opts
+ * @param {{ screens: Screen[], tab?: string, io?: Io, interval?: number, entry?: string, once?: boolean }} opts
  */
 export async function runApp(ctx, opts) {
   const io = opts.io ?? { stdin: process.stdin, stdout: process.stdout };
@@ -86,7 +86,7 @@ export async function runApp(ctx, opts) {
   let help = false;
   let message = '';
   let busy = '';
-  const c = painter(true);
+  const c = painter(!opts.once);
 
   /**
    * Wait for quick work so keys apply in order; past 150ms let it finish in the background,
@@ -165,8 +165,8 @@ export async function runApp(ctx, opts) {
     // drawn for the old size before the signal was handled (see sizeWatch below)
     refreshSize();
     // Some terminals and multiplexers do not report a size: never assume wider than is likely there
-    const w = out.columns || Number(process.env.COLUMNS) || 80;
-    const h = out.rows || Number(process.env.LINES) || 24;
+    const w = opts.once ? 120 : out.columns || Number(process.env.COLUMNS) || 80;
+    const h = opts.once ? 30 : out.rows || Number(process.env.LINES) || 24;
     const screen = screens[active];
     const ui = uis[screen.id];
     let data;
@@ -175,6 +175,7 @@ export async function runApp(ctx, opts) {
       data = screen.load(ctx, ui);
       lines = screen.render(data, ui, w, h - 3, c);
     } catch (e) {
+      if (opts.once) throw e;
       data = null;
       lines = [c('31', ` ${screen.title} failed to load: ${/** @type {Error} */ (e).message}`)];
     }
@@ -220,13 +221,16 @@ export async function runApp(ctx, opts) {
     // clear each line before writing it, never after: in xterm, erase-to-end while the cursor waits in
     // the last column (pending wrap) erases that column too, the boxes' right border. (Bombadil's
     // terminal does not do this, so the fuzzer cannot show it; xterm documents it.)
-    const frame = [head, ...body.map((l) => fit(l, w)), fit(status, w), fit(footer, w)].map((l) => `\x1b[2K${l}`).join('\n');
-    if (frame === last) return; // most ticks change nothing: writing it anyway is what flickers
+    const rows = [head, ...body.map((l) => fit(l, w)), fit(status, w), fit(footer, w)];
+    if (opts.once) return rows.map(l => l.trimEnd()).join('\n');
+    const frame = rows.map((l) => `\x1b[2K${l}`).join('\n');
+    if (frame === last) return undefined; // most ticks change nothing: writing it anyway is what flickers
     last = frame;
     // Overwrite in place (home, clear each line's leftover, clear below) instead of clearing the
     // screen first; the synchronized-update brackets make the terminal show the frame all at once.
     // every row is in the frame (body padded to the height) and clears itself first: nothing to erase after it
     out.write(`\x1b[?2026h\x1b[H${frame}\x1b[?2026l`);
+    return undefined;
   };
 
   /** @param {string} key */
@@ -284,6 +288,7 @@ export async function runApp(ctx, opts) {
     return false;
   };
 
+  if (opts.once) return draw();
   // 2004h: bracketed paste, so a paste arrives as one piece of text, not as keystrokes
   out.write('\x1b[?1049h\x1b[?25l\x1b[?2004h');
   draw();
@@ -341,4 +346,5 @@ export async function runApp(ctx, opts) {
       }
     });
   });
+  return undefined;
 }
