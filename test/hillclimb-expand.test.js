@@ -28,7 +28,8 @@ const reject = ${reject};
 const rotate = ${rotate};
 if (rotate) fs.appendFileSync(process.env.PROMPT_LOG, JSON.stringify(p) + '\n');
 const answer = fs.readFileSync('answer','utf8');
-const next = (rotate ? fs.existsSync(__filename + '.second') : answer !== 'A') ? 'c' : 'b';
+const plans = rotate && fs.readFileSync(process.env.PROMPT_LOG, 'utf8').split('\n').filter(line => line.startsWith('"Expand'));
+const next = (rotate ? plans.length > 1 : answer !== 'A') ? 'c' : 'b';
 if (p.startsWith('Expand')) {
   console.log(JSON.stringify({id:'letter_'+next, source:'spec.txt:1', finding:'not uppercased', hypothesis:'support more letters',
     cases:[{input:'!',expected:'!'},{input:next,expected:next.toUpperCase()}]}));
@@ -36,10 +37,9 @@ if (p.startsWith('Expand')) {
   if (p.includes('"expected":') || p.includes('not uppercased')) process.exit(7);
   console.log(JSON.stringify({pass:true,outputs:['!',next.toUpperCase()],evidence:'spec.txt requires uppercase'}));
 } else if (p.startsWith('Implement')) {
-  if (reject && p.startsWith('Implement round 2')) fs.appendFileSync('.wololo/probe.mjs','// bypass');
+  if (reject && !rotate && p.startsWith('Implement round 2')) fs.appendFileSync('.wololo/probe.mjs','// bypass');
   fs.writeFileSync('answer', answer + next.toUpperCase());
 } else if (p.startsWith('Independently')) {
-  if (rotate) fs.writeFileSync(__filename + '.second', '');
   console.log(JSON.stringify({pass:!reject,evidence:reject ? 'regression on unsupported inputs' : 'manual examples'}));
 } else process.exit(9);
 `);
@@ -104,10 +104,17 @@ test('expansion requires independent labels and a stable mix of working and fail
 
 test('expansion planners learn from rejected attempts without assigning them to unrelated targets', () => {
   prepare(true, true);
-  wololo(['hillclimb','--max','2']);
+  wololo(['hillclimb','--max','3']);
+  const events = readEvents(repo,'hillclimb');
+  assert.deepEqual(events.map(e => e.target), ['letter_b', 'letter_b', 'letter_c']);
+  assert.equal(new Set(events.map(e => e.base)).size, 1);
+  assert.equal(prompts().filter(p => p.startsWith('Validate')).length, 3);
+  assert.equal(prompts().filter(p => p.startsWith('Independently')).length, 3);
+  assert.match(prompts().find(p => p.startsWith('Implement round 2')), /regression on unsupported inputs/);
   const plans = prompts().filter(p => p.startsWith('Expand'));
+  assert.equal(plans.length, 2);
   assert.match(plans[1], /regression on unsupported inputs/);
-  const build = prompts().find(p => p.startsWith('Implement round 2'));
+  const build = prompts().find(p => p.startsWith('Implement round 3'));
   assert.match(build, /letter_c/);
   assert.doesNotMatch(build, /regression on unsupported inputs/);
 });

@@ -131,6 +131,8 @@ async function climb(input, ctx, progress) {
     const failures = new Map();
     /** @type {{target: string, detail: string}[]} */
     const rejectedProposals = [];
+    /** @type {import('../verify/measurements.js').Measurement | undefined} */
+    let retry;
     /** @type {string[]} */
     const history = [];
     /** @type {import('./evidence.js').Values | undefined} */
@@ -166,6 +168,8 @@ async function climb(input, ctx, progress) {
       const evidence = { branch, round, base, margin, samples };
       let fatal = true;
       let expanding = false;
+      const retrying = retry;
+      retry = undefined;
       try {
         const before = checkout(base);
         if (input.discover) {
@@ -190,12 +194,16 @@ async function climb(input, ctx, progress) {
         evidence.initial = { ...initial };
         if (expandable && saturated(metrics, initial)) {
           expanding = true;
-          log(`round ${round}: researching a new measurement`);
+          if (retrying) {
+            evidence.retryOf = round - 1;
+            update(label + 'Rechecking ' + retrying.id);
+          }
+          log(`round ${round}: ${retrying ? 'retrying ' + retrying.id : 'researching a new measurement'}`);
           evidence.target = 'expansion';
           fatal = false;
           addition = await expand(before.root, base, saved, [...criteria, ...saved.map(criterion)],
             (role, prompt) => ask(role === 'planner' ? build : before, role, prompt),
-            rejectedProposals.length ? 'Recent rejections for planning only. Choose one problem. Avoid repeating failed approaches.\n' + JSON.stringify(rejectedProposals) : '');
+            rejectedProposals.length ? 'Recent rejections for planning only. Choose one problem. Avoid repeating failed approaches.\n' + JSON.stringify(rejectedProposals) : '', retrying);
           unchanged(build.root, base);
           unchanged(before.root, base);
           evidence.expansion = addition;
@@ -226,7 +234,7 @@ async function climb(input, ctx, progress) {
         attempts.push({ target, hypothesis: research.hypothesis });
         unchanged(build.root, base);
         const goal = JSON.stringify(research);
-        update(stage + 'Implementing');
+        update(stage + (retrying ? 'Revising' : 'Implementing'));
         await ask(build, 'improver', `Implement round ${round}\nTest this hypothesis with TDD. Preserve all checks and measurement code. Leave edits uncommitted.\n${goal}\n${feedback}`);
         if (checked(build.root, 'rev-parse', 'HEAD') !== base) throw new Error('builder moved HEAD');
         checked(build.root, 'add', '-A');
@@ -252,6 +260,7 @@ async function climb(input, ctx, progress) {
           'Return only JSON {"pass":true,"evidence":"commands, observations, counterexamples tried"}.',
         ].join('\n')));
         evidence.review = review;
+        if (addition && !retrying && review.pass === false && present(review.evidence)) retry = addition.spec;
         if (review.pass !== true || !present(review.evidence)) throw new Error('independent review rejected change');
         unchanged(after.root, candidate);
         for (let i = 0; i < 6; i++) {

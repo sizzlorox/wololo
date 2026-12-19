@@ -23,9 +23,10 @@ export function criterion(spec) {
  * @param {string} root @param {string} base @param {Measurement[]} saved @param {Criterion[]} criteria
  * @param {(role: string, prompt: string) => Promise<string>} ask
  * @param {string} feedback
+ * @param {Measurement} [retry] Recheck the original cases from scratch after a rejected implementation.
  */
-export async function expand(root, base, saved, criteria, ask, feedback) {
-  const spec = measurement(JSON.parse(await ask('planner', [
+export async function expand(root, base, saved, criteria, ask, feedback, retry) {
+  const spec = retry ?? measurement(JSON.parse(await ask('planner', [
     `Expand measurement coverage. Read ${PROBE} for the input and output contract. Research a user-visible gap beyond ${criteria.map(c => c.id).join(', ')}.`,
     'No edits. Cite a real repo-relative file:line supporting intended behavior. Supply 2–8 distinct inputs for one workflow, with a failing example and a passing control. No scripts, commands or secrets.',
     'Use a new failing input. Existing controls may be reused unchanged. Explain the expected behavior, the failure and a falsifiable fix.',

@@ -13,6 +13,7 @@ function report(event) {
   if (!event) return ['Press n to start from a clean checkout.', 'Press d to research possible measurements.', 'Runs continue when you close the TUI.'];
   const { reason, research, samples, target, before, after, review, holdout, expansion } = event;
   const lines = [reason];
+  if (event.retryOf) lines.push('Retry of round ' + event.retryOf + ' from the retained version');
   if (event.retained) {
     const value = event.retained.values[target];
     lines.push('Retained ' + event.retained.head?.slice(0, 10) + (value == null ? '' : ' · ' + target + ' = ' + value));
