@@ -23,17 +23,20 @@ export const MOTION = 'A file ending in -later.png is the same view some seconds
 /**
  * @param {string} bin @param {string} goal @param {string} base
  * @param {{ id: string, question?: string }[]} questions @param {string} path @param {string[]} [shots]  what the app checks saw
+ * @param {boolean} [product]
  */
-export function judgePrompt(bin, goal, base, questions, path, shots = []) {
+export function judgePrompt(bin, goal, base, questions, path, shots = [], product = false) {
   return [
     'You are the judge in an autopilot loop. Do not change any file and do not commit.',
     '',
-    'Score this step\'s change against each question, from 0 to 1. Be strict: 1 means demonstrably yes. Run and use what was built as much as you need to judge.',
+    product
+      ? 'Score this product as it stands from 0 to 1. Exercise the user workflow directly. Treat change-oriented questions as questions about current behavior and implementation. Do not inspect history or score the existence or size of edits. Cite observations in each note.'
+      : 'Score this step\'s change against each question, from 0 to 1. Be strict: 1 means demonstrably yes. Run and use what was built as much as you need to judge.',
     '',
-    'Step:',
+    product ? 'User outcome:' : 'Step:',
     goal,
     '',
-    `The change: ${diffHint(base)} (its commits plus the working tree).`,
+    ...(product ? [] : [`The change: ${diffHint(base)} (its commits plus the working tree).`]),
     '',
     ...(shots.length
       ? ['What the app showed when wololo opened it (screenshots, or terminal text). Open each file and look at it as the person using the app would; placeholder, broken, missing or blank visuals mean the step is not done:', ...shots.map((s) => `- ${s}`), ...(shots.some((s) => /-later\.png$/.test(s)) ? [MOTION] : []), '']
@@ -42,7 +45,7 @@ export function judgePrompt(bin, goal, base, questions, path, shots = []) {
     ...questions.map((q) => `- ${q.id}: ${q.question ?? q.id}`),
     '',
     `Write ${path} as JSON: {"scores": {"${questions[0]?.id ?? 'id'}": 0.7}, "notes": {"${questions[0]?.id ?? 'id'}": "exactly what is missing for a 1"}}`,
-    `(Gate command, if you want it: ${bin} gate)`,
+    ...(product ? [] : [`(Gate command, if you want it: ${bin} gate)`]),
   ].join('\n');
 }
 
@@ -72,7 +75,7 @@ export function judgedScores(root) {
  * Have the judge agent score the rubric's judgment criteria for the state the repo is in now, and
  * record which state that was (see judgedScores).
  * @param {import('../../core/types.js').Ctx} ctx
- * @param {{ goal: string, base: string, spawn: (role: string, prompt: string) => Promise<unknown> }} o
+ * @param {{ goal: string, base: string, product?: boolean, spawn: (role: string, prompt: string) => Promise<unknown> }} o
  * @returns {Promise<{ scores: Record<string, number>, notes: Record<string, string> }>}
  */
 export async function judgeNow(ctx, o) {
@@ -88,7 +91,7 @@ export async function judgeNow(ctx, o) {
   ensureDir(statePath(root));
   rmSync(path, { force: true });
   const state = snapshot(root); // what is judged: the judge must not change files, so this is it
-  await o.spawn('judge', judgePrompt(config.bin, o.goal, o.base, questions, path, listShots(root)));
+  await o.spawn('judge', judgePrompt(config.bin, o.goal, o.base, questions, path, listShots(root), o.product));
   try {
     const j = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : {};
     const scores = Object.fromEntries(Object.entries(j.scores ?? {}).filter(([k, v]) => questions.some((q) => q.id === k) && typeof v === 'number').map(([k, v]) => [k, clamp(v)]));

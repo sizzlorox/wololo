@@ -20,6 +20,7 @@ import { wrap } from './layout.js';
  * @property {(id: string) => void} go
  *
  * @typedef {object} Screen
+ * @property {string} [shortcut]
  * @property {string} id
  * @property {string} title
  * @property {(ctx: import('../../core/types.js').Ctx, ui: Record<string, any>) => any} load   read what to show; called every frame, keep it cheap
@@ -73,6 +74,8 @@ export async function runApp(ctx, opts) {
   const out = io.stdout;
   const entry = opts.entry ?? process.argv[1];
   const screens = opts.screens;
+  let digit = 0;
+  const shortcuts = screens.map(s => s.shortcut ?? String(++digit % 10));
   let active = Math.max(0, screens.findIndex((s) => s.id === opts.tab));
   /** @type {Record<string, Record<string, any>>} */
   const uis = Object.fromEntries(screens.map((s) => [s.id, {}]));
@@ -177,7 +180,7 @@ export async function runApp(ctx, opts) {
     }
     // one row, whatever the width: a wrapped tab bar pushed every row down. Tabs left of the active
     // one give way first, so the active tab stays in view; then the rest is cut.
-    const tab = (/** @type {Screen} */ s, /** @type {number} */ i) => (i === active ? c('7', ` ${(i + 1) % 10} ${s.title} `) : c('2', ` ${(i + 1) % 10} ${s.title} `));
+    const tab = (/** @type {Screen} */ s, /** @type {number} */ i) => c(i === active ? '7' : '2', ` ${shortcuts[i]} ${s.title} `);
     let from = 0;
     const bar = () => `${c('1', ' wololo ')} ${from ? c('2', '‹') : ''}${screens.slice(from).map((s, i) => tab(s, from + i)).join('')}`;
     while (from < active && width(bar()) > w) from++;
@@ -207,7 +210,8 @@ export async function runApp(ctx, opts) {
     } else if (confirming) {
       body = overlay(body, box('Confirm', [confirming.text, '', `${c('7', ' y ')} yes   ${c('7', ' n ')} no`], pw, c), w);
     } else if (help) {
-      const keys = [...(data ? screen.keys(data, ui) : []), ...GLOBAL.slice(1), { key: '1-9, 0', label: 'jump to tab' }];
+      const keys = [...(data ? screen.keys(data, ui) : []), ...GLOBAL.slice(1), { key: '1-9, 0', label: 'jump to tab' },
+        ...screens.filter(s => s.shortcut).map(s => ({ key: s.shortcut ?? '', label: s.title }))];
       body = overlay(body, box(`Help · ${screen.title}`, [...keys.map((k) => `${pad(k.key, 10)} ${k.label}`), '', c('2', 'esc close')], Math.min(pw, 60), c), w);
     }
     const status = busy ? c('33', ` ⟳ ${busy}…`) : message ? ` ${message}` : '';
@@ -260,7 +264,7 @@ export async function runApp(ctx, opts) {
     if (key === '?') help = true;
     else if (key === 'tab') active = (active + 1) % screens.length;
     else if (key === 'backtab') active = (active + screens.length - 1) % screens.length;
-    else if (/^[0-9]$/.test(key) && (Number(key) || 10) <= screens.length) active = (Number(key) || 10) - 1;
+    else if (shortcuts.includes(key)) active = shortcuts.indexOf(key);
     else {
       const screen = screens[active];
       const ui = uis[screen.id];

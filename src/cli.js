@@ -127,6 +127,10 @@ export async function main(argv, io) {
     out(usage(cmd));
     return 0;
   }
+  if (io.env.WOLOLO_HILLCLIMB_AGENT && ['verify', 'gate', 'hillclimb', 'autopilot'].includes(cmd.name)) {
+    io.stderr.write('The hillclimb parent owns verification. Run focused tests and direct product checks only.\n');
+    return 2;
+  }
 
   /** @type {import('./core/types.js').Ctx} */
   let ctx;

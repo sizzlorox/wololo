@@ -71,6 +71,7 @@ export function commandsScreen(all) {
       /** @type {import('../../../core/types.js').Command | undefined} */
       const cmd = d.cmd;
       if (key !== 'enter' || !cmd) return;
+      if (cmd.name === 'hillclimb') return app.go('hillclimb');
       const fields = [
         ...(cmd.args ?? []).map((a) => ({ name: `arg:${a.name}`, label: a.name, hint: a.description, required: a.required })),
         ...Object.entries(cmd.options ?? {}).map(([k, o]) => ({ name: k, label: `--${kebab(k)} (${o.type})`, hint: `${o.description}${o.default !== undefined ? ` [${JSON.stringify(o.default)}]` : ''}${o.type === 'boolean' ? ' · y/n' : ''}` })),

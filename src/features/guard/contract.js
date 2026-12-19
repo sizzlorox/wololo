@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { createHash } from 'node:crypto';
+import { PROBE, SUITE } from '../verify/measurements.js';
 import { git, gitOut } from '../../core/git.js';
 import { listRepos, parseBase, repoDir } from '../../core/repos.js';
 import { CONFIG_FILE, WOLOLO_DIR } from '../../core/state.js';
@@ -138,8 +139,10 @@ export function contractOf(ctx, base) {
       for (const t of cmd.replace(/--(?:exclude|ignore)(?:[\s=]+("[^"]*"|'[^']*'|\S+))/g, ' ').split(/[\s"'=]+/)) if (/[\w-]\.[a-z]{1,5}$/i.test(t) && !/^https?:/.test(t)) addFile(s.cwd, t);
   }
   addFile(root, `${WOLOLO_DIR}/rubric.json`);
+  addFile(root, PROBE);
   for (const [dir, src] of sources) {
     for (const f of src.list()) {
+      if (f.startsWith(SUITE + '/') && f.endsWith('.json')) addFile(dir, f);
       if (f.includes('node_modules/') || f.startsWith(`${WOLOLO_DIR}/`)) continue;
       const name = f.split('/').pop() ?? '';
       if (RUNNER_CONFIGS.test(name)) addFile(dir, f);

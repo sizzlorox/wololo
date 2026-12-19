@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { verifyMeasurements } from './measurements.js';
 import { sh } from '../../core/exec.js';
 import { readJson, writeJson } from '../../core/files.js';
 import { isWorkspace, listRepos, repoDir } from '../../core/repos.js';
@@ -101,10 +102,13 @@ export async function runVerify(ctx, opts) {
     }
     if (!results.at(-1)?.ok && opts.bail) break;
   }
+  if ((!opts.fast && !opts.steps?.length || opts.steps?.includes('measurements')) && !(opts.bail && results.some(r => !r.ok))) {
+    results.push(...await verifyMeasurements(root));
+  }
   if (results.length) writeJson(timingsFile(root), { ...readJson(timingsFile(root), {}), ...Object.fromEntries(results.map((r) => [r.name, r.ms])) });
   const configured = every.length > 0;
   // a step gate with every check deferred is still a pass: the merge gate runs them
-  const ok = configured && (steps.length > 0 || deferred.length > 0) && results.every((r) => r.ok);
+  const ok = configured && (results.length > 0 || deferred.length > 0) && results.every((r) => r.ok);
   if (opts.record !== false) recordEvent(root, { type: 'verify', ok, fast: !!opts.fast, stage, failed: results.filter((r) => !r.ok).map((r) => r.name), ...(deferred.length ? { deferred: deferred.map((d) => d.name) } : {}) });
   return { ok, configured, results, deferred };
 }

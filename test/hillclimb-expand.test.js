@@ -1,0 +1,111 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { readEvents } from '../src/core/state.js';
+import { git, repo, scratch, setup, wololo } from './helpers/autopilot-fixture.js';
+import { expand, saturated } from '../src/features/autopilot/expand.js';
+import { measurement } from '../src/features/verify/measurements.js';
+import { compare, contractOf } from '../src/features/guard/contract.js';
+import { loadConfig } from '../src/core/config.js';
+
+function prepare(reject = false) {
+  writeFileSync(join(repo, 'answer'), 'A');
+  writeFileSync(join(repo, 'spec.txt'), 'Uppercase individual letters. Preserve punctuation.');
+  writeFileSync(join(repo, '.wololo/rubric.json'), JSON.stringify({criteria: reject ? [{id:'verified',type:'verify'}] : [
+    {id: 'errors', type: 'metric', run: 'node -p 0', min: 10, max: 0},
+  ]}));
+  writeFileSync(join(repo, '.wololo/probe.mjs'), `
+    import { readFileSync } from 'node:fs';
+    const supported = readFileSync('answer','utf8');
+    const inputs = JSON.parse(readFileSync(0,'utf8'));
+    console.log(JSON.stringify(inputs.map(s => supported.includes(s.toUpperCase()) ? s.toUpperCase() : s)));
+  `);
+  setup();
+  writeFileSync(join(scratch, 'agent.cjs'), String.raw`
+const fs = require('node:fs'), p = process.argv[2];
+const reject = ${reject};
+const answer = fs.readFileSync('answer','utf8');
+const next = answer === 'A' ? 'b' : 'c';
+if (p.startsWith('Expand')) {
+  console.log(JSON.stringify({id:'letter_'+next, source:'spec.txt:1', finding:'not uppercased', hypothesis:'support more letters',
+    cases:[{input:'!',expected:'!'},{input:next,expected:next.toUpperCase()}]}));
+} else if (p.startsWith('Validate')) {
+  if (p.includes('"expected":') || p.includes('not uppercased')) process.exit(7);
+  console.log(JSON.stringify({pass:true,outputs:['!',next.toUpperCase()],evidence:'spec.txt requires uppercase'}));
+} else if (p.startsWith('Implement')) {
+  if (reject && p.startsWith('Implement round 2')) fs.appendFileSync('.wololo/probe.mjs','// bypass');
+  fs.writeFileSync('answer', answer + next.toUpperCase());
+} else if (p.startsWith('Independently')) {
+  console.log(JSON.stringify({pass:!reject,evidence:reject ? 'regression on unsupported inputs' : 'manual examples'}));
+} else process.exit(9);
+`);
+}
+
+test('a saturated lower-is-better metric expands twice and ordinary verification enforces both gains', () => {
+  prepare();
+  const original = git(['rev-parse','HEAD']).stdout.trim();
+  const r = wololo(['hillclimb','--max','2','--json']);
+  assert.equal(r.code, 0, r.out + r.err);
+  const {branch, kept, values} = JSON.parse(r.out).data;
+  assert.equal(kept, 2, r.err);
+  assert.deepEqual(values, {errors:0, letter_b:2, letter_c:2});
+  assert.equal(git(['rev-parse','HEAD']).stdout.trim(), original);
+  assert.equal(git(['diff', original, branch, '--', '.wololo/rubric.json']).stdout, '');
+  const events = readEvents(repo,'hillclimb');
+  assert.deepEqual(events.map(e => e.target), ['letter_b','letter_c']);
+  const history = JSON.parse(wololo(['hillclimb','--history','--json']).out).data;
+  assert.deepEqual(history.baseline, {errors:0});
+  assert.equal(history.rounds[0].expansion.baseline.hits, 1);
+  assert.equal(history.rounds[1].expansion.review.pass, true);
+  assert.equal(events[1].samples.length, 6);
+  assert.equal(events[1].before.values.letter_c, 1);
+  assert.equal(git(['switch',branch]).status, 0);
+  assert.equal(wololo(['verify']).code, 0);
+  const file = join(repo,'.wololo/measurements/letter_b.json');
+  const ctx = { root: repo, cwd: repo, config: loadConfig(repo), hasConfig: true, readStdin: async () => '', env: {} };
+  const locked = contractOf(ctx);
+  const saved = readFileSync(file,'utf8');
+  writeFileSync(file,saved.replace('"B"', '"b"'));
+  assert.match(compare(locked, contractOf(ctx)).weakened.join(' '), /letter_b.json/);
+  writeFileSync(file,saved);
+  writeFileSync(join(repo,'answer'), 'AC');
+  const fail = wololo(['verify']);
+  assert.notEqual(fail.code, 0);
+  assert.match(fail.out + fail.err, /letter_b/);
+});
+
+test('expansion requires independent labels and a stable mix of working and failing examples', async () => {
+  prepare();
+  const spec = {id:'missing',source:'spec.txt:1',finding:'gap',hypothesis:'fix',cases:[
+    {input:'!',expected:'!'}, {input:'b',expected:'B'},
+  ]};
+  /** @param {typeof spec} proposed @param {string[]} outputs */
+  const propose = (proposed, outputs) => expand(repo, 'HEAD', [], [], async role =>
+    JSON.stringify(role === 'planner' ? proposed : {pass:true,outputs,evidence:'spec.txt:1'}), '');
+  await assert.rejects(propose(spec,['!','b']), /disagreed/);
+  await assert.rejects(propose({...spec,cases:[spec.cases[0],{input:'a',expected:'A'}]},['!','A']), /passing control/);
+  await assert.rejects(propose({...spec,cases:[spec.cases[1],{input:'c',expected:'C'}]},['B','C']), /passing control/);
+  assert.throws(() => measurement({...spec,id:'../overwrite'}));
+  assert.throws(() => measurement({...spec,cases:[spec.cases[0],spec.cases[0]]}));
+  assert.deepEqual(measurement({...spec,run:'exit 1'}), spec);
+  assert.equal(saturated([{id:'rate',type:'metric',max:2}], {rate:1}),false);
+  writeFileSync(join(repo,'.wololo/probe.mjs'), `
+    import {existsSync,writeFileSync} from 'node:fs';
+    const flip = existsSync('called');
+    writeFileSync('called','yes');
+    console.log(JSON.stringify(['!',flip?'q':'b']));
+  `);
+  await assert.rejects(propose(spec,['!','B']), /unstable/);
+});
+
+test('probe-only discovery never retains a rejected change or accepts an altered probe', () => {
+  prepare(true);
+  const r = wololo(['hillclimb','--max','2']);
+  assert.equal(r.code,1,r.err);
+  const events = readEvents(repo,'hillclimb');
+  assert.match(events[0].reason,/independent review rejected/);
+  assert.match(events[1].reason,/changed verification policy/);
+  assert.equal(git(['branch','--list','hillclimb/*']).stdout,'');
+  assert.equal(git(['status','--porcelain']).stdout,'');
+});

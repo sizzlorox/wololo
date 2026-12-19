@@ -1,0 +1,68 @@
+import { join } from 'node:path';
+import { lstatSync } from 'node:fs';
+import { writeJson } from '../../core/files.js';
+import { measurement, observe, PROBE, SUITE } from '../verify/measurements.js';
+import { researchSource } from './evidence.js';
+
+/** @typedef {import('../verify/measurements.js').Measurement} Measurement */
+/** @typedef {import('../score/command.js').Criterion} Criterion */
+
+/** @param {Criterion[]} metrics @param {Record<string,number>} values */
+export function saturated(metrics, values) {
+  return metrics.every(({id, min = 0, max = 1}) => (values[id] - min) / (max - min) >= 1);
+}
+
+/** @param {Measurement} spec @returns {Criterion} */
+export function criterion(spec) {
+  return { type: 'metric', id: spec.id, min: 0, max: spec.cases.length, question: spec.finding };
+}
+
+/**
+ * The independent reviewer gets only the inputs. The parent compares both sets of labels
+ * and demands reproducible examples of a gap and of working behavior before any edits.
+ * @param {string} root @param {string} base @param {Measurement[]} saved @param {Criterion[]} criteria
+ * @param {(role: string, prompt: string) => Promise<string>} ask
+ * @param {string} feedback
+ */
+export async function expand(root, base, saved, criteria, ask, feedback) {
+  const spec = measurement(JSON.parse(await ask('planner', [
+    `Expand measurement coverage. Read ${PROBE} for the input and output contract. Research a user-visible gap beyond ${criteria.map(c => c.id).join(', ')}.`,
+    'No edits. Cite a real repo-relative file:line supporting intended behavior. Supply 2–8 distinct inputs for one workflow, with a failing example and a passing control. No scripts, commands or secrets.',
+    'Use a new failing input. Existing controls may be reused unchanged. Explain the expected behavior, the failure and a falsifiable fix.',
+    feedback,
+    'Return only JSON {"id":"lowercase_id","source":"file:line","finding":"...","hypothesis":"...","cases":[{"input":"...","expected":"..."}]}.',
+  ].join('\n'))));
+  if (criteria.some(c => c.id.toLowerCase() === spec.id)) throw new Error('duplicate measurement id');
+  if (/^https?:/i.test(spec.source) || !researchSource(root, base, spec.source)) throw new Error('invalid measurement citation');
+  const previous = new Map(saved.flatMap(s => s.cases.map(c => [c.input, c.expected])));
+  if (spec.cases.some(c => previous.has(c.input) && previous.get(c.input) !== c.expected)) throw new Error('conflicting expectation');
+  if (spec.cases.every(c => previous.has(c.input))) throw new Error('repeated measurement inputs');
+  const review = JSON.parse(await ask('verifier', [
+    `Validate these inputs against the product contract independently. Read ${PROBE} and the docs and tests. No edits. Predict intended outputs in input order, not current behavior.`,
+    'Reject ambiguous, trivial, unsafe or irrelevant cases. Cite evidence for your predictions.',
+    JSON.stringify(spec.cases.map(c => c.input)),
+    'Return only JSON {"pass":true,"outputs":["..."],"evidence":"..."}',
+  ].join('\n')));
+  if (review?.pass !== true || typeof review.evidence !== 'string' || !review.evidence.trim()
+    || JSON.stringify(review.outputs) !== JSON.stringify(spec.cases.map(c => c.expected))) {
+    throw new Error('independent measurement review disagreed: ' + String(review?.evidence ?? 'no evidence'));
+  }
+  const [first] = await observe(root, [spec]);
+  const [second] = await observe(root, [spec]);
+  if (JSON.stringify(first.actual) !== JSON.stringify(second.actual)) throw new Error('unstable measurement baseline');
+  if (!first.hits || first.hits === first.total) throw new Error('need both a reproducible gap and a passing control');
+  return { spec, review, baseline: first };
+}
+
+/** Write only validated data, after rejecting all agent edits to the verification policy.
+ * @param {string} root @param {Measurement} spec */
+export function saveMeasurement(root, spec) {
+  const folder = join(root, SUITE);
+  const dir = lstatSync(folder, { throwIfNoEntry: false });
+  const name = SUITE + '/' + spec.id + '.json';
+  if (!lstatSync(join(root, '.wololo')).isDirectory() || (dir && !dir.isDirectory()) || lstatSync(join(root, name), {throwIfNoEntry:false})) {
+    throw new Error('unsafe measurement destination');
+  }
+  writeJson(join(root, name), spec);
+  return name;
+}

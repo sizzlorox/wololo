@@ -23,6 +23,7 @@ import { count, setStatus, startStatus } from './status.js';
 import { VERSION } from '../../core/version.js';
 import { plan } from './plan.js';
 import { measureCommand } from './measure.js';
+import { hillclimbCommand } from './hillclimb.js';
 import { runSync } from '../sync/command.js';
 import { leanLeavesOut } from '../../core/mcp-servers.js';
 import { runWorker } from './worker.js';
@@ -172,4 +173,5 @@ export const commands = [
     },
   },
   measureCommand,
+  hillclimbCommand,
 ];
