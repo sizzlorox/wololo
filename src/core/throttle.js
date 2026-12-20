@@ -2,6 +2,7 @@ import { availableParallelism, constants, setPriority } from 'node:os';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn, spawnSync } from './proc.js';
+import { memoryKills, runTree } from './run-tree.js';
 
 /**
  * The core-set mask for `cpus` cores (default: a sixth of the machine), at least 1, at most all.
@@ -43,47 +44,61 @@ const BROWSER_NAMES = 'chrome|chromium|msedge|brave|opera|vivaldi|headless';
  * to `log`: a leaking browser grew without bound twice in a day in v-sim-v2 (5.5 GB at +67 MB/s in a
  * gate's own check; 9 GB in a bench script an agent ran) until a person noticed.
  * @param {number} pid @param {number | undefined} cpus @param {string[]} dirs
- * @param {{ maxMB?: number, log?: string }} [limit]
+ * @param {{ maxMB?: number, minFreeMB?: number, log?: string }} [limit]  minFreeMB: below this much free memory the run's biggest process is killed
  */
 export function enforce(pid, cpus, dirs, limit = {}) {
   if (process.platform !== 'win32') return;
   const n = cpus ?? (Number(process.env.WOLOLO_CPUS) || Math.log2(cpuMask(undefined) + 1));
   const mask = 2 ** n - 1;
-  const quoted = dirs.map((d) => `'${d.replace(/\\/g, '/').toLowerCase().replace(/'/g, "''")}'`).join(',');
+  const snap = snapshot();
+  if (!snap) return;
+  const { ours, killable } = runTree(snap.table, pid, dirs, mask);
+  const kill = limit.log ? memoryKills(snap.table, killable, snap.freeMB, limit) : [];
+  const lines = [];
+  for (const p of kill) {
+    const entry = JSON.stringify({ at: new Date().toISOString(), pid: p.pid, name: p.name, mb: p.mb, limitMB: limit.maxMB, freeMB: snap.freeMB, command: p.command.slice(0, 300) });
+    lines.push(`taskkill /PID ${p.pid} /T /F | Out-Null; Add-Content -LiteralPath '${String(limit.log).replace(/'/g, "''")}' -Value '${entry.replace(/'/g, "''")}'`);
+  }
+  // only tighten: a process already held to fewer cores (a test, a person's own choice) is left alone.
+  // A browser only gets lowered priority: changing a running Chromium's core set made it leak (~70 MB/s,
+  // 35 GB in one v-sim-v2 app check, until the machine ran out of memory).
+  const killed = new Set(kill.map((p) => p.pid));
+  const cap = [...ours].filter((id) => !killed.has(id));
+  if (cap.length)
+    lines.push(`foreach ($i in @(${cap.join(',')})) { try { $g = Get-Process -Id $i -ErrorAction Stop; if ($g.ProcessName -match '${BROWSER_NAMES}') { if ($g.PriorityClass -notin 'BelowNormal','Idle') { $g.PriorityClass = 'BelowNormal' } } elseif (($g.ProcessorAffinity.ToInt64() -bor ${mask}) -ne ${mask}) { $g.ProcessorAffinity = [IntPtr]${mask}; $g.PriorityClass = 'BelowNormal' } } catch {} }`);
+  if (lines.length) spawnSync('powershell', ['-NoProfile', '-Command', lines.join('\n')], { stdio: 'ignore' });
+}
+
+/**
+ * The process table and free memory, in one PowerShell call (Windows).
+ * @returns {{ table: import('./run-tree.js').Proc[], freeMB: number } | undefined}
+ */
+function snapshot() {
   const script = [
-    '$all = Get-CimInstance Win32_Process; $kids = @{}',
-    'foreach ($p in $all) { $k = [int]$p.ParentProcessId; if (-not $kids[$k]) { $kids[$k] = @() }; $kids[$k] += [int]$p.ProcessId }',
-    // Follow our tree and worktrees. Only use the inherited cap as a hint for
-    // orphans left by Git Bash. Other live runs can share the same cap.
-    '$live = @{}; foreach ($p in $all) { $live[[int]$p.ProcessId] = $true }',
-    `$q = @(${pid}); foreach ($p in $all) { if ($live[[int]$p.ParentProcessId]) { continue }; try { $g = Get-Process -Id $p.ProcessId -ErrorAction Stop; if ($g.ProcessorAffinity.ToInt64() -eq ${mask} -and $g.PriorityClass -in 'BelowNormal','Idle') { $q += $g.Id } } catch {} }`,
-    `$dirs = @(${quoted}); foreach ($p in $all) { $c = "$($p.CommandLine)".Replace('\\', '/').ToLower(); foreach ($d in $dirs) { if ($d -and $c.Contains($d)) { $q += [int]$p.ProcessId } } }`,
-    '$ids = @(); while ($q.Count) { $x = $q[0]; $q = @($q | Select-Object -Skip 1); if ($ids -contains $x) { continue }; $ids += $x; if ($kids[$x]) { $q += $kids[$x] } }',
-    // only tighten: a process already held to fewer cores (a test, a person's own choice) is left alone.
-    // A browser only gets lowered priority: changing a running Chromium's core set made it leak (~70 MB/s,
-    // 35 GB in one v-sim-v2 app check, until the machine ran out of memory).
-    ...(limit.maxMB && limit.log
-      ? [
-          `foreach ($i in ($ids | Select-Object -Unique)) { if ($i -eq ${pid}) { continue }; try { $g = Get-Process -Id $i -ErrorAction Stop; if ($g.WorkingSet64 -gt ${Math.round(limit.maxMB)}MB) { $c = "$(($all | Where-Object ProcessId -eq $i).CommandLine)"; taskkill /PID $i /T /F | Out-Null; Add-Content -LiteralPath '${limit.log.replace(/'/g, "''")}' -Value (@{ at = (Get-Date).ToString('o'); pid = $i; name = $g.ProcessName; mb = [int]($g.WorkingSet64 / 1MB); limitMB = ${Math.round(limit.maxMB)}; command = $c.Substring(0, [Math]::Min(300, $c.Length)) } | ConvertTo-Json -Compress) } } catch {} }`,
-        ]
-      : []),
-    `foreach ($i in ($ids | Select-Object -Unique)) { if ($i -eq ${pid}) { continue }; try { $g = Get-Process -Id $i -ErrorAction Stop; if ($g.ProcessName -match '${BROWSER_NAMES}') { if ($g.PriorityClass -notin 'BelowNormal','Idle') { $g.PriorityClass = 'BelowNormal' } } elseif (($g.ProcessorAffinity.ToInt64() -bor ${mask}) -ne ${mask}) { $g.ProcessorAffinity = [IntPtr]${mask}; $g.PriorityClass = 'BelowNormal' } } catch {} }`,
+    '$out = foreach ($p in Get-CimInstance Win32_Process) { $a = 0; $low = $false; try { $g = Get-Process -Id $p.ProcessId -ErrorAction Stop; $a = $g.ProcessorAffinity.ToInt64(); $low = $g.PriorityClass -in \'BelowNormal\',\'Idle\' } catch {}',
+    '  [pscustomobject]@{ pid = [int]$p.ProcessId; ppid = [int]$p.ParentProcessId; created = $(if ($p.CreationDate) { [long]($p.CreationDate.ToUniversalTime() - [datetime]\'1970-01-01\').TotalMilliseconds } else { 0 }); name = "$($p.Name)"; command = "$($p.CommandLine)"; affinity = $a; low = $low; mb = [int]($p.WorkingSetSize / 1MB) } }',
+    '@{ freeMB = [int]((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1KB); table = @($out) } | ConvertTo-Json -Compress -Depth 3',
   ].join('\n');
-  spawnSync('powershell', ['-NoProfile', '-Command', script], { stdio: 'ignore' });
+  const r = spawnSync('powershell', ['-NoProfile', '-Command', script], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  try {
+    return JSON.parse(String(r.stdout).trim());
+  } catch {
+    return undefined;
+  }
 }
 
 /**
  * Start the cap keeper (keeper.js) for the run `pid`: it re-applies the cap every `ms` from its own
  * process and exits when the run is gone. Windows only (elsewhere children keep the inherited set).
  * @param {number} pid @param {number | undefined} cpus @param {string[]} dirs @param {number} [ms]
- * @param {{ maxMB?: number, log?: string }} [limit]  memory ceiling per process (see enforce)
+ * @param {{ maxMB?: number, minFreeMB?: number, log?: string }} [limit]  memory ceilings (see enforce)
  */
 export function startKeeper(pid, cpus, dirs, ms = 10_000, limit = {}) {
   const n = cpus ?? (Number(process.env.WOLOLO_CPUS) || undefined);
   const file = fileURLToPath(new URL('./keeper.js', import.meta.url));
   // not in the run's folder: it outlives the run by up to `ms`, and a folder a process sits in cannot be
   // deleted on Windows (a bench run's temp folder failed with EPERM); a deleted one breaks its spawns
-  const env = { ...process.env, ...(limit.maxMB ? { WOLOLO_KEEPER_MAX_MB: String(limit.maxMB) } : {}), ...(limit.log ? { WOLOLO_KEEPER_LOG: limit.log } : {}) };
+  const env = { ...process.env, ...(limit.maxMB ? { WOLOLO_KEEPER_MAX_MB: String(limit.maxMB) } : {}), ...(limit.minFreeMB ? { WOLOLO_KEEPER_MIN_FREE_MB: String(limit.minFreeMB) } : {}), ...(limit.log ? { WOLOLO_KEEPER_LOG: limit.log } : {}) };
   const child = spawn(process.execPath, [file, String(pid), String(n ?? ''), String(ms), ...dirs], { stdio: 'ignore', detached: true, cwd: dirname(file), env });
   child.unref();
   return child;

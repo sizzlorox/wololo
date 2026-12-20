@@ -15,7 +15,7 @@ const alive = () => {
 const tick = () => {
   if (!alive()) process.exit(0);
   // and a memory ceiling per process (startKeeper passes it): a leak dies, not the person's machine
-  enforce(Number(pid), Number(cpus) || undefined, dirs, { maxMB: Number(process.env.WOLOLO_KEEPER_MAX_MB) || undefined, log: process.env.WOLOLO_KEEPER_LOG });
+  enforce(Number(pid), Number(cpus) || undefined, dirs, { maxMB: Number(process.env.WOLOLO_KEEPER_MAX_MB) || undefined, minFreeMB: Number(process.env.WOLOLO_KEEPER_MIN_FREE_MB) || undefined, log: process.env.WOLOLO_KEEPER_LOG });
 };
 tick();
 setInterval(tick, Number(ms) || 10_000);
