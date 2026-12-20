@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { memoryKills, runTree } from '../src/core/run-tree.js';
+import { leftovers, memoryKills, runTree } from '../src/core/run-tree.js';
 
 // v-sim-v2, 2026-12-17: the keeper's memory ceiling killed the person's World of Warcraft three times.
 // WoW was older than the run, but Windows kept its dead launcher's ID as its parent, and once that ID
@@ -48,6 +48,21 @@ test('processes running from the run\'s worktrees, and their children, are the r
   const r = runTree(table, 100, ['D:/workspace/.app-wololo-worktrees'], MASK);
   assert.deepEqual([...r.killable].sort(), [700, 701]);
   assert.ok(!r.ours.has(702), 'an older process listing it as parent is not its child');
+});
+
+test('once the run is gone, what it left running is found: seen before, or running from its worktrees', () => {
+  // v-sim-v2, 2026-12-20: the stopped run's balance sim and gate kept running with their parents dead
+  const table = [
+    proc({ pid: 200, ppid: 1, created: 1200, command: 'sh wololo gate' }), // seen while the run lived
+    proc({ pid: 300, ppid: 1, created: 5000, command: 'Wow.exe' }), // a reused ID: seen 300 started at 1300
+    proc({ pid: 400, ppid: 1, created: 1400, command: 'node D:/workspace/.app-wololo-worktrees/step-115/node_modules/.bin/tsx balance.ts' }),
+    proc({ pid: 401, ppid: 400, created: 1450, command: 'node --require tsx' }),
+    proc({ pid: 500, ppid: 1, created: 1100, command: 'node keeper.js' }), // the keeper itself
+    proc({ pid: 600, ppid: 1, created: 1600, command: 'Discord.exe' }),
+  ];
+  const seen = new Map([[200, 1200], [300, 1300], [500, 1100]]);
+  const left = leftovers(table, seen, ['D:/workspace/.app-wololo-worktrees'], 500).map((p) => p.pid).sort();
+  assert.deepEqual(left, [200, 400, 401], 'the gate and the sim; never a reused ID, the keeper or the person\'s apps');
 });
 
 test("memory kills: only the run's own processes, past the ceiling, or its biggest when the machine runs low", () => {

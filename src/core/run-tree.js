@@ -50,6 +50,18 @@ export function runTree(table, pid, dirs, mask) {
 }
 
 /**
+ * What the run left behind once it is gone: every process seen as the run's in an earlier snapshot that
+ * is still alive (same ID and start time, so a reused ID is not the run's), plus what runs from its
+ * worktrees. v-sim-v2, 2026-12-20: stopping the run left a 1.3 GB balance sim, a gate and esbuild running.
+ * @param {Proc[]} table @param {Map<number, number>} seen pid -> start time @param {string[]} dirs @param {number} self never this one (the keeper)
+ * @returns {Proc[]}
+ */
+export function leftovers(table, seen, dirs, self) {
+  const fromDirs = runTree(table, -1, dirs, -1).killable;
+  return table.filter((p) => p.pid !== self && (seen.get(p.pid) === p.created || fromDirs.has(p.pid)));
+}
+
+/**
  * Which of the run's processes to kill for memory: any past `maxMB`; and when the machine is below
  * `minFreeMB` free with none past it, the run's biggest (a PC hung with nothing in its logs).
  * @param {Proc[]} table @param {Set<number>} killable @param {number} freeMB

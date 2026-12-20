@@ -2,7 +2,7 @@ import { availableParallelism, constants, setPriority } from 'node:os';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn, spawnSync } from './proc.js';
-import { memoryKills, runTree } from './run-tree.js';
+import { leftovers, memoryKills, runTree } from './run-tree.js';
 
 /**
  * The core-set mask for `cpus` cores (default: a sixth of the machine), at least 1, at most all.
@@ -45,20 +45,17 @@ const BROWSER_NAMES = 'chrome|chromium|msedge|brave|opera|vivaldi|headless';
  * gate's own check; 9 GB in a bench script an agent ran) until a person noticed.
  * @param {number} pid @param {number | undefined} cpus @param {string[]} dirs
  * @param {{ maxMB?: number, minFreeMB?: number, log?: string }} [limit]  minFreeMB: below this much free memory the run's biggest process is killed
+ * @returns {import('./run-tree.js').Proc[]} the run's processes still alive (for sweep once the run ends)
  */
 export function enforce(pid, cpus, dirs, limit = {}) {
-  if (process.platform !== 'win32') return;
+  if (process.platform !== 'win32') return [];
   const n = cpus ?? (Number(process.env.WOLOLO_CPUS) || Math.log2(cpuMask(undefined) + 1));
   const mask = 2 ** n - 1;
   const snap = snapshot();
-  if (!snap) return;
+  if (!snap) return [];
   const { ours, killable } = runTree(snap.table, pid, dirs, mask);
   const kill = limit.log ? memoryKills(snap.table, killable, snap.freeMB, limit) : [];
-  const lines = [];
-  for (const p of kill) {
-    const entry = JSON.stringify({ at: new Date().toISOString(), pid: p.pid, name: p.name, mb: p.mb, limitMB: limit.maxMB, freeMB: snap.freeMB, command: p.command.slice(0, 300) });
-    lines.push(`taskkill /PID ${p.pid} /T /F | Out-Null; Add-Content -LiteralPath '${String(limit.log).replace(/'/g, "''")}' -Value '${entry.replace(/'/g, "''")}'`);
-  }
+  const lines = kill.map((p) => killLine(p, limit.log, { limitMB: limit.maxMB, freeMB: snap.freeMB }));
   // only tighten: a process already held to fewer cores (a test, a person's own choice) is left alone.
   // A browser only gets lowered priority: changing a running Chromium's core set made it leak (~70 MB/s,
   // 35 GB in one v-sim-v2 app check, until the machine ran out of memory).
@@ -67,6 +64,29 @@ export function enforce(pid, cpus, dirs, limit = {}) {
   if (cap.length)
     lines.push(`foreach ($i in @(${cap.join(',')})) { try { $g = Get-Process -Id $i -ErrorAction Stop; if ($g.ProcessName -match '${BROWSER_NAMES}') { if ($g.PriorityClass -notin 'BelowNormal','Idle') { $g.PriorityClass = 'BelowNormal' } } elseif (($g.ProcessorAffinity.ToInt64() -bor ${mask}) -ne ${mask}) { $g.ProcessorAffinity = [IntPtr]${mask}; $g.PriorityClass = 'BelowNormal' } } catch {} }`);
   if (lines.length) spawnSync('powershell', ['-NoProfile', '-Command', lines.join('\n')], { stdio: 'ignore' });
+  return snap.table.filter((p) => killable.has(p.pid) && !killed.has(p.pid));
+}
+
+/**
+ * Kill what a finished run left running (see leftovers) and log each as a JSON line to `log`.
+ * @param {Map<number, number>} seen pid -> start time of every process seen as the run's @param {string[]} dirs @param {string} [log]
+ * @returns {import('./run-tree.js').Proc[]} what was killed
+ */
+export function sweep(seen, dirs, log) {
+  if (process.platform !== 'win32') return [];
+  const snap = snapshot();
+  if (!snap) return [];
+  const left = leftovers(snap.table, seen, dirs, process.pid);
+  if (left.length) spawnSync('powershell', ['-NoProfile', '-Command', left.map((p) => killLine(p, log, { reason: 'run ended' })).join('\n')], { stdio: 'ignore' });
+  return left;
+}
+
+/** taskkill for one process and what it started, plus its log line when there is a log. @param {import('./run-tree.js').Proc} p @param {string | undefined} log @param {object} why */
+function killLine(p, log, why) {
+  const kill = `taskkill /PID ${p.pid} /T /F 2>$null | Out-Null`;
+  if (!log) return kill;
+  const entry = JSON.stringify({ at: new Date().toISOString(), pid: p.pid, name: p.name, mb: p.mb, ...why, command: p.command.slice(0, 300) });
+  return `${kill}; Add-Content -LiteralPath '${String(log).replace(/'/g, "''")}' -Value '${entry.replace(/'/g, "''")}'`;
 }
 
 /**
