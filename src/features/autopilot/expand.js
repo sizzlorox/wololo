@@ -82,16 +82,19 @@ export async function expand(root, base, saved, criteria, ask, feedback, retry) 
     'No edits. Cite a real repo-relative file:line supporting intended behavior. Supply 2–8 distinct inputs for one workflow, with a failing example and a passing control. No scripts, commands or secrets.',
     'Use a new failing input. Existing controls may be reused unchanged. Explain the expected behavior, the failure and a falsifiable fix.',
     feedback,
+    'Prefer an uncovered product surface. For a text response you may design a new probe by adding "probe":{"view":"one supported input"} to the JSON. Each case input then means a literal case-sensitive substring of that response. Expected is present or absent. Include a working positive, a working negative and a failing example. Check meaningful user behavior, never incidental phrasing.',
+    'Text views already covered: ' + JSON.stringify(saved.flatMap(s => s.probe ? [s.probe.view] : [])),
     'Return only JSON {"id":"lowercase_id","source":"file:line","finding":"...","hypothesis":"...","cases":[{"input":"...","expected":"..."}]}.',
   ].join('\n'))));
   if (criteria.some(c => c.id.toLowerCase() === spec.id)) throw new Error('duplicate measurement id');
   if (/^https?:/i.test(spec.source) || !researchSource(root, base, spec.source)) throw new Error('invalid measurement citation');
-  const previous = new Map(saved.flatMap(s => s.cases.map(c => [c.input, c.expected])));
+  const previous = new Map(saved.filter(s => s.probe?.view === spec.probe?.view).flatMap(s => s.cases.map(c => [c.input, c.expected])));
   if (spec.cases.some(c => previous.has(c.input) && previous.get(c.input) !== c.expected)) throw new Error('conflicting expectation');
   if (spec.cases.every(c => previous.has(c.input))) throw new Error('repeated measurement inputs');
   const review = JSON.parse(await ask('verifier', [
     `Validate these inputs against the product contract independently. Read ${PROBE} and the docs and tests. No edits. Predict intended outputs in input order, not current behavior.`,
     'Reject ambiguous, trivial, unsafe or irrelevant cases. Cite evidence for your predictions.',
+    ...(spec.probe ? ['For ' + JSON.stringify(spec.probe) + ' predict present or absent for each literal case-sensitive substring of the response.'] : []),
     JSON.stringify(spec.cases.map(c => c.input)),
     'Return only JSON {"pass":true,"outputs":["..."],"evidence":"..."}',
   ].join('\n')));
@@ -103,6 +106,9 @@ export async function expand(root, base, saved, criteria, ask, feedback, retry) 
   const [second] = await observe(root, [spec]);
   if (JSON.stringify(first.actual) !== JSON.stringify(second.actual)) throw new Error('unstable measurement baseline');
   if (!first.hits || first.hits === first.total) throw new Error('need both a reproducible gap and a passing control');
+  if (spec.probe && new Set(first.actual.filter((value, i) => value === spec.cases[i].expected)).size !== 2) {
+    throw new Error('text probe needs working positive and negative controls');
+  }
   return { spec, review, baseline: first };
 }
 

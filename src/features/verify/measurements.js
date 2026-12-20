@@ -4,7 +4,7 @@ import { run } from '../../core/exec.js';
 import { readJson } from '../../core/files.js';
 
 /** @typedef {{input: string, expected: string}} Example */
-/** @typedef {{id: string, source: string, finding: string, hypothesis: string, cases: Example[]}} Measurement */
+/** @typedef {{id: string, source: string, finding: string, hypothesis: string, cases: Example[], probe?: {view:string}}} Measurement */
 export const PROBE = '.wololo/probe.mjs';
 export const SUITE = '.wololo/measurements';
 
@@ -14,7 +14,7 @@ const text = s => typeof s === 'string' && s.length <= 1000 && s.trim().length >
 /** Only data crosses from the researcher to the project-owned probe.
  * @param {any} raw @returns {Measurement} */
 export function measurement(raw) {
-  const { id, source, finding, hypothesis, cases } = raw ?? {};
+  const { id, source, finding, hypothesis, cases, probe } = raw ?? {};
   if (!text(id) || !/^[a-z][a-z0-9_-]{0,47}$/.test(id) || ![source, finding, hypothesis].every(text)
     || !Array.isArray(cases) || cases.length < 2 || cases.length > 8) throw new Error('invalid measurement proposal');
   const inputs = new Set();
@@ -23,7 +23,11 @@ export function measurement(raw) {
     inputs.add(c.input);
     return { input: c.input, expected: c.expected };
   });
-  return { id, source, finding, hypothesis, cases: examples };
+  const spec = { id, source, finding, hypothesis, cases: examples };
+  if (probe === undefined) return spec;
+  if (!text(probe?.view) || Object.keys(probe).length !== 1 || cases.length < 3
+    || !examples.every(c => ['present','absent'].includes(c.expected))) throw new Error('invalid text probe');
+  return { ...spec, probe: {view:probe.view} };
 }
 
 /** @param {string} root */
@@ -44,7 +48,7 @@ export function measurements(root) {
 export async function observe(root, specs) {
   if (!specs.length) return [];
   if (!lstatSync(join(root, PROBE)).isFile()) throw new Error('missing regular probe.mjs');
-  const inputs = specs.flatMap(s => s.cases.map(c => c.input));
+  const inputs = specs.flatMap(s => s.probe ? [s.probe.view] : s.cases.map(c => c.input));
   const r = await run([process.execPath, PROBE], { cwd: root, timeoutMs: 30000, input: JSON.stringify(inputs) });
   if (r.code !== 0 || r.timedOut) throw new Error(`measurement probe failed: ${r.stderr.slice(-300)}`);
   const outputs = JSON.parse(r.stdout);
@@ -53,7 +57,8 @@ export async function observe(root, specs) {
   }
   let i = 0;
   return specs.map(spec => {
-    const actual = spec.cases.map(() => outputs[i++]);
+    const view = spec.probe ? outputs[i++] : undefined;
+    const actual = spec.cases.map(c => view === undefined ? outputs[i++] : view.includes(c.input) ? 'present' : 'absent');
     const hits = spec.cases.filter((c, index) => c.expected === actual[index]).length;
     return { id: spec.id, actual, hits, total: actual.length };
   });

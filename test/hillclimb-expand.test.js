@@ -19,7 +19,7 @@ function prepare(reject = false, rotate = false) {
     import { readFileSync } from 'node:fs';
     const supported = readFileSync('answer','utf8');
     const inputs = JSON.parse(readFileSync(0,'utf8'));
-    console.log(JSON.stringify(inputs.map(s => supported.includes(s.toUpperCase()) ? s.toUpperCase() : s)));
+    console.log(JSON.stringify(inputs.map(s => s === 'letters' ? supported : supported.includes(s.toUpperCase()) ? s.toUpperCase() : s)));
   `);
   setup();
   writeFileSync(join(scratch, 'agent.cjs'), String.raw`
@@ -76,6 +76,57 @@ test('a saturated lower-is-better metric expands twice and ordinary verification
   const fail = wololo(['verify']);
   assert.notEqual(fail.code, 0);
   assert.match(fail.out + fail.err, /letter_b/);
+});
+
+test('autonomous text probe persists on the winning branch and fails verification on regression', () => {
+  prepare();
+  writeFileSync(join(scratch, 'agent.cjs'), String.raw`
+    const fs = require('node:fs'), p = process.argv[2];
+    if (p.startsWith('Expand') && p.includes('"probe"')) {
+      console.log(JSON.stringify({id:'alphabet',source:'spec.txt:1',finding:'missing uppercase B',hypothesis:'support B',
+        probe:{view:'letters'}, cases:[{input:'A',expected:'present'},{input:'B',expected:'present'},{input:'b',expected:'absent'}]}));
+    } else if (p.startsWith('Validate') && !p.includes('"expected"')) {
+      console.log(JSON.stringify({pass:true,outputs:['present','present','absent'],evidence:'spec.txt:1'}));
+    } else if (p.startsWith('Implement')) fs.writeFileSync('answer','AB');
+    else if (p.startsWith('Independently')) console.log(JSON.stringify({pass:true,evidence:'uppercase only'}));
+    else process.exit(7);
+  `);
+  const r = wololo(['hillclimb','--max','1','--json']);
+  assert.equal(r.code, 0, r.err);
+  const {branch, kept} = JSON.parse(r.out).data;
+  assert.equal(kept, 1, r.err);
+  assert.equal(git(['switch',branch]).status, 0);
+  const path = join(repo,'.wololo/measurements/alphabet.json');
+  const saved = readFileSync(path,'utf8');
+  assert.deepEqual(JSON.parse(saved).probe, {view:'letters'});
+  assert.equal(wololo(['verify']).code, 0);
+  const ctx = { root: repo, cwd: repo, config: loadConfig(repo), hasConfig: true, readStdin: async () => '', env: {} };
+  const locked = contractOf(ctx);
+  writeFileSync(path, saved.replace('"letters"', '"AB"'));
+  assert.match(compare(locked, contractOf(ctx)).weakened.join(' '), /alphabet.json/);
+  writeFileSync(path, saved);
+  writeFileSync(join(repo,'answer'),'A');
+  const regression = wololo(['verify']);
+  assert.notEqual(regression.code, 0);
+  assert.match(regression.out + regression.err, /alphabet passed 2\/3/);
+});
+
+test('a planner can build a blind-reviewed text probe with working positive and negative controls', async () => {
+  prepare();
+  const spec = { id:'letters', source:'spec.txt:1', finding:'missing capital', hypothesis:'fix output',
+    probe:{view:'letters'}, cases:[{input:'A',expected:'present'},{input:'B',expected:'present'},{input:'z',expected:'absent'}] };
+  const result = await expand(repo, 'HEAD', [], [], async (role, prompt) => {
+    if (role === 'planner') return JSON.stringify(spec);
+    assert.ok(prompt.includes('"view":"letters"'));
+    assert.ok(!prompt.includes('"expected"'));
+    return JSON.stringify({pass:true,outputs:['present','present','absent'],evidence:'spec.txt:1'});
+  }, '');
+  assert.deepEqual(result.spec, spec);
+  assert.deepEqual(result.baseline.actual, ['present','absent','absent']);
+  const noNegative = {...spec,cases:[...spec.cases.slice(0,2),{input:'C',expected:'present'}]};
+  await assert.rejects(expand(repo,'HEAD',[],[],async role => JSON.stringify(role === 'planner'
+    ? noNegative : {pass:true,outputs:['present','present','present'],evidence:'spec.txt:1'}), ''), /negative controls/);
+  assert.throws(() => measurement({...spec,probe:{view:'ab',run:'exit 0'}}), /probe/);
 });
 
 test('expansion requires independent labels and a stable mix of working and failing examples', async () => {
