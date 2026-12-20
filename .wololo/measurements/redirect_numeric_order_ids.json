@@ -1,0 +1,32 @@
+{
+  "id": "redirect_numeric_order_ids",
+  "source": "src/features/verify/app/web.js:235",
+  "finding": "An ordinary numeric order ID containing 404 triggers a false error. Requesting that same order also masks a genuine redirect to a missing page. Both failures were reproduced.",
+  "hypothesis": "Exclude 404 occurrences embedded in longer decimal numbers when classifying both requested and landed paths. Preserve standalone 404 markers, static error pages and intentional error-page visits. All six cases should pass.",
+  "cases": [
+    {
+      "input": "redirect /orders/latest /orders/740421",
+      "expected": "ok"
+    },
+    {
+      "input": "redirect /orders/740421 /errors/not-found",
+      "expected": "error"
+    },
+    {
+      "input": "redirect /orders/latest /orders/740421/receipt",
+      "expected": "ok"
+    },
+    {
+      "input": "redirect /orders/latest /en/404-page",
+      "expected": "error"
+    },
+    {
+      "input": "redirect /orders/latest /404.html",
+      "expected": "error"
+    },
+    {
+      "input": "redirect /404 /errors/not-found",
+      "expected": "ok"
+    }
+  ]
+}

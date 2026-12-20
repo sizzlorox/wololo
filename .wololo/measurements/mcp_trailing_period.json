@@ -1,0 +1,28 @@
+{
+  "id": "mcp_trailing_period",
+  "source": "src/features/guard/tools.js:19",
+  "finding": "Sentence-ending periods become part of unquoted MCP server names. The probe returns figma. instead of figma and reports the same server twice when punctuation differs.",
+  "hypothesis": "Exclude sentence-ending periods from unquoted server names before deduplication while preserving internal dots. All five cases should then pass.",
+  "cases": [
+    {
+      "input": "mcp Use MCP server figma.",
+      "expected": "figma"
+    },
+    {
+      "input": "mcp Use MCP server figma",
+      "expected": "figma"
+    },
+    {
+      "input": "mcp Use MCP server design.v2.",
+      "expected": "design.v2"
+    },
+    {
+      "input": "mcp Use MCP server design.v2 for mockups.",
+      "expected": "design.v2"
+    },
+    {
+      "input": "mcp Use MCP server figma. Then use MCP server figma for review.",
+      "expected": "figma"
+    }
+  ]
+}

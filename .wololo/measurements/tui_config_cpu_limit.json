@@ -1,0 +1,23 @@
+{
+  "id": "tui_config_cpu_limit",
+  "source": "README.md:212",
+  "finding": "README.md:205 documents Config tab editing, including the CPU limit at line 212. The empty-project Config snapshot shows autopilot.workers but omits autopilot.cpus, preventing users from discovering and setting the shared CPU limit there.",
+  "hypothesis": "Include the schema-defined autopilot.cpus setting in Config rows when unset, showing its automatic default and retaining schema validation. The snapshot should expose both resource settings without advertising zero as a valid CPU limit, since schema/wololo.config.schema.json:82 requires at least one core.",
+  "cases": [
+    {
+      "input": "autopilot.cpus",
+      "expected": "present"
+    },
+    {
+      "input": "autopilot.workers",
+      "expected": "present"
+    },
+    {
+      "input": "autopilot.cpus = 0",
+      "expected": "absent"
+    }
+  ],
+  "probe": {
+    "view": "tui config"
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "id": "mcp_digit_leading_identifier",
+  "source": "src/features/guard/tools.js:19",
+  "finding": "Explicitly quoted server names beginning with digits are parsed incorrectly. The probe returned 'st-dev' for `21st-dev` before MCP and 'none' after MCP server. This can require a nonexistent server or silently skip a required dependency.",
+  "hypothesis": "Accept leading digits inside complete backtick-delimited server identifiers in both word orders. Preserve existing unquoted matching so numeric quantities remain ordinary prose. Both failing cases should return '21st-dev' while both controls remain unchanged.",
+  "cases": [
+    {
+      "input": "mcp Use the `21st-dev` MCP for component design",
+      "expected": "21st-dev"
+    },
+    {
+      "input": "mcp Use MCP server `21st-dev` for component design",
+      "expected": "21st-dev"
+    },
+    {
+      "input": "mcp Use the `studio21-dev` MCP for component design",
+      "expected": "studio21-dev"
+    },
+    {
+      "input": "mcp Use the 3 MCP servers for component design",
+      "expected": "none"
+    }
+  ]
+}

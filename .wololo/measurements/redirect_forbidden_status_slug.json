@@ -1,0 +1,36 @@
+{
+  "id": "redirect_forbidden_status_slug",
+  "source": "README.md:169",
+  "finding": "Web verification promises to reject redirects to error pages. Both redirects to explicit 403-forbidden pages returned ok, allowing an access-denied screen to pass verification.",
+  "hypothesis": "Recognize an exact 403-forbidden pathname segment case-insensitively on both requested and landed URLs. Both failing cases should return error while numeric IDs, longer article slugs, query parameters and intentional visits retain their existing results.",
+  "cases": [
+    {
+      "input": "redirect /staff/payroll /403-forbidden",
+      "expected": "error"
+    },
+    {
+      "input": "redirect /tenant/reports /en/403-Forbidden/?next=reports",
+      "expected": "error"
+    },
+    {
+      "input": "redirect /orders /orders/403",
+      "expected": "ok"
+    },
+    {
+      "input": "redirect /help /help/403-forbidden-troubleshooting",
+      "expected": "ok"
+    },
+    {
+      "input": "redirect /staff/payroll /login?next=/403-forbidden",
+      "expected": "ok"
+    },
+    {
+      "input": "redirect /403-forbidden /403-forbidden/",
+      "expected": "ok"
+    },
+    {
+      "input": "redirect /staff/payroll /errors/403",
+      "expected": "error"
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "id": "tui_commands_boolean_usage",
+  "source": "src/core/args.js:73",
+  "finding": "The Commands tab advertises --force <boolean> and --yes <boolean> for init. The CLI treats both as standalone flags, so supplying a separate boolean value produces an unexpected argument error.",
+  "hypothesis": "Render boolean options as standalone flags in the Commands usage pane while retaining value placeholders for string options. Both misleading boolean placeholders should disappear without hiding either flag.",
+  "cases": [
+    {
+      "input": "--force",
+      "expected": "present"
+    },
+    {
+      "input": "--yes",
+      "expected": "present"
+    },
+    {
+      "input": "--ci <string>",
+      "expected": "present"
+    },
+    {
+      "input": "--ci <boolean>",
+      "expected": "absent"
+    },
+    {
+      "input": "--force <boolean>",
+      "expected": "absent"
+    },
+    {
+      "input": "--yes <boolean>",
+      "expected": "absent"
+    }
+  ],
+  "probe": {
+    "view": "tui commands"
+  }
+}

@@ -290,6 +290,49 @@ test('detection finds what people look at, whatever the stack', async () => {
   assert.deepEqual(app({ 'index.html': '<h1>hi</h1>' }), { url: 'index.html' });
 });
 
+test('tools: mixed MCP forms keep first mention order across repeated names', async () => {
+  const { mcpMentions } = await import('../src/features/guard/tools.js');
+  const goal = 'Use MCP server Atlas for maps and the Beacon MCP for alerts';
+  assert.deepEqual(mcpMentions(goal), ['atlas', 'beacon']);
+  assert.deepEqual(mcpMentions('Use the Atlas MCP for maps and MCP server Beacon for alerts'), ['atlas', 'beacon']);
+  assert.deepEqual(mcpMentions(goal + ', then the Atlas MCP again'), ['atlas', 'beacon']);
+  assert.deepEqual(mcpMentions('MCP server: `Beacon`, the Atlas MCP, then BEACON MCP'), ['beacon', 'atlas']);
+});
+
+test('tools: unquoted MCP names lose trailing periods before deduplication', async () => {
+  const { mcpMentions, stepTools } = await import('../src/features/guard/tools.js');
+  assert.deepEqual(mcpMentions('Use MCP server figma. Then use MCP server figma for review.'), ['figma']);
+  assert.deepEqual(mcpMentions('Use MCP server figma... Then use MCP server figma'), ['figma']);
+  assert.deepEqual(mcpMentions('Use MCP server Design.V2. Then use MCP server `Atlas.`.'), ['design.v2', 'atlas.']);
+  assert.deepEqual(stepTools({ title: 'Use MCP server Design.V2.' }, ['design.v2']), ['design.v2']);
+});
+
+test('tools: backticks distinguish MCP server names from prose', async () => {
+  const { mcpMentions } = await import('../src/features/guard/tools.js');
+  assert.deepEqual(mcpMentions('Use the `local` MCP for workspace search'), ['local']);
+  assert.deepEqual(mcpMentions('Use MCP server `remote` for indexing'), ['remote']);
+  assert.deepEqual(mcpMentions('Use the `orbit` MCP for workspace search'), ['orbit']);
+  assert.deepEqual(mcpMentions('Use the local MCP for workspace search'), []);
+  assert.deepEqual(mcpMentions('Use MCP server: `stdio`'), ['stdio']);
+  assert.deepEqual(mcpMentions('Use the `local MCP for workspace search'), []);
+});
+
+test('tools: a missing MCP server Local. still blocks startup', async (t) => {
+  const { goalBlocker } = await import('../src/features/guard/tools.js');
+  const root = mkdtempSync(join(tmpdir(), 'wololo-mcp-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  assert.match(goalBlocker(root, 'Use MCP server Local.', 'claude', true) ?? '', /needs the local MCP server/);
+  assert.match(goalBlocker(root, 'Use the `local` MCP', 'claude', true) ?? '', /needs the local MCP server/);
+});
+
+test('tools: MCP server labels accept a quoted name after a colon', async () => {
+  const { mcpMentions } = await import('../src/features/guard/tools.js');
+  assert.deepEqual(mcpMentions('Use the MCP server: `MapBox-Geo.v2`'), ['mapbox-geo.v2']);
+  assert.deepEqual(mcpMentions('Use the MCP server `MapBox-Geo.v2`'), ['mapbox-geo.v2']);
+  assert.deepEqual(mcpMentions('Use the MCP server:'), []);
+  assert.deepEqual(mcpMentions('Use the MCP server: check availability first.'), []);
+});
+
 test('tools: what a goal and its steps need, what is configured, and whether a step really called it', async () => {
   const { mcpMentions, stepTools, missingServers, unusedServers, goalText } = await import('../src/features/guard/tools.js');
   const { recorder } = await import('../src/features/autopilot/transcript.js');

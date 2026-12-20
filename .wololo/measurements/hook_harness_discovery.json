@@ -1,0 +1,39 @@
+{
+  "id": "hook_harness_discovery",
+  "source": "src/features/hook/command.js:77",
+  "finding": "Hook help lists supported events but omits every registered harness example. Users cannot discover valid values for the required harness argument.",
+  "hypothesis": "Render registered positional argument descriptions in CLI help. Hook help should then expose the documented harness identifiers while retaining its event list and positional syntax.",
+  "cases": [
+    {
+      "input": "<harness> <event>",
+      "expected": "present"
+    },
+    {
+      "input": "pre-shell",
+      "expected": "present"
+    },
+    {
+      "input": "claude",
+      "expected": "present"
+    },
+    {
+      "input": "copilot",
+      "expected": "present"
+    },
+    {
+      "input": "cursor",
+      "expected": "present"
+    },
+    {
+      "input": "gemini",
+      "expected": "present"
+    },
+    {
+      "input": "--harness",
+      "expected": "absent"
+    }
+  ],
+  "probe": {
+    "view": "help hook"
+  }
+}

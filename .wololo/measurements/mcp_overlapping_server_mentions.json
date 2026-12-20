@@ -1,0 +1,24 @@
+{
+  "id": "mcp_overlapping_server_mentions",
+  "source": "src/features/guard/tools.js:19",
+  "finding": "A named MCP server followed by ordinary prose produces phantom dependencies. The probe returns figma,alongside,linear and atlas,during for the first two cases. Missing phantom servers can block startup.",
+  "hypothesis": "When a quoted identifier already names the server preceding MCP, prevent the same MCP server phrase from capturing a subsequent unquoted prose word. Preserve standalone suffix names, including During. All four cases should pass.",
+  "cases": [
+    {
+      "input": "mcp Use the `Figma` MCP server alongside the Linear MCP server.",
+      "expected": "figma,linear"
+    },
+    {
+      "input": "mcp Use the `Atlas` MCP server during checkout.",
+      "expected": "atlas"
+    },
+    {
+      "input": "mcp Use MCP server During for checkout.",
+      "expected": "during"
+    },
+    {
+      "input": "mcp Use the `Figma` MCP server with the Linear MCP server.",
+      "expected": "figma,linear"
+    }
+  ]
+}

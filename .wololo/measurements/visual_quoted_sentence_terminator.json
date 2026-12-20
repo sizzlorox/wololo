@@ -1,0 +1,32 @@
+{
+  "id": "visual_quoted_sentence_terminator",
+  "source": "src/features/guard/coverage.js:92",
+  "finding": "A closing quote or parenthesis after a sentence-ending period causes filename filtering to discard the visual cue. Both enclosed requests returned nonvisual, while the same plain sentence returned visual.",
+  "hypothesis": "Ignore closing prose delimiters after terminal periods or ellipses when checking tokens for filename extensions. Both enclosed requests should become visual while filenames containing internal dots remain nonvisual.",
+  "cases": [
+    {
+      "input": "visual Apply the request: \"Enlarge the buttons.\"",
+      "expected": "visual"
+    },
+    {
+      "input": "visual Apply the request: (Enlarge the buttons.)",
+      "expected": "visual"
+    },
+    {
+      "input": "visual Enlarge the buttons.",
+      "expected": "visual"
+    },
+    {
+      "input": "visual Rename buttons.test.js",
+      "expected": "nonvisual"
+    },
+    {
+      "input": "visual Rename \"buttons.test.js.\"",
+      "expected": "nonvisual"
+    },
+    {
+      "input": "visual Rename src/buttons.ts",
+      "expected": "nonvisual"
+    }
+  ]
+}

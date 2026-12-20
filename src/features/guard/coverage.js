@@ -90,8 +90,11 @@ export const uiFile = (file) => UI_FILE.test(file) && !NOT_UI_FILE.test(file);
 export const seenByPeople = (text, changed = []) => {
   if (changed.length) return changed.some(uiFile);
   // A trailing period or ellipsis ends prose. Only an internal or leading dot can start an extension or dotfile.
-  const words = text.split(/\s+/).filter((token) => !/\/|\.[^.]/.test(token)).join(' ');
-  return VISUAL.test(words) || WINDOW.test(words);
+  const words = text.split(/\s+/).filter((token) => {
+    const bare = token.replace(/(?<=\.)["'”’)\]}]+$/, '');
+    return !/\/|\.[^.]/.test(bare);
+  }).join(' ');
+  return VISUAL.test(words) || WINDOW.test(words) || /(?<![\w\\-])border-radius(?![\w\\-])/i.test(words);
 };
 
 /**

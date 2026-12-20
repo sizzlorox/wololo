@@ -1,5 +1,5 @@
 import { createInterface } from 'node:readline/promises';
-import { kebab, parseArgs } from './core/args.js';
+import { optionUsage, parseArgs } from './core/args.js';
 import { defaultConfig, findRoot, loadConfig, mcpTools } from './core/config.js';
 import { serve } from './mcp/server.js';
 import { COMMANDS, GROUPS } from './registry.js';
@@ -22,7 +22,7 @@ function toolsFlag(rest) {
 /** @type {import('./core/types.js').Command} */
 const mcpCommand = {
   name: 'mcp',
-  summary: 'Serve every command as an MCP tool over stdio (wired into each harness by `wololo sync`).',
+  summary: 'Serve eligible commands as MCP tools over stdio (wired into each harness by `wololo sync`).',
   options: { tools: { type: 'string', description: 'Comma-separated allowlist, e.g. gate,verify,check (default: mcp.tools, or a small set when autopilot.contextWindow < 64k)' } },
   mcp: false,
   async run() {
@@ -74,12 +74,22 @@ async function ask(io, question, fallback) {
 /** @param {import('./core/types.js').Command} c */
 function usage(c) {
   const args = (c.args ?? []).map((a) => (a.required ? `<${a.name}>` : `[${a.name}${a.variadic ? '...' : ''}]`)).join(' ');
-  const opts = Object.entries(c.options ?? {}).map(([k, o]) => `  --${kebab(k)}${o.type === 'boolean' ? '' : ` <${o.type}>`}  ${o.description}${o.default !== undefined ? ` (default: ${JSON.stringify(o.default)})` : ''}`);
-  return [`wololo ${c.name}${args ? ` ${args}` : ''}`, '', c.summary, ...(opts.length ? ['', 'Options:', ...opts] : []), '  --json  Machine-readable output'].join('\n');
+  const opts = Object.entries(c.options ?? {}).map(([k, o]) => `  ${optionUsage(k, o)}  ${o.description}${o.default !== undefined ? ` (default: ${JSON.stringify(o.default)})` : ''}`);
+  const lines = [`wololo ${c.name}${args ? ` ${args}` : ''}`, '', c.summary];
+  if (c.args?.length) lines.push('', 'Arguments:', ...c.args.map((a) => `  ${a.name}  ${a.description}`));
+  if (opts.length || c.args?.length) lines.push('', 'Options:');
+  return [...lines, ...opts, '  --json  Machine-readable output'].join('\n');
 }
 
 function help() {
-  const lines = [`wololo ${VERSION} — a coding harness for every frontier agent`, '', 'Usage: wololo <command> [options]   (add --help to any command)', ''];
+  const lines = [
+    `wololo ${VERSION} — a coding harness for every frontier agent`, '',
+    'Usage: wololo <command> [options]', '',
+    'Global options:',
+    '  --help, -h  Show help for any command',
+    '  --json      Print command output as JSON',
+    '  --version   Show the wololo version', '',
+  ];
   const groups = { ...GROUPS, Setup: [...GROUPS.Setup, mcpCommand] };
   for (const [title, cmds] of Object.entries(groups)) {
     lines.push(`${title}:`);
@@ -102,8 +112,11 @@ export async function main(argv, io) {
   const out = (s) => io.stdout.write(s.endsWith('\n') ? s : `${s}\n`);
 
   if (!rest.length && io.stdout.isTTY && io.stdin.isTTY && !io.env.CI) rest.push('tui');
+  const all = [...COMMANDS, mcpCommand];
   if (!rest.length || rest[0] === 'help') {
-    out(help());
+    const target = rest.slice(1).join(' ');
+    const command = all.find((c) => c.name === target);
+    out(command ? usage(command) : help());
     return 0;
   }
   if (rest[0] === '--version' || rest[0] === 'version') {
@@ -111,7 +124,6 @@ export async function main(argv, io) {
     return 0;
   }
 
-  const all = [...COMMANDS, mcpCommand];
   const cmd = all
     .filter((c) => {
       const words = c.name.split(' ');

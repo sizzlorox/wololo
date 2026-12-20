@@ -1,0 +1,28 @@
+{
+  "id": "visual_border_radius",
+  "source": "README.md:173",
+  "finding": "Before a diff exists, explicit border-radius changes are classified as nonvisual unless another recognized visual keyword appears. This can skip planning an app check for visible styling changes.",
+  "hypothesis": "Recognize the standalone CSS property border-radius in task prose after existing filename filtering. Both missed styling requests should become visual while filenames and unrelated radius changes remain nonvisual.",
+  "cases": [
+    {
+      "input": "visual Set the checkout card border-radius to 12px",
+      "expected": "visual"
+    },
+    {
+      "input": "visual Change the avatar border-radius to 50%",
+      "expected": "visual"
+    },
+    {
+      "input": "visual Set the checkout card CSS border-radius to 12px",
+      "expected": "visual"
+    },
+    {
+      "input": "visual Fix rounding in src/border-radius.ts",
+      "expected": "nonvisual"
+    },
+    {
+      "input": "visual Adjust the delivery radius to 12km",
+      "expected": "nonvisual"
+    }
+  ]
+}

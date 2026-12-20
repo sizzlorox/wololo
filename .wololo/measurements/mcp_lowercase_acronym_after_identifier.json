@@ -1,0 +1,28 @@
+{
+  "id": "mcp_lowercase_acronym_after_identifier",
+  "source": "src/features/guard/tools.js:19",
+  "finding": "A goal naming `Harbor.Geo-v3` mcp returns none, silently bypassing the required-server check. The equivalent uppercase MCP and lowercase mcp server forms both correctly return harbor.geo-v3.",
+  "hypothesis": "Match the MCP acronym case-insensitively after explicitly backtick-quoted server identifiers while preserving word boundaries and existing unquoted filtering. The lowercase example should resolve to harbor.geo-v3 without treating mcpClient or generic local prose as server requirements.",
+  "cases": [
+    {
+      "input": "mcp Use the `Harbor.Geo-v3` mcp for port maps.",
+      "expected": "harbor.geo-v3"
+    },
+    {
+      "input": "mcp Use the `Harbor.Geo-v3` MCP for port maps.",
+      "expected": "harbor.geo-v3"
+    },
+    {
+      "input": "mcp Use mcp server `Harbor.Geo-v3` for port maps.",
+      "expected": "harbor.geo-v3"
+    },
+    {
+      "input": "mcp Use the local mcp for port maps.",
+      "expected": "none"
+    },
+    {
+      "input": "mcp Use the `Harbor.Geo-v3` mcpClient for port maps.",
+      "expected": "none"
+    }
+  ]
+}

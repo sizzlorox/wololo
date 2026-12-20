@@ -18,12 +18,22 @@ const norm = (/** @type {string} */ s) => s.toLowerCase().replace(/[^a-z0-9]/g, 
 /**
  * MCP servers a text says it needs: "the `pixellab` MCP server", "PixelLab MCP", "MCP server figma".
  * @param {string} text
- * @returns {string[]} lower-case names
+ * @returns {string[]} lower-case names in first-mention order
  */
 export function mcpMentions(text) {
+  const prefixes = [...text.matchAll(/(?:`([A-Za-z0-9][\w.-]*)`(?:['’]s)?\s+[Mm][Cc][Pp]|`?([A-Za-z][\w.-]*)`?(?:['’]s)?\s+MCP)\b/g)];
+  const suffixes = [...text.matchAll(/\bMCP\s+server(?:(?::[ \t]*|\s+(?:named[ \t]+)?)`([A-Za-z0-9][\w.-]*)`|\s+`?([A-Za-z][\w.-]*)`?)/gi)];
+  // A quoted prefix names this MCP already. Only another explicit quote can add a suffix name.
+  const namedAt = new Set(prefixes.filter(m => m[1]).map(m => m.index + m[0].length - 'MCP'.length));
+  const matches = [...prefixes, ...suffixes.filter(m => m[1] || !namedAt.has(m.index))];
   const found = new Set();
-  for (const m of text.matchAll(/`?([A-Za-z][\w.-]*)`?\s+MCP\b/g)) if (!NOT_NAMES.has(m[1].toLowerCase())) found.add(m[1].toLowerCase());
-  for (const m of text.matchAll(/\bMCP\s+server\s+`?([A-Za-z][\w.-]*)`?/gi)) if (!NOT_NAMES.has(m[1].toLowerCase())) found.add(m[1].toLowerCase());
+  for (const m of matches.sort((a, b) => a.index - b.index)) {
+    const name = (m[1] ?? m[2]).toLowerCase();
+    // Filter the original token first so an explicit "MCP server Local." stays required.
+    const quoted = m[1] !== undefined;
+    if (!quoted && NOT_NAMES.has(name)) continue;
+    found.add(quoted ? name : name.replace(/\.+$/, ''));
+  }
   return [...found];
 }
 

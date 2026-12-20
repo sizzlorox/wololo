@@ -1,0 +1,20 @@
+{
+  "id": "mcp_mixed_mention_order",
+  "source": ".wololo/probe.mjs:3",
+  "finding": "Mixed MCP naming forms reverse the order of required servers. The first and third inputs returned beacon,atlas, so the missing-server message lists dependencies out of order. The second input passed.",
+  "hypothesis": "Collect matches from both naming forms with their source offsets, sort by offset, then deduplicate lowercase names in first-mention order. All three inputs should return atlas,beacon.",
+  "cases": [
+    {
+      "input": "mcp Use MCP server Atlas for maps and the Beacon MCP for alerts",
+      "expected": "atlas,beacon"
+    },
+    {
+      "input": "mcp Use the Atlas MCP for maps and MCP server Beacon for alerts",
+      "expected": "atlas,beacon"
+    },
+    {
+      "input": "mcp Use MCP server Atlas for maps and the Beacon MCP for alerts, then the Atlas MCP again",
+      "expected": "atlas,beacon"
+    }
+  ]
+}

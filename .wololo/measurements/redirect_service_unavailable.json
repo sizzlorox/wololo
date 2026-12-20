@@ -1,0 +1,36 @@
+{
+  "id": "redirect_service_unavailable",
+  "source": "src/features/verify/app/web.js:235",
+  "finding": "Unexpected redirects to /503-service-unavailable pass verification even though visitors see a service outage. An intentional visit redirecting to /errors/maintenance incorrectly fails.",
+  "hypothesis": "Recognize 503-service-unavailable as a complete, case-insensitive path segment on both requested and landed URLs. The first three results should reverse while all four controls remain unchanged.",
+  "cases": [
+    {
+      "input": "redirect /tickets/seat-map /503-service-unavailable",
+      "expected": "error"
+    },
+    {
+      "input": "redirect /tickets/seat-map /fr/503-Service-Unavailable/?retry=30",
+      "expected": "error"
+    },
+    {
+      "input": "redirect /503-service-unavailable /errors/maintenance",
+      "expected": "ok"
+    },
+    {
+      "input": "redirect /tickets/seat-map /errors/maintenance",
+      "expected": "error"
+    },
+    {
+      "input": "redirect /tickets/seat-map /tickets/503",
+      "expected": "ok"
+    },
+    {
+      "input": "redirect /help /help/503-service-unavailable-guide",
+      "expected": "ok"
+    },
+    {
+      "input": "redirect /tickets /tickets?next=/503-service-unavailable",
+      "expected": "ok"
+    }
+  ]
+}

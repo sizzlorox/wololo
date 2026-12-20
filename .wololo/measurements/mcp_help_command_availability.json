@@ -1,0 +1,23 @@
+{
+  "id": "mcp_help_command_availability",
+  "source": "src/mcp/server.js:54",
+  "finding": "MCP help claims every command is served as a tool. The server excludes commands marked mcp: false, including init, hook and autopilot, even when allowlisted.",
+  "hypothesis": "Correct the MCP help summary to describe eligible commands while retaining the documented allowlist option and excluding unsupported flags.",
+  "cases": [
+    {
+      "input": "every command",
+      "expected": "absent"
+    },
+    {
+      "input": "--tools <string>",
+      "expected": "present"
+    },
+    {
+      "input": "--force",
+      "expected": "absent"
+    }
+  ],
+  "probe": {
+    "view": "help mcp"
+  }
+}

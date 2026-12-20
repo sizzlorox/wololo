@@ -1,0 +1,24 @@
+{
+  "id": "mcp_quoted_reserved_name",
+  "source": "test/guard.test.js:314",
+  "finding": "An explicitly named Local server must block startup when missing. The probe returns none for backtick-quoted `local` and `remote`, silently dropping required servers.",
+  "hypothesis": "Apply the prose exclusion list only to unquoted names. Explicitly quoted server identifiers should survive filtering, while ordinary prose such as the local MCP should still produce none.",
+  "cases": [
+    {
+      "input": "mcp Use the `local` MCP for workspace search",
+      "expected": "local"
+    },
+    {
+      "input": "mcp Use MCP server `remote` for indexing",
+      "expected": "remote"
+    },
+    {
+      "input": "mcp Use the `orbit` MCP for workspace search",
+      "expected": "orbit"
+    },
+    {
+      "input": "mcp Use the local MCP for workspace search",
+      "expected": "none"
+    }
+  ]
+}

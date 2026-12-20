@@ -1,0 +1,27 @@
+{
+  "id": "bottleneck_transcript_opt_out",
+  "source": "src/features/bottleneck/command.js:62",
+  "finding": "Bottleneck includes transcript analysis by default. Its parser accepts --no-transcripts and disables that analysis, but help omits the opt-out flag.",
+  "hypothesis": "Expose --no-transcripts in bottleneck help alongside the existing positive flag. Users can then discover how to exclude transcript analysis without implying that transcript directories are boolean options.",
+  "cases": [
+    {
+      "input": "--transcripts",
+      "expected": "present"
+    },
+    {
+      "input": "--no-transcripts",
+      "expected": "present"
+    },
+    {
+      "input": "--dir",
+      "expected": "present"
+    },
+    {
+      "input": "--no-dir",
+      "expected": "absent"
+    }
+  ],
+  "probe": {
+    "view": "help bottleneck"
+  }
+}

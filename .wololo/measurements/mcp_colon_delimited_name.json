@@ -1,0 +1,20 @@
+{
+  "id": "mcp_colon_delimited_name",
+  "source": "README.md:173",
+  "finding": "A colon between MCP server and its explicitly quoted name makes autopilot silently skip the required server check. The probe returned none for the colon-delimited example and mapbox-geo.v2 for the whitespace-only control.",
+  "hypothesis": "Accept an optional colon before a backtick-quoted server name in the MCP server phrase. Preserve lowercase normalization, internal punctuation and unnamed-server exclusion. The failing case should return mapbox-geo.v2 while both controls remain unchanged.",
+  "cases": [
+    {
+      "input": "mcp Use the MCP server: `MapBox-Geo.v2`",
+      "expected": "mapbox-geo.v2"
+    },
+    {
+      "input": "mcp Use the MCP server `MapBox-Geo.v2`",
+      "expected": "mapbox-geo.v2"
+    },
+    {
+      "input": "mcp Use the MCP server:",
+      "expected": "none"
+    }
+  ]
+}

@@ -10,6 +10,25 @@ import { judgedGate, judgePrompt } from '../src/features/autopilot/climb.js';
 import { runGate } from '../src/features/gate/command.js';
 import { git, prompts, repo, wololo } from './helpers/autopilot-fixture.js';
 
+test('standalone border-radius changes are visual before a diff exists', () => {
+  assert.equal(seenByPeople('Set the checkout card border-radius to 12px'), true);
+  assert.equal(seenByPeople('Change the avatar border-radius to 50%'), true);
+  assert.equal(seenByPeople('Set the checkout card CSS border-radius to 12px'), true);
+  assert.equal(seenByPeople('Fix rounding in src/border-radius.ts'), false);
+  assert.equal(seenByPeople('Check tests\\border-radius\\runner'), false);
+  assert.equal(seenByPeople('Adjust the delivery radius to 12km'), false);
+  assert.equal(seenByPeople('Rename the border-radius-parser module'), false);
+});
+
+test('closing delimiters preserve sentence endings and internal filename dots', () => {
+  for (const text of ['Apply the request: "Enlarge the buttons."', 'Apply the request: (Enlarge the buttons.)', 'Enlarge the buttons.', '“Enlarge the buttons...”']) {
+    assert.equal(seenByPeople(text), true, text);
+  }
+  for (const text of ['Rename buttons.test.js', 'Rename "buttons.test.js."', 'Rename src/buttons.ts']) {
+    assert.equal(seenByPeople(text), false, text);
+  }
+});
+
 test('sentence punctuation preserves visual words while filenames stay excluded', () => {
   for (const text of ['Improve the UI.', 'Adjust the dashboard...', 'Update the desktop window.']) {
     assert.equal(seenByPeople(text), true, text);

@@ -11,6 +11,13 @@ export function kebab(s) {
   return s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 }
 
+/** @param {string} name @param {OptionSpec} spec */
+export function optionUsage(name, spec) {
+  const key = kebab(name);
+  if (spec.type !== 'boolean') return `--${key} <${spec.type}>`;
+  return spec.default === true ? `--${key} | --no-${key}` : `--${key}`;
+}
+
 /**
  * Coerce a raw value to the declared option type. Shared by CLI and MCP so both behave identically.
  * @param {OptionSpec} spec

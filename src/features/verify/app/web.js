@@ -229,7 +229,7 @@ function alive(pid) {
   }
 }
 
-const ERROR_PATH = /error|not-?found|404/i;
+const ERROR_PATH = /error|not-?found|(?<!\d)404(?!\d)|\/(?:403-forbidden|503-service-unavailable|not_found)(?:\/|$)/i;
 
 /**
  * "redirected from <asked> to <landed>" when the page ended up on an error or not-found path it

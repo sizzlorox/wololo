@@ -1,0 +1,24 @@
+{
+  "id": "mcp_named_server",
+  "source": "src/features/guard/tools.js:19",
+  "finding": "The phrase MCP server named followed by a backtick-quoted identifier returns named as the required server. Both failing examples reproduced, potentially blocking goals despite the intended server being available.",
+  "hypothesis": "Recognize named as an introductory word only when followed on the same line by a complete backtick-quoted server identifier. Extract that identifier using existing normalization and ordering rules. Both failures should pass while direct identifiers and a literal server called named remain unchanged.",
+  "cases": [
+    {
+      "input": "mcp Use the MCP server named `atlas-maps` for route previews.",
+      "expected": "atlas-maps"
+    },
+    {
+      "input": "mcp Use the MCP server named `Atlas.Maps` and the Figma MCP for mockups.",
+      "expected": "atlas.maps,figma"
+    },
+    {
+      "input": "mcp Use the MCP server `atlas-maps` for route previews.",
+      "expected": "atlas-maps"
+    },
+    {
+      "input": "mcp Use the MCP server `named` for route previews.",
+      "expected": "named"
+    }
+  ]
+}

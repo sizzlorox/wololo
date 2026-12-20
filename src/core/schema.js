@@ -15,6 +15,7 @@ export function validate(schema, value, at = '$') {
   const type = Array.isArray(value) ? 'array' : value === null ? 'null' : typeof value;
   const typeOk = schema.type === type || (schema.type === 'integer' && Number.isInteger(value));
   if (schema.type && !typeOk) return [`${at}: expected ${schema.type}, got ${type}`];
+  if (typeof value === 'number' && schema.minimum !== undefined && value < schema.minimum) errors.push(`${at}: must be at least ${schema.minimum}`);
   if (schema.enum && !schema.enum.includes(value)) errors.push(`${at}: must be one of ${schema.enum.join(', ')}`);
   if (type === 'object') {
     const obj = /** @type {Record<string, unknown>} */ (value);

@@ -1,4 +1,4 @@
-import { kebab } from '../../../core/args.js';
+import { kebab, optionUsage } from '../../../core/args.js';
 import { listDetail, moveIn } from '../layout.js';
 
 /** Commands with a screen of their own, or that only make sense for machines. */
@@ -55,7 +55,7 @@ export function commandsScreen(all) {
             c('1', `wololo ${cmd.name}`),
             cmd.summary,
             ...((cmd.args ?? []).length ? ['', c('2', 'arguments'), ...(cmd.args ?? []).map((a) => `  ${a.name}${a.required ? '*' : ''}${a.variadic ? '…' : ''}  ${c('2', a.description)}`)] : []),
-            ...(Object.keys(cmd.options ?? {}).length ? ['', c('2', 'options'), ...Object.entries(cmd.options ?? {}).map(([k, o]) => `  --${kebab(k)} <${o.type}>  ${c('2', `${o.description}${o.default !== undefined ? ` (default ${JSON.stringify(o.default)})` : ''}`)}`)] : []),
+            ...(Object.keys(cmd.options ?? {}).length ? ['', c('2', 'options'), ...Object.entries(cmd.options ?? {}).map(([k, o]) => `  ${optionUsage(k, o)}  ${c('2', `${o.description}${o.default !== undefined ? ` (default ${JSON.stringify(o.default)})` : ''}`)}`)] : []),
           ]
         : [];
       const result = r ? ['', c('2', '─'.repeat(20)), `${c('1', r.argv.join(' '))}  ${c('2', `${Math.round(r.ms / 100) / 10}s`)}`, r.ok ? c('32', r.summary) : c('31', r.summary), ...(r.details ?? []).flatMap((/** @type {string} */ x) => x.split('\n'))] : [];

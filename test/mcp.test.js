@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import test from 'node:test';
 import { toolFor } from '../src/mcp/server.js';
@@ -10,6 +10,13 @@ test('MCP tool definitions share command names and schemas', () => {
   assert.ok(verify);
   assert.equal(toolFor(verify).name, 'wololo_verify');
   assert.equal(toolFor(verify).inputSchema.type, 'object');
+});
+
+test('MCP help describes the allowlist for eligible commands', () => {
+  const help = execFileSync(process.execPath, ['bin/wololo.js', 'help', 'mcp'], { encoding: 'utf8' });
+  assert.doesNotMatch(help, /every command/i);
+  assert.match(help, /--tools <string>/);
+  assert.doesNotMatch(help, /--force/);
 });
 
 test('MCP stdio initializes and serves the command registry', async () => {

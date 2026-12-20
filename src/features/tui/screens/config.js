@@ -47,6 +47,8 @@ export const configScreen = {
     let error = '';
     try {
       effective = loadConfig(ctx.root);
+      // Keep the automatic CPU limit editable without pinning a machine-specific value.
+      effective.autopilot = { ...effective.autopilot, cpus: effective.autopilot.cpus };
     } catch (e) {
       effective = raw;
       error = /** @type {Error} */ (e).message;
@@ -60,7 +62,7 @@ export const configScreen = {
     return [{ key: '↑↓', label: 'setting' }, { key: 'e', label: 'edit' }, ...(path && getAt(d.raw, path) !== undefined ? [{ key: 'u', label: 'reset to default' }] : [])];
   },
   render(d, ui, w, h, c) {
-    const rows = d.rows.map((/** @type {[string, any]} */ [k, v]) => `${getAt(d.raw, k) === undefined ? c('2', '·') : c('33', '●')} ${k} ${c('2', '=')} ${JSON.stringify(v)}`);
+    const rows = d.rows.map((/** @type {[string, any]} */ [k, v]) => `${getAt(d.raw, k) === undefined ? c('2', '·') : c('33', '●')} ${k} ${c('2', '=')} ${JSON.stringify(v) ?? 'auto'}`);
     const [path, value] = d.rows[ui.at] ?? [];
     const s = path ? schemaAt(d.schema, path) : undefined;
     const detail = path
@@ -68,7 +70,7 @@ export const configScreen = {
           c('1', path),
           getAt(d.raw, path) === undefined ? c('2', 'default') : c('33', 'set in wololo.config.json'),
           '',
-          ...JSON.stringify(value, null, 2).split('\n'),
+          ...(JSON.stringify(value, null, 2) ?? 'auto').split('\n'),
           '',
           ...(s?.description ? [s.description] : []),
           ...(s?.type ? [c('2', `type: ${s.type}${s.enum ? ` (one of ${s.enum.join(', ')})` : ''}`)] : []),

@@ -16,6 +16,36 @@ test('error redirects include common static and localized missing-page paths', (
   assert.equal(errorRedirect('https://example.org/shop', 'https://example.org/items?status=404'), '');
 });
 
+test('error redirects recognize not_found only as a complete path segment', () => {
+  const origin = 'https://example.org';
+  const item = origin + '/catalog/mittens';
+  for (const page of ['/en/not_found/', '/en/NOT_FOUND', '/en/not-found/', '/en/notfound/']) {
+    assert.match(errorRedirect(item, origin + page), /redirected from/);
+  }
+  assert.equal(errorRedirect(item, origin + '/search?reason=not_found'), '');
+  assert.equal(errorRedirect(item, origin + '/help/not_found_examples'), '');
+  assert.equal(errorRedirect(item, origin + '/help/item_not_found'), '');
+});
+
+test('error redirects allow intentional visits to not_found', () => {
+  const origin = 'https://example.org';
+  assert.equal(errorRedirect(origin + '/en/not_found', origin + '/errors/404'), '');
+  assert.match(errorRedirect(origin + '/help/not_found_examples', origin + '/404'), /redirected from/);
+});
+
+test('error redirects recognize 403-forbidden only as a complete path segment', () => {
+  const origin = 'https://example.org';
+  const payroll = origin + '/staff/payroll';
+  assert.match(errorRedirect(payroll, origin + '/403-forbidden'), /redirected from/);
+  assert.match(errorRedirect(origin + '/tenant/reports', origin + '/en/403-Forbidden/?next=reports'), /redirected from/);
+  assert.equal(errorRedirect(origin + '/orders', origin + '/orders/403'), '');
+  assert.equal(errorRedirect(origin + '/help', origin + '/help/403-forbidden-troubleshooting'), '');
+  assert.equal(errorRedirect(payroll, origin + '/login?next=/403-forbidden'), '');
+  assert.equal(errorRedirect(origin + '/403-forbidden', origin + '/403-forbidden/'), '');
+  assert.equal(errorRedirect(origin + '/en/403-FORBIDDEN/', origin + '/errors/403'), '');
+  assert.match(errorRedirect(payroll, origin + '/errors/403'), /redirected from/);
+});
+
 test('a browser may list targets before it has a debuggable page', async () => {
   const { pageSocket } = await import('../src/features/verify/app/web.js');
   const pages = [[], [{ type: 'page' }], [{ type: 'page', webSocketDebuggerUrl: 'ws://page' }]];

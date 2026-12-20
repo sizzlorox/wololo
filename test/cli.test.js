@@ -38,6 +38,33 @@ after(() => {
   rmSync(home, { recursive: true, force: true });
 });
 
+test('root help lists supported global options', () => {
+  const { code, out } = wololo(['help']);
+  assert.equal(code, 0);
+  assert.match(out, /--help\b/);
+  assert.match(out, /--json\b/);
+  assert.match(out, /--version\b/);
+  assert.doesNotMatch(out, /--no-json\b/);
+});
+
+test('bottleneck help shows the transcript opt-out and a directory value', () => {
+  const { code, out } = wololo(['help', 'bottleneck']);
+  assert.equal(code, 0);
+  assert.match(out, /--transcripts\b.*--no-transcripts\b/);
+  assert.match(out, /--dir <string\[\]>/);
+  assert.doesNotMatch(out, /--no-dir\b/);
+});
+
+test('hook help explains positional harness and event choices', () => {
+  const { code, out } = wololo(['hook', '--help']);
+  assert.equal(code, 0);
+  assert.match(out, /wololo hook <harness> <event>/);
+  assert.match(out, /claude \| copilot \| cursor \| gemini/);
+  assert.match(out, /pre-shell \| post-edit \| stop \| session-start/);
+  assert.doesNotMatch(out, /--harness/);
+  assert.equal(wololo(['help', 'hook']).out, out);
+});
+
 test('init seeds .wololo and wires every harness', () => {
   const r = wololo(['init', '--bin', `node ${BIN}`]);
   assert.equal(r.code, 0, r.out + r.err);

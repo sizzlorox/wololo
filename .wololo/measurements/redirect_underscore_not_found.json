@@ -1,0 +1,28 @@
+{
+  "id": "redirect_underscore_not_found",
+  "source": "src/features/verify/app/web.js:235",
+  "finding": "The web app check accepts an unexpected redirect to /en/not_found/ and incorrectly flags an intentional visit from /en/not_found to /errors/404. The matcher recognizes not-found and notfound but misses the underscore spelling.",
+  "hypothesis": "Recognize not_found as a complete, case-insensitive pathname segment on both requested and landed paths. The first two results should reverse while hyphenated routes, query strings and longer documentation slugs retain their classifications.",
+  "cases": [
+    {
+      "input": "redirect /catalog/mittens /en/not_found/",
+      "expected": "error"
+    },
+    {
+      "input": "redirect /en/not_found /errors/404",
+      "expected": "ok"
+    },
+    {
+      "input": "redirect /catalog/mittens /en/not-found/",
+      "expected": "error"
+    },
+    {
+      "input": "redirect /catalog/mittens /search?reason=not_found",
+      "expected": "ok"
+    },
+    {
+      "input": "redirect /catalog/mittens /help/not_found_examples",
+      "expected": "ok"
+    }
+  ]
+}

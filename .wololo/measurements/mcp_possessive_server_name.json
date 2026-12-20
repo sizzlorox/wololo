@@ -1,0 +1,40 @@
+{
+  "id": "mcp_possessive_server_name",
+  "source": "README.md:175",
+  "finding": "Possessive server names produce a phantom dependency named s. Autopilot can block a goal despite the required server being available and check usage against the wrong name.",
+  "hypothesis": "Recognize straight and curly possessive suffixes immediately following a plain or backtick-delimited server identifier before MCP. Extract the complete identifier, preserve existing normalization and deduplication, and retain legitimate single-letter names. All supplied cases should pass.",
+  "cases": [
+    {
+      "input": "mcp Use Northstar's MCP for route planning.",
+      "expected": "northstar"
+    },
+    {
+      "input": "mcp Use Northstar’s MCP for route planning.",
+      "expected": "northstar"
+    },
+    {
+      "input": "mcp Use `Northstar.Geo-v2`'s MCP for route planning.",
+      "expected": "northstar.geo-v2"
+    },
+    {
+      "input": "mcp Use the Atlas MCP and Northstar's MCP for maps.",
+      "expected": "atlas,northstar"
+    },
+    {
+      "input": "mcp Use Northstar's MCP and the Northstar MCP for maps.",
+      "expected": "northstar"
+    },
+    {
+      "input": "mcp Use Northstar MCP for route planning.",
+      "expected": "northstar"
+    },
+    {
+      "input": "mcp Use the team's Atlas MCP for maps.",
+      "expected": "atlas"
+    },
+    {
+      "input": "mcp Use the `s` MCP for routing.",
+      "expected": "s"
+    }
+  ]
+}

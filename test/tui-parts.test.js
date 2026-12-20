@@ -1,13 +1,50 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { loadConfig } from '../src/core/config.js';
+import { openTui } from '../src/features/tui/command.js';
 import { decode, editForm, form } from '../src/features/tui/input.js';
 import { listDetail, windowOf, wrap } from '../src/features/tui/layout.js';
 import { items } from '../src/features/tui/screens/health.js';
 import { argvFor } from '../src/features/tui/screens/commands.js';
 import { flatten, parseValue } from '../src/features/tui/screens/config.js';
-import { setAt } from '../src/features/tui/settings.js';
+import { saveSettings, setAt } from '../src/features/tui/settings.js';
 import { spark } from '../src/features/tui/screens/usage.js';
 import { fit as fitTo, painter, width } from '../src/features/watch/widgets.js';
+
+test('Commands usage shows standalone init flags and a value for --ci', async () => {
+  const root = process.cwd();
+  const view = await openTui(/** @type {any} */ ({ root, config: loadConfig(root) }), { tab: 'commands', once: true });
+  assert.ok(view);
+  assert.match(view, /wololo init\b/);
+  assert.match(view, /--force\b/);
+  assert.match(view, /--yes\b/);
+  assert.match(view, /--ci <string>/);
+  assert.doesNotMatch(view, /--(?:force|yes|ci) <boolean>/);
+});
+
+test('Config shows automatic CPUs alongside workers and validates edits', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'wololo-config-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  writeFileSync(join(root, 'wololo.config.json'), '{}');
+  const view = async () => {
+    const snapshot = await openTui(/** @type {any} */ ({ root, config: loadConfig(root) }), { tab: 'config', once: true });
+    assert.ok(snapshot);
+    return snapshot;
+  };
+  const initial = await view();
+  assert.match(initial, /autopilot\.workers = 1/);
+  assert.doesNotMatch(initial, /autopilot\.cpus = 0/);
+  assert.match(initial, /autopilot\.cpus = auto/);
+  assert.match(saveSettings(root, { 'autopilot.cpus': 0 }), /not saved: .*cpus/);
+  assert.equal(loadConfig(root).autopilot.cpus, undefined);
+  saveSettings(root, { 'autopilot.cpus': 1 });
+  assert.match(await view(), /autopilot\.cpus = 1/);
+  saveSettings(root, { 'autopilot.cpus': undefined });
+  assert.match(await view(), /autopilot\.cpus = auto/);
+});
 
 test('decode splits a chunk into keys: arrows, enter, esc, typed text; unknown escapes are dropped', () => {
   assert.deepEqual(decode('\x1b[A\x1b[Bab\r'), ['up', 'down', 'a', 'b', 'enter']);

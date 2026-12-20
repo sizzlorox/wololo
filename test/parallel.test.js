@@ -48,6 +48,20 @@ test('pickReady: a step a crashed run left claimed is resumed; one an outside ag
   assert.deepEqual(pickReady(plan, { running: [], unmerged: [], workers: 4 }).map((x) => x.id), ['a1']);
 });
 
+// Both workers must actually start. Serial execution times out and fails the overlap assertion.
+const timeline = () => String.raw`
+const log = ${JSON.stringify(join(scratch, 'timeline.log'))};
+const stamp = (s) => fs.appendFileSync(log, s + ' ' + Date.now() + '\n');
+function waitForPeer(other) {
+  const sleep = new Int32Array(new SharedArrayBuffer(4));
+  const deadline = Date.now() + 60000;
+  while (other && Date.now() < deadline && !fs.readFileSync(log, 'utf8').includes('start ' + other + ' ')) {
+    Atomics.wait(sleep, 0, 0, 50);
+  }
+  Atomics.wait(sleep, 0, 0, 200);
+}
+`;
+
 test('a parallel run: independent steps build at once in worktrees, a dependent step waits for both to merge, and a merger agent reconciles a conflict', async () => {
   // Planner: alpha and beta are independent; gamma needs both. one/two both write shared.txt but
   // (wrongly) declare separate files, so they run together and conflict when the second merges.
@@ -57,7 +71,7 @@ const { execSync } = require('node:child_process');
 const prompt = process.argv[2];
 fs.appendFileSync(process.env.PROMPT_LOG, JSON.stringify(prompt) + '\n');
 const commit = (m) => execSync('git add -A && git commit -qm "' + m + '"');
-const stamp = (s) => fs.appendFileSync(${JSON.stringify(join(scratch, 'timeline.log'))}, s + ' ' + Date.now() + '\n');
+${timeline()}
 if (prompt.includes('You are the planner')) {
   const path = /Write the plan to (\S+)/.exec(prompt)[1];
   fs.writeFileSync(path, JSON.stringify({ tasks: [
@@ -75,12 +89,7 @@ if (prompt.includes('You are the planner')) {
   const goal = prompt.split('Implement this feature:')[1];
   const m = /(Add|Write shared) (\w+)/.exec(goal);
   stamp('start ' + m[2]);
-  // alpha and beta wait for each other (up to 20s): a fixed sleep failed under load, when the second
-  // worker took longer than the sleep to start. Serial runs still wait out the 20s and fail the overlap check.
-  const other = { alpha: 'beta', beta: 'alpha' }[m[2]];
-  const log = ${JSON.stringify(join(scratch, 'timeline.log'))};
-  for (let end = Date.now() + 60000; other && Date.now() < end && !fs.readFileSync(log, 'utf8').includes('start ' + other + ' '); ) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+  waitForPeer({ alpha: 'beta', beta: 'alpha' }[m[2]]);
   if (m[1] === 'Add') fs.writeFileSync(m[2] + '.js', 'export const ' + m[2] + ' = 1;\n');
   else fs.writeFileSync('shared.txt', 'from ' + m[2] + '\n');
   stamp('end ' + m[2]);
@@ -230,7 +239,7 @@ const fs = require('node:fs');
 const { execSync } = require('node:child_process');
 const prompt = process.argv[2];
 fs.appendFileSync(process.env.PROMPT_LOG, JSON.stringify(prompt) + '\n');
-const stamp = (s) => fs.appendFileSync(${JSON.stringify(join(scratch, 'timeline.log'))}, s + ' ' + Date.now() + '\n');
+${timeline()}
 if (prompt.includes('You are the annotator')) {
   const path = /Write them to (\S+)/.exec(prompt)[1];
   fs.writeFileSync(path, JSON.stringify({ tasks: [
@@ -241,7 +250,7 @@ if (prompt.includes('You are the annotator')) {
 } else if (prompt.includes('You are the builder')) {
   const m = /Make (\w)/.exec(prompt.split('Implement this feature:')[1]);
   stamp('start ' + m[1]);
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1200);
+  waitForPeer({ x: 'y', y: 'x' }[m[1]]);
   fs.writeFileSync(m[1] + '.js', '1\n');
   stamp('end ' + m[1]);
   execSync('git add -A && git commit -qm "feat: ' + m[1] + '"');

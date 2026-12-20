@@ -1,0 +1,27 @@
+{
+  "id": "root_help_global_options",
+  "source": "src/cli.js:101",
+  "finding": "Root help advertises --help but omits --json and --version, leaving users unable to discover machine-readable output and version lookup from the command overview. Both options are implemented in src/cli.js:101–117.",
+  "hypothesis": "List supported global options in root help. The overview should expose --json and --version alongside --help while excluding the unsupported --no-json flag.",
+  "cases": [
+    {
+      "input": "--help",
+      "expected": "present"
+    },
+    {
+      "input": "--json",
+      "expected": "present"
+    },
+    {
+      "input": "--version",
+      "expected": "present"
+    },
+    {
+      "input": "--no-json",
+      "expected": "absent"
+    }
+  ],
+  "probe": {
+    "view": "help"
+  }
+}
