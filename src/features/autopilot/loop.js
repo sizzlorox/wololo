@@ -174,8 +174,11 @@ export async function runLoop(ctx, opts) {
 
   // resumed after its builder finished (a restart, a crash): the work is on the branch, the gate is next,
   // and what verifiers and judges look at is the whole step since main, not what came after the restart
-  const resumed = task && builtAlready(task.notes ?? []) ? aheadOfMain(root) : 0;
-  const base = resumed ? mainHeads(root) : heads(root);
+  const ahead = task ? aheadOfMain(root) : 0;
+  const resumed = task && builtAlready(task.notes ?? []) ? ahead : 0;
+  // a step's branch already holding work (a block, then a release: the builder runs again and may change
+  // nothing) is still the change; v-sim-v2: verifiers got an empty diff from HEAD and blocked the step
+  const base = ahead ? gitOut(root, ['merge-base', 'HEAD', mainHeads(root)]) : heads(root);
   const started = Date.now();
   if (task) {
     const claimed = await board['task claim'].run({ id: task.id, agent: `autopilot:${opts.agent}` }, ctx);
