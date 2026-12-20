@@ -52,6 +52,38 @@ if (prompt.includes('You are the planner')) {
   assert.match(git(['status', '--porcelain']).stdout, /\?\? notes\.txt/, 'an untracked file the merge does not touch stays untracked');
 });
 
+test('a step whose merge keeps failing never becomes the bar: its tests stay out of the verify lock', async () => {
+  // v-sim-v2, 2026-12-18: the merger's fixer loop went green in step -122's worktree and raised the shared
+  // lock to that tree; the merge then failed 3 times. Every later step failed the ratchet on -122's tests.
+  const { readLock } = await import('../src/features/guard/lock.js');
+  writeFileSync(join(scratch, 'agent.cjs'), String.raw`
+const fs = require('node:fs');
+const { execSync } = require('node:child_process');
+const prompt = process.argv[2];
+fs.appendFileSync(process.env.PROMPT_LOG, JSON.stringify(prompt) + '\n');
+if (prompt.includes('You are the planner')) {
+  const path = /Write the plan to (\S+)/.exec(prompt)[1];
+  fs.writeFileSync(path, JSON.stringify({ tasks: [{ title: 'Add extra', body: 'e', deps: [], touches: ['tests/extra.test.js'] }] }));
+} else if (prompt.includes('You are the builder')) {
+  fs.mkdirSync('tests', { recursive: true });
+  fs.writeFileSync('tests/extra.test.js', "const { extra } = require('../extra.js');\nassert(extra() > 0);\nassert(extra() < 9);\nassert(extra() === 2);\n");
+  fs.writeFileSync('extra.js', 'exports.extra = () => 2;\n');
+  execSync('git add -A && git commit -qm "feat: extra"');
+}
+`);
+  const cfg = JSON.parse(readFileSync(join(repo, 'wololo.config.json'), 'utf8'));
+  // passes in the step's worktree (a step gate skips it), fails every merge of the step
+  const mergeOnly = { name: 'merge-only', run: `node -e "process.exit(require('fs').existsSync('tests/extra.test.js') ? 1 : 0)"`, when: 'merge' };
+  setup({ workers: 2, gapRounds: 0, verifiers: 0, hillClimb: 0 }, { verify: { ...cfg.verify, steps: [...(cfg.verify.steps ?? []), mergeOnly] } });
+  wololo(['gate']); // the project's lock, as v-sim-v2 had one
+  assert.ok(readLock(repo));
+  const r = wololo(['autopilot', '--goal', 'extra', '--plan']);
+  assert.notEqual(r.code, 0, 'the step could not merge');
+  assert.match(r.out + r.err, /could not merge Add extra/);
+  const tests = Object.keys(readLock(repo)?.contract.tests ?? {});
+  assert.ok(!tests.some((f) => f.includes('extra.test.js')), `the lock holds only landed work, got ${tests.join(', ')} (by ${readLock(repo)?.by})`);
+});
+
 test('overwritten: the files git names when it refuses to start a merge', async () => {
   const { overwritten } = await import('../src/features/autopilot/parallel.js');
   const stderr = 'error: The following untracked working tree files would be overwritten by merge:\n\tassets/a.png\n\tdata/sim.json\nPlease move or remove them before you merge.\nAborting\n';

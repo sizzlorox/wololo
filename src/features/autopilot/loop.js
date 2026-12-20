@@ -243,8 +243,10 @@ export async function runLoop(ctx, opts) {
       const done = commitAll(root, `${title} (autopilot: landed, gate green)`);
       log(done.length ? `committed ${left.length} file(s) the agents left uncommitted${done[0] === '.' ? '' : ` (${done.join(', ')})`}` : 'could not commit what the agents left');
     }
-    // landed green: whatever verification it added is the bar from now on (a worker's lands at merge)
-    if (!process.env.WOLOLO_WORKER) raise(ctx, `autopilot: ${task?.id ?? 'goal'}`);
+    // landed green: whatever verification it added is the bar from now on (a worker's lands at merge).
+    // Not from a step's worktree either (a merger's fixer loop): v-sim-v2, the lock took step -122's tree,
+    // its merge then failed, and every later step failed the ratchet on tests main never had.
+    if (!process.env.WOLOLO_WORKER && ctx.stage !== 'step') raise(ctx, `autopilot: ${task?.id ?? 'goal'}`);
     let merged = '';
     if (opts.merge) {
       const m = await sh(config.autopilot.mergeCommand, { cwd: root });
