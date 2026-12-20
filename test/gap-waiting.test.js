@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { gapReviewPrompt } from '../src/features/autopilot/prompts.js';
-import { onlyWaiting } from '../src/features/autopilot/review.js';
+import { onlyWaiting, waitingSteps } from '../src/features/autopilot/review.js';
 
 // v-sim-v2: one step waited on the human for PixelLab credits, and that ended the run: no further gap
 // review, though M3 growth failed and the brief-scale balance run was only partly done
@@ -14,6 +14,16 @@ test('when every unfinished step waits on a person, the rest of the goal still g
   assert.equal(onlyWaiting([t('a', 'done'), art, t('b', 'todo')]), undefined, 'work still to do: build it first');
   assert.equal(onlyWaiting([t('a', 'done'), t('c', 'blocked', { blockedOn: 'plan-02' })]), undefined, 'waiting on another step is not waiting on a person');
   assert.equal(onlyWaiting([t('a', 'done')]), undefined, 'nothing waits');
+});
+
+test('steps waiting on a person are named to the gap reviewer even while other steps are still to do', () => {
+  // v-sim-v2 run 47: one step was still to do, so the waiting list was empty, and the reviewer re-added
+  // the blocked animal, growth and approval steps under new titles in a single round
+  const animals = t('Stop animals moving in sync', 'blocked', { blockedOn: 'human' });
+  const after = t('after', 'todo', { deps: ['Stop animals moving in sync'] });
+  assert.deepEqual(waitingSteps([t('a', 'done'), animals, after, t('b', 'todo')]), [animals, after]);
+  const p = gapReviewPrompt('wololo', 'goal', ['a'], [], 'gaps.json', { maxTasks: 5, waiting: ['Stop animals moving in sync'], planned: ['b'] });
+  assert.match(p, /already planned[^\n]*\n- b\n/i);
 });
 
 test('a step that can only start after one waiting on a person is waiting too', () => {

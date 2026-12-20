@@ -57,8 +57,12 @@ export async function reviewGaps(ctx, agent, group, round) {
   rmSync(path, { force: true });
   const window = config.autopilot.contextWindow;
   const done = tasks.filter((t) => t.status === 'done' && !t.splitInto).map((t) => t.title);
-  const waiting = (onlyWaiting(tasks) ?? []).map((t) => `${t.title}${t.blockedWhy ? ` (${truncate(t.blockedWhy, 160)})` : ''}`);
-  const prompt = gapReviewPrompt(config.bin, goal, done, unfinishedMarkers(root), path, { window: windowLabel(window), maxTasks: MAX_GAPS, rules: contextRules(window), size: stepSize(window), waiting, shots: listShots(root) });
+  // every open step, not only when all of them wait: v-sim-v2 re-added three blocked steps under new
+  // titles in one round because one other step was still to do, so none were listed
+  const waitingList = waitingSteps(tasks);
+  const waiting = waitingList.map((t) => `${t.title}${t.blockedWhy ? ` (${truncate(t.blockedWhy, 160)})` : ''}`);
+  const planned = tasks.filter((t) => t.status !== 'done' && !t.splitInto && !waitingList.includes(t)).map((t) => t.title);
+  const prompt = gapReviewPrompt(config.bin, goal, done, unfinishedMarkers(root), path, { window: windowLabel(window), maxTasks: MAX_GAPS, rules: contextRules(window), size: stepSize(window), waiting, planned, shots: listShots(root) });
   log(`gap review ${round}: checking the goal against what landed`);
   const ran = await runAgent(ctx, agentArgv(config, agent, prompt, { root: ctx.root, role: 'gap reviewer' }), 'gap reviewer', log);
 
@@ -108,6 +112,16 @@ export async function reviewGaps(ctx, agent, group, round) {
  */
 export function onlyWaiting(tasks) {
   const open = tasks.filter((t) => t.status !== 'done');
+  const waiting = waitingSteps(tasks);
+  return open.length && waiting.length === open.length ? open : undefined;
+}
+
+/**
+ * The open steps that wait on a person: blocked on one, or only startable after a step that is.
+ * @param {import('../board/store.js').Task[]} tasks
+ */
+export function waitingSteps(tasks) {
+  const open = tasks.filter((t) => t.status !== 'done');
   const byId = new Map(open.map((t) => [t.id, t]));
   // waiting: blocked on a person, or only startable after a step that is (one added after the blocked step)
   /** @type {(t: import('../board/store.js').Task, seen?: Set<string>) => boolean} */
@@ -117,7 +131,7 @@ export function onlyWaiting(tasks) {
     seen.add(t.id);
     return (t.deps ?? []).some((d) => { const dep = byId.get(d); return dep !== undefined && waits(dep, seen); });
   };
-  return open.length && open.every((t) => waits(t)) ? open : undefined;
+  return open.filter((t) => waits(t));
 }
 
 /**
