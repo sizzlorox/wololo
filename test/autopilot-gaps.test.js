@@ -82,3 +82,14 @@ test('autopilot.gapRounds 0 turns the gap review off, and a reviewer that writes
   assert.equal(silent.code, 0, silent.out + silent.err);
   assert.match(silent.out + silent.err, /gap reviewer wrote no findings; treating the plan as complete/);
 });
+
+test('a gap reviewer that fails reviewed nothing: the run does not end as complete', () => {
+  // v-sim-v2: the agent CLI was logged out; the reviewer printed "Not logged in" and exited 1, and the
+  // run called the plan complete with 7 steps blocked
+  const fail = 'if (process.argv[1].includes("You are the gap reviewer")) { console.log("Not logged in · Please run /login"); process.exit(1); }';
+  setup({ gapRounds: 1, command: [process.execPath, '-e', `${fail} process.argv[1].includes("You are the planner") && require("fs").writeFileSync(/Write the plan to (\\S+)/.exec(process.argv[1])[1], JSON.stringify({tasks:[{title:"Noop"}]}))`, '{prompt}'] });
+  const r = wololo(['autopilot', '--goal', 'Noop', '--plan']);
+  assert.notEqual(r.code, 0, r.out + r.err);
+  assert.match(r.out + r.err, /gap review 1 failed, so the goal was not checked: .*Not logged in/);
+  assert.doesNotMatch(r.out + r.err, /treating the plan as complete/);
+});

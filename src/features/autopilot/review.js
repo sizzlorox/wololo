@@ -3,7 +3,7 @@ import { listRepos, repoDir } from '../../core/repos.js';
 import { git } from '../../core/git.js';
 import { ensureDir, readJson } from '../../core/files.js';
 import { statePath } from '../../core/state.js';
-import { truncate } from '../../core/text.js';
+import { tail, truncate } from '../../core/text.js';
 import { readTasks, writeTask } from '../board/store.js';
 import { agentArgv } from './argv.js';
 import { runAgent } from './agent.js';
@@ -46,7 +46,7 @@ const norm = (title) => title.toLowerCase().replace(/\s+/g, ' ').trim();
  * @param {string} agent
  * @param {string} group
  * @param {number} round
- * @returns {Promise<number>} steps added
+ * @returns {Promise<{ added: number, failed?: string }>} steps added; `failed`: the reviewer agent failed, so nothing was reviewed
  */
 export async function reviewGaps(ctx, agent, group, round) {
   const { config, root } = ctx;
@@ -60,12 +60,19 @@ export async function reviewGaps(ctx, agent, group, round) {
   const waiting = (onlyWaiting(tasks) ?? []).map((t) => `${t.title}${t.blockedWhy ? ` (${truncate(t.blockedWhy, 160)})` : ''}`);
   const prompt = gapReviewPrompt(config.bin, goal, done, unfinishedMarkers(root), path, { window: windowLabel(window), maxTasks: MAX_GAPS, rules: contextRules(window), size: stepSize(window), waiting, shots: listShots(root) });
   log(`gap review ${round}: checking the goal against what landed`);
-  await runAgent(ctx, agentArgv(config, agent, prompt, { root: ctx.root, role: 'gap reviewer' }), 'gap reviewer', log);
+  const ran = await runAgent(ctx, agentArgv(config, agent, prompt, { root: ctx.root, role: 'gap reviewer' }), 'gap reviewer', log);
 
   const raw = existsSync(path) ? readJson(path, /** @type {any} */ (null)) : null;
   if (!Array.isArray(raw?.tasks)) {
+    // an agent that failed reviewed nothing: not "the plan is complete" (v-sim-v2: "Not logged in"
+    // ended a run as done with 7 steps blocked)
+    if (ran.code !== 0 || ran.timedOut || ran.unfinished) {
+      const why = tail(`${ran.stdout}\n${ran.stderr}`.trim(), 3) || `exit ${ran.code}`;
+      log(`gap review ${round} failed, so nothing was reviewed: ${why}`);
+      return { added: 0, failed: why };
+    }
     log('gap reviewer wrote no findings; treating the plan as complete');
-    return 0;
+    return { added: 0 };
   }
   const known = new Set(tasks.map((t) => norm(t.title)));
   /** @type {{ title: string, body: string }[]} */
@@ -83,7 +90,7 @@ export async function reviewGaps(ctx, agent, group, round) {
   const added = fresh.slice(0, MAX_GAPS);
   if (!added.length) {
     log(`gap review ${round}: ${repeats ? `nothing new (${repeats} repeat(s) of landed work ignored); ` : ''}the goal is met`);
-    return 0;
+    return { added: 0 };
   }
   const now = new Date().toISOString();
   let seq = Math.floor(Math.max(0, ...tasks.map((t) => t.seq ?? 0)));
@@ -92,7 +99,7 @@ export async function reviewGaps(ctx, agent, group, round) {
     writeTask(root, { id: `${group}-${String(seq).padStart(2, '0')}`, title: g.title, group, body: g.body, status: 'todo', queue: [], notes: [`${now} added by gap review ${round}`], seq, goal, created: now, updated: now });
   }
   log(`gap review ${round}: ${added.length} gap(s): ${added.map((g) => g.title).join('; ')}`);
-  return added.length;
+  return { added: added.length };
 }
 
 /**
@@ -128,10 +135,12 @@ export async function buildGroup(ctx, group, opts) {
     const r = await (parallel ? runParallel : drain)(ctx, group, opts);
     // a step waiting on a person (credits, a decision) does not stop the rest of the goal being built.
     // ponytail: parallel runs only (their scheduler skips blocked steps); a serial run stops at the first block
-    if (!r.ok && !(parallel && onlyWaiting(readTasks(ctx.root).filter((t) => t.group === group)))) return r;
+    if (!r.ok && (r.data?.broken || !(parallel && onlyWaiting(readTasks(ctx.root).filter((t) => t.group === group))))) return r;
     if (round > rounds) {
       return rounds ? { ...r, summary: `${r.summary}; gap review stopped after ${rounds} round(s) (autopilot.gapRounds): rerun --group to review again` } : r;
     }
-    if (!(await reviewGaps(ctx, opts.agent, group, round))) return r;
+    const review = await reviewGaps(ctx, opts.agent, group, round);
+    if (review.failed) return { ok: false, summary: `${r.summary}; gap review ${round} failed, so the goal was not checked: ${review.failed}. Fix it and resume the group`, details: r.details, data: r.data };
+    if (!review.added) return r;
   }
 }

@@ -84,6 +84,8 @@ export async function runParallel(ctx, group, opts) {
   /** @type {Map<string, { title: string, touches: string[], dir: string, started: string, done: Promise<void> }>} */
   const running = new Map();
   const quick = quickStops();
+  /** why the run stops starting workers (the agent or the machine is broken), or '' */
+  let broken = '';
   /** Steps that landed on their branch, in the order they finished. @type {string[]} */
   const unmerged = [];
   /** @type {Record<string, string>} */
@@ -190,7 +192,13 @@ export async function runParallel(ctx, group, opts) {
       unmerged.push(id);
       log(`worker landed ${t.title} on ${branchOf(id)}; queued to merge`);
     } else log(`worker for ${id} stopped (${t?.status ?? 'gone'}${t?.splitInto ? ', split' : ''})`);
-    if (t?.status === 'todo' && quick.stopped(id, startedAt, Date.now())) {
+    // every finished worker counts: one that landed or got blocked fast is not a failed start
+    const block = quick.stopped(id, startedAt, Date.now(), t?.status !== 'todo') && t?.status === 'todo';
+    if (quick.everywhere() && !broken) {
+      // not the steps' fault: blocking each in turn left nothing to build and "completed" the plan
+      broken = `workers for different steps stop right after starting (last: ${id}, log ${statePath(root, 'workers', `${id}.log`)}): the agent or the machine is broken (is the agent CLI logged in? try running it by hand). Nothing was blocked; fix it and resume the group`;
+      log(`stopping: ${broken}`);
+    } else if (block && !broken) {
       void board['task block'].run({ id, on: 'human', reason: `autopilot: its worker stopped right after starting, 3 times in a row (see ${statePath(root, 'workers', `${id}.log`)}); press r to try again` }, ctx);
       log(`worker for ${id} keeps stopping as it starts; blocked instead of starting it again`);
     }
@@ -348,7 +356,7 @@ export async function runParallel(ctx, group, opts) {
   if (seam) log(`${seam.touches?.[0]} is changed by most remaining steps, so they would run one at a time; added "${seam.title}" first`);
   for (let pass = 0; ; pass++) {
     scaffoldIfUnverifiable(ctx, group, all(), pass === 0);
-    for (const t of pickReady(all(), { running: [...running.keys()], unmerged, workers })) start(t);
+    if (!broken) for (const t of pickReady(all(), { running: [...running.keys()], unmerged, workers })) start(t);
     publish();
     if (unmerged.length) {
       const id = unmerged[0];
@@ -374,6 +382,7 @@ export async function runParallel(ctx, group, opts) {
   const blocked = tasks.filter((t) => t.status === 'blocked');
   const done = tasks.filter((t) => t.status === 'done').length;
   setStatus(root, { parallel: { workers, main, running: [], queue: [] } });
+  if (broken) return { ok: false, summary: `${done}/${tasks.length} step(s) landed in ${group}; stopped: ${broken}`, details, data: { group, broken: true } };
   if (blocked.length) {
     const lines = blocked.map((b) => `  ${b.title} (${b.id}): ${b.notes.findLast((n) => n.includes(' blocked: '))?.split(' blocked: ')[1] ?? `blocked on ${b.blockedOn}`}`);
     return { ok: false, summary: [`${done}/${tasks.length} step(s) landed in ${group}; ${blocked.length} blocked:`, ...lines, `  retry or skip them on the TUI's Board tab, then resume the group`].join('\n'), details, data: { group } };

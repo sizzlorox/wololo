@@ -16,3 +16,20 @@ test('a worker that keeps stopping right after it starts is caught on the third 
   assert.equal(seen.stopped('c', 0, 10), false);
   assert.equal(seen.stopped('c', 0, 10), false);
 });
+
+test('different steps all stopping as they start is the environment, not the steps', () => {
+  // v-sim-v2: the agent CLI was logged out; one step after another died on start and each was
+  // blocked on a human, until the plan had nothing left to build
+  const seen = quickStops();
+  seen.stopped('a', 0, 10);
+  seen.stopped('a', 0, 10);
+  assert.equal(seen.everywhere(), false, 'one step: maybe just that step');
+  seen.stopped('b', 0, 10);
+  assert.equal(seen.everywhere(), true, 'a second step too, nothing ran in between');
+  seen.stopped('c', 0, QUICK_MS + 1);
+  assert.equal(seen.everywhere(), false, 'a worker that ran clears it');
+  seen.stopped('d', 0, 10);
+  seen.stopped('e', 0, 10, true);
+  seen.stopped('f', 0, 10);
+  assert.equal(seen.everywhere(), false, 'a worker that landed fast clears it too: quick is not failed');
+});
