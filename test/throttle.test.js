@@ -2,7 +2,14 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { availableParallelism, constants, getPriority } from 'node:os';
 import { test } from 'node:test';
-import { affinityOf, cpuMask, throttle } from '../src/core/throttle.js';
+import { affinityOf, cpuMask, parseSnapshot, throttle } from '../src/core/throttle.js';
+
+test("one process with a control character in its command line doesn't blind the keeper", () => {
+  // what Windows PowerShell 5.1's ConvertTo-Json printed on the person's machine: a raw control character
+  const text = `{"freeMB":37166,"table":[{"pid":7,"ppid":1,"created":1,"name":"x.exe","command":"x.exe --title a\u0001b","affinity":0,"low":false,"mb":3}]}\r\n`;
+  assert.equal(parseSnapshot(text)?.table[0].pid, 7);
+  assert.equal(parseSnapshot('not json'), undefined);
+});
 
 // v-sim-v2: an agent ran a balance sim with --jobs 20 next to vitest and pegged all 24 cores while
 // the person was gaming. Everything an autopilot starts inherits its priority and core set.

@@ -100,8 +100,18 @@ function snapshot() {
     '@{ freeMB = [int]((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1KB); table = @($out) } | ConvertTo-Json -Compress -Depth 3',
   ].join('\n');
   const r = spawnSync('powershell', ['-NoProfile', '-Command', script], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  return parseSnapshot(String(r.stdout));
+}
+
+/**
+ * Windows PowerShell 5.1 leaves control characters raw in JSON strings: one process with one in its
+ * command line made every snapshot unreadable, and the keeper silently capped and killed nothing.
+ * @param {string} text @returns {{ table: import('./run-tree.js').Proc[], freeMB: number } | undefined}
+ */
+export function parseSnapshot(text) {
   try {
-    return JSON.parse(String(r.stdout).trim());
+    // eslint-disable-next-line no-control-regex
+    return JSON.parse(text.trim().replace(/[\u0000-\u001f]/g, ' '));
   } catch {
     return undefined;
   }
