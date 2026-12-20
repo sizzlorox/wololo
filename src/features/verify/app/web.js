@@ -121,6 +121,20 @@ async function reachable(url, ms) {
   return false;
 }
 
+/** Wait until nothing answers at a URL (a server still shutting down lets go). @param {string} url @param {number} ms */
+async function free(url, ms) {
+  const end = Date.now() + ms;
+  for (;;) {
+    try {
+      await fetch(url, { signal: AbortSignal.timeout(2000) });
+    } catch {
+      return true;
+    }
+    if (Date.now() >= end) return false;
+    await sleep(300);
+  }
+}
+
 /** @param {() => Promise<{type:string,webSocketDebuggerUrl?:string}[]>} list */
 export async function pageSocket(list, attempts = 50) {
   for (let i = 0; i < attempts; i++) {
@@ -270,6 +284,11 @@ export async function runWeb(check, where) {
     // parallel worktrees run the same steps on the same port and dev-server cache (see turn.js)
     handOn = await browserTurn(statePath(where.root));
     if (check.start) {
+      // something already answering there would be checked instead of the app, then vanish mid-check
+      // (v-sim-v2: Vite with --strictPort exited on the taken port 5199; the page loaded from another
+      // server, whose modules then failed with ERR_CONNECTION_REFUSED when it stopped)
+      // ponytail: 15s covers a server shutting down; one that stays is reported, not waited out
+      if (/^https?:/.test(url) && !(await free(url, 15_000))) return { ok: false, problems: [`something else already answers at ${url} before \`${check.start}\` started: stop it, or give this check its own port`] };
       server = startApp(check.start, where.cwd);
       const up = await Promise.race([reachable(url, check.readyMs ?? 90_000), server.exited.then(() => false)]);
       if (!up) return { ok: false, problems: [server.exit() !== null ? `\`${check.start}\` exited (${server.exit()}) before ${url} answered:\n${tail(server.output(), 20)}` : `the app never answered at ${url} after \`${check.start}\``] };
