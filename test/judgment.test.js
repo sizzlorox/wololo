@@ -2,8 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { statePath } from '../src/core/state.js';
-import { judgedScores } from '../src/features/autopilot/climb.js';
+import { judgedScores, judgeFile, judgeNow } from '../src/features/autopilot/climb.js';
 import { readTasks } from '../src/features/board/store.js';
 import { git, prompts, repo, scratch, setup, wololo } from './helpers/autopilot-fixture.js';
 
@@ -48,12 +47,53 @@ test('judge scores count only for the exact state they were given for', () => {
   setup({ verifiers: 0, gapRounds: 0, hillClimb: 0, base: 'master' });
   requireJudgment();
   assert.equal(wololo(['autopilot', '--goal', 'Add a greet helper']).code, 0);
-  assert.ok(existsSync(statePath(repo, 'judge.json')));
+  assert.ok(existsSync(judgeFile(repo)));
   assert.deepEqual(judgedScores(repo), { intent: 1, craft: 1, looks: 1 }, 'for the state that was judged');
   writeFileSync(join(repo, 'feature.js'), 'export const greet = (n) => `hi ${n}`;\n');
   assert.deepEqual(judgedScores(repo), {}, 'an uncommitted change since: stale');
   git(['commit', '-qam', 'change']);
   assert.deepEqual(judgedScores(repo), {}, 'a new commit since: stale');
+});
+
+test('parallel workers sharing one state dir each keep their own judge verdict', async () => {
+  // v-sim-v2, 3 workers: one judge.json in the shared state; each judge deleted, read and overwrote another's
+  const { mkdirSync, mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { spawnSync } = await import('node:child_process');
+  const base = mkdtempSync(join(tmpdir(), 'wololo-judges-'));
+  const checkout = (/** @type {string} */ name) => {
+    const d = join(base, name);
+    mkdirSync(join(d, '.wololo'), { recursive: true });
+    writeFileSync(join(d, '.wololo', 'rubric.json'), JSON.stringify({ criteria: [{ id: 'intent', type: 'judgment', weight: 1 }] }));
+    for (const a of [['init', '-q'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't'], ['add', '-A'], ['commit', '-qm', 'init']]) spawnSync('git', a, { cwd: d });
+    return d;
+  };
+  const [a, b] = [checkout('a'), checkout('b')];
+  const saved = process.env.WOLOLO_STATE;
+  process.env.WOLOLO_STATE = join(base, 'shared-state');
+  try {
+    /** @type {() => void} */
+    let bDone = () => {};
+    const bFinished = new Promise((r) => (bDone = () => r(undefined)));
+    // a's judge is slow: b's judge starts after it and finishes before it writes
+    const judge = (/** @type {number} */ score, /** @type {Promise<unknown> | null} */ wait, /** @type {(() => void) | null} */ done) => ({
+      goal: 'g', base: 'HEAD',
+      spawn: async (/** @type {string} */ _role, /** @type {string} */ prompt) => {
+        await wait;
+        writeFileSync(/** @type {string} */ (/Write (\S+) as JSON/.exec(prompt)?.[1]), JSON.stringify({ scores: { intent: score }, notes: {} }));
+        done?.();
+      },
+    });
+    const ctx = (/** @type {string} */ root) => /** @type {any} */ ({ root, config: { bin: 'wololo' } });
+    const [va, vb] = await Promise.all([judgeNow(ctx(a), judge(0.3, bFinished, null)), judgeNow(ctx(b), judge(0.9, null, bDone))]);
+    assert.deepEqual(va.scores, { intent: 0.3 }, "a's verdict is a's");
+    assert.deepEqual(vb.scores, { intent: 0.9 }, "b's verdict is b's");
+    assert.deepEqual(judgedScores(a), { intent: 0.3 });
+    assert.deepEqual(judgedScores(b), { intent: 0.9 });
+  } finally {
+    if (saved === undefined) delete process.env.WOLOLO_STATE;
+    else process.env.WOLOLO_STATE = saved;
+  }
 });
 
 test('a workspace whose checks are all per repo gets no bogus "scaffold the project" step', async () => {

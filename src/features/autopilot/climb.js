@@ -1,5 +1,7 @@
 import { seenByPeople } from '../guard/coverage.js';
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { listShots } from '../verify/app/run.js';
 import { diffHint } from '../../core/repos.js';
 import { ensureDir } from '../../core/files.js';
@@ -46,8 +48,13 @@ export function judgePrompt(bin, goal, base, questions, path, shots = [], produc
   ].join('\n');
 }
 
-/** @param {string} root */
-const judgeFile = (root) => statePath(root, 'judge.json');
+/**
+ * One verdict file per checkout. Parallel workers share one state dir (WOLOLO_STATE), and a single
+ * judge.json let each worker's judge delete, read and overwrite another's verdict: v-sim-v2 with 3
+ * workers took other steps' scores as its own, or found none and re-judged or undid kept rounds.
+ * @param {string} root
+ */
+export const judgeFile = (root) => statePath(root, 'judge', `${createHash('sha1').update(resolve(root).toLowerCase()).digest('hex').slice(0, 12)}.json`);
 
 /** @param {unknown} v */
 const clamp = (v) => Math.max(0, Math.min(1, /** @type {number} */ (v)));
@@ -85,7 +92,7 @@ export async function judgeNow(ctx, o) {
   }
   if (!questions.length) return { scores: {}, notes: {} };
   const path = judgeFile(root);
-  ensureDir(statePath(root));
+  ensureDir(dirname(path));
   rmSync(path, { force: true });
   const state = snapshot(root); // what is judged: the judge must not change files, so this is it
   await o.spawn('judge', judgePrompt(config.bin, o.goal, o.base, questions, path, listShots(root), o.product));
