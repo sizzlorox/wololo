@@ -8,7 +8,7 @@ import { refreshConfig } from './adopt.js';
 import { mirrorWorkspace } from './mirror.js';
 import { removeWorktree, shareDeps } from '../../core/worktree.js';
 import { detach, reattach } from './trial-merge.js';
-import { clearUnfinishedMerge as clearMerge, snapshot as commitLocal } from './checkout.js';
+import { clearUnfinishedMerge as clearMerge, mergeMainInto, snapshot as commitLocal } from './checkout.js';
 import { closeSync, existsSync, mkdirSync, openSync, writeFileSync } from 'node:fs';
 import { quickStops } from './respawn.js';
 import { basename, dirname, join } from 'node:path';
@@ -324,14 +324,7 @@ export async function runParallel(ctx, group, opts) {
       state(problem.conflicts.length ? `conflict in ${problem.conflicts.length} file(s): merger agent` : 'merged result fails the gate: merger agent');
       log(`${t.title}: ${problem.conflicts.length ? `conflicts in ${problem.conflicts.join(', ')}` : 'merged result fails the gate'}; a merger agent reconciles it with ${main}`);
       const landed = repos.flatMap((r) => gitOut(repoDir(root, r), ['log', '--format=%s', `${branch}..HEAD`]).split('\n').filter(Boolean)).slice(0, 10);
-      /** @type {string[]} */
-      const conflicts = [];
-      for (const r of repos) {
-        const w = wt(id, r);
-        clearUnfinishedMerge(w);
-        const inTree = git(w, ['merge', '--no-edit', mainOf(r)]);
-        if (inTree.status !== 0) conflicts.push(...git(w, ['diff', '--name-only', '--diff-filter=U']).stdout.split('\n').filter(Boolean).map((f) => (r === '.' ? f : `${r}/${f}`)));
-      }
+      const conflicts = mergeMainInto(repos.map((r) => ({ repo: r, dir: wt(id, r), main: mainOf(r) })), log);
       // a step gate in the worktree, like the worker's: the large checks run when it merges again
       /** @type {import('../../core/types.js').Ctx} */
       const wctx = { ...ctx, root: dir, stage: 'step' };

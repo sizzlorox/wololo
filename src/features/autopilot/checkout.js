@@ -21,6 +21,26 @@ export function clearUnfinishedMerge(dir, log) {
 }
 
 /**
+ * Merge each repo's main into the step's worktree for it, before a merger agent reconciles them.
+ * Returns the files left in conflict, prefixed by repo. A repo with no folder in the step's worktree
+ * is skipped: git run there gave no output, and reading its conflicts threw (another project's
+ * workspace, a step that changed one of two repos).
+ * @param {{ repo: string, dir: string, main: string }[]} trees @param {(line: string) => void} log
+ */
+export function mergeMainInto(trees, log) {
+  /** @type {string[]} */
+  const conflicts = [];
+  for (const { repo, dir, main } of trees) {
+    if (!existsSync(dir)) continue;
+    clearUnfinishedMerge(dir, log);
+    if (git(dir, ['merge', '--no-edit', main]).status === 0) continue;
+    const files = (git(dir, ['diff', '--name-only', '--diff-filter=U']).stdout ?? '').split('\n').filter(Boolean);
+    conflicts.push(...files.map((f) => (repo === '.' ? f : `${repo}/${f}`)));
+  }
+  return conflicts;
+}
+
+/**
  * Commit the main checkout's uncommitted changes to tracked files (and the given untracked files).
  * @param {{ root: string, repos: string[], group: string, log: (line: string) => void }} at
  * @param {string} title  the step about to merge
