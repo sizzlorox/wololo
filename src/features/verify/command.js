@@ -63,10 +63,11 @@ export function largeSteps(ctx) {
 
 /**
  * @param {import('../../core/types.js').Ctx} ctx
- * @param {{ fast?: boolean, steps?: string[], bail?: boolean, record?: boolean, stage?: 'step' | 'merge' }} opts
+ * @param {{ fast?: boolean, steps?: string[], bail?: boolean, record?: boolean, stage?: 'step' | 'merge' | 'pr' }} opts
  *   stage: step = a gate inside a parallel worker, run on every iteration: large checks (when: merge, or
  *   slower than verify.slowSec last time) wait for the merge gate. merge = everything. Default: step
- *   inside a worker, merge elsewhere.
+ *   inside a worker, merge elsewhere. pr = everything plus the review checks (when: pr), which no
+ *   other stage runs.
  */
 export async function runVerify(ctx, opts) {
   const { config, root } = ctx;
@@ -81,6 +82,9 @@ export async function runVerify(ctx, opts) {
   const slowMs = (config.verify.slowSec ?? SLOW_SEC) * 1000;
   /** @type {{ name: string, why: string }[]} */
   const deferred = [];
+  /** review checks (when: pr) only the PR gate runs; naming one with --step runs it anywhere */
+  const prOnly = stage === 'pr' || opts.steps?.length ? [] : steps.filter((s) => s.when === 'pr').map((s) => s.name);
+  steps = steps.filter((s) => !prOnly.includes(s.name));
   if (stage === 'step' && !opts.steps?.length) {
     steps = steps.filter((s) => {
       const why = largeWhy(s, timings, slowMs);
@@ -114,9 +118,9 @@ export async function runVerify(ctx, opts) {
   if (results.length) writeJson(timingsFile(root), { ...readJson(timingsFile(root), {}), ...Object.fromEntries(results.map((r) => [r.name, r.ms])) });
   const configured = every.length > 0;
   // a step gate with every check deferred is still a pass: the merge gate runs them
-  const ok = configured && (results.length > 0 || deferred.length > 0) && results.every((r) => r.ok);
+  const ok = configured && (results.length > 0 || deferred.length > 0 || prOnly.length > 0) && results.every((r) => r.ok);
   if (opts.record !== false) recordEvent(root, { type: 'verify', ok, fast: !!opts.fast, stage, failed: results.filter((r) => !r.ok).map((r) => r.name), ...(deferred.length ? { deferred: deferred.map((d) => d.name) } : {}) });
-  return { ok, configured, results, deferred };
+  return { ok, configured, results, deferred, prOnly };
 }
 
 /** @type {import('../../core/types.js').Command[]} */

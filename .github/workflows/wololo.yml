@@ -13,4 +13,5 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      - run: node bin/wololo.js gate
+      # a pull request gets the PR gate: the review checks (when: pr) run there too
+      - run: node bin/wololo.js gate $([ "$GITHUB_EVENT_NAME" = pull_request ] && echo --pr)

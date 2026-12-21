@@ -131,7 +131,8 @@ export function contractOf(ctx, base) {
     if (text !== undefined) c.files[key(join(dir, rel))] = hash(text);
   };
   for (const s of allSteps({ ...ctx, config })) {
-    c.steps[s.name] = s.app ? JSON.stringify(s.app) : (s.run ?? '');
+    // when: pr leaves a check out of every step and merge gate: moving one there needs a human
+    c.steps[s.name] = `${s.when === 'pr' ? PR : ''}${s.app ? JSON.stringify(s.app) : (s.run ?? '')}`;
     const src = sources.get(s.cwd) ?? source(s.cwd, undefined);
     const scripts = JSON.parse(src.read('package.json') ?? '{}').scripts ?? {};
     const run = s.run ?? '';
@@ -167,6 +168,9 @@ export function contractOf(ctx, base) {
   }
   return c;
 }
+
+/** Marks a step that runs only at the PR gate (when: pr) in the contract. */
+const PR = 'when: pr · ';
 
 /** In `files`: a file a step only checks exists; any content is fine, deleting it is not. */
 const EXISTS = 'exists';
@@ -210,7 +214,7 @@ export function compare(locked, now) {
   const added = [];
   for (const [name, run] of Object.entries(locked.steps)) {
     if (!(name in now.steps)) weakened.push(`verify step "${name}" was removed (it ran: ${run})`);
-    else if (now.steps[name] !== run && !appStricter(run, now.steps[name])) weakened.push(`verify step "${name}" was changed: ${run} → ${now.steps[name]}`);
+    else if (now.steps[name] !== run && !appStricter(run, now.steps[name]) && `${PR}${now.steps[name]}` !== run) weakened.push(`verify step "${name}" was changed: ${run} → ${now.steps[name]}`);
   }
   for (const name of Object.keys(now.steps)) if (!(name in locked.steps)) added.push(`verify step "${name}"`);
   for (const [s, cmd] of Object.entries(locked.scripts)) {

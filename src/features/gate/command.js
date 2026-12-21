@@ -17,7 +17,7 @@ export function constraintPart(ctx) {
 /**
  * The merge gate: the single answer to "can this agent merge its own code?"
  * @param {import('../../core/types.js').Ctx} ctx
- * @param {{ judge?: Record<string, number> | (() => Promise<Record<string, number>>), base?: string, visual?: boolean, strictMetrics?: boolean, onScore?: (score: Awaited<ReturnType<typeof runScore>>) => void }} [opts]  A judge callback sees the screenshots from this verification run.
+ * @param {{ judge?: Record<string, number> | (() => Promise<Record<string, number>>), base?: string, pr?: boolean, visual?: boolean, strictMetrics?: boolean, onScore?: (score: Awaited<ReturnType<typeof runScore>>) => void }} [opts]  A judge callback sees the screenshots from this verification run.
  */
 export async function runGate(ctx, opts = {}) {
   /** @type {{ name: string, ok: boolean, detail: string[], failed?: string[] }[]} */
@@ -28,7 +28,7 @@ export async function runGate(ctx, opts = {}) {
 
   parts.push(constraintPart(ctx));
 
-  const verify = await runVerify(ctx, { record: false });
+  const verify = await runVerify(ctx, { record: false, ...(opts.pr ? { stage: /** @type {const} */ ('pr') } : {}) });
   parts.push({
     name: 'verify',
     ok: verify.ok,
@@ -37,6 +37,7 @@ export async function runGate(ctx, opts = {}) {
       ? [
           ...verify.results.filter((r) => !r.ok).map((r) => `FAIL ${r.name}\n${r.output}`),
           ...(verify.deferred?.length ? [`deferred to the merge gate (it runs them before this lands): ${verify.deferred.map((d) => `${d.name} (${d.why})`).join(', ')}`] : []),
+          ...(verify.prOnly.length ? [`left to the PR gate (wololo gate --pr): ${verify.prOnly.join(', ')}`] : []),
         ]
       : ['no verify steps configured'],
   });
@@ -99,11 +100,14 @@ export const commands = [
   {
     name: 'gate',
     summary: 'Merge gate: adapters in sync + constraints + verify + rubric. Exit 0 means the agent may merge.',
-    options: { judge: { type: 'string[]', description: 'Judgment scores for rubric criteria, e.g. --judge ux=0.8' } },
+    options: {
+      judge: { type: 'string[]', description: 'Judgment scores for rubric criteria, e.g. --judge ux=0.8' },
+      pr: { type: 'boolean', description: 'The PR gate: also run the review checks (verify steps marked when: pr)' },
+    },
     async run(input, ctx) {
       /** @type {Record<string, number>} */
       const judge = Object.fromEntries((input.judge ?? []).map((/** @type {string} */ p) => [p.split('=')[0], Number(p.split('=')[1])]));
-      const r = await runGate(ctx, { judge });
+      const r = await runGate(ctx, { judge, pr: !!input.pr });
       return {
         ok: r.ok,
         summary: r.ok ? 'gate: PASS, safe to merge' : `gate: BLOCKED by ${r.parts.filter((p) => !p.ok).map((p) => p.name).join(', ')}`,

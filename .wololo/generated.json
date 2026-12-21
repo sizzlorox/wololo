@@ -79,7 +79,7 @@
     ".github/agents/reviewer.agent.md": "e5f0216b092cc20a",
     ".github/agents/verifier.agent.md": "6000ec26e367d3a3",
     ".github/hooks/wololo.json": "dd47a10623dc0b43",
-    ".github/workflows/wololo.yml": "14ffc5e513ee8512",
+    ".github/workflows/wololo.yml": "5e1c43ab39e46289",
     ".opencode/agent/coordinator.md": "43df1cbae129f9c7",
     ".opencode/agent/gardener.md": "2b4dba8d55f08835",
     ".opencode/agent/reviewer.md": "7c3db606acac6050",
