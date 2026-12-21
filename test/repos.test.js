@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { changedSince, commitAll, commitsSince, diffHint, dirty, heads, listRepos, snapshot } from '../src/core/repos.js';
+import { aheadOfMainHeads, changedSince, commitAll, commitsSince, diffHint, dirty, forkPoints, heads, listRepos, snapshot } from '../src/core/repos.js';
 
 /** A folder holding two repos, frontend and backend, like a fullstack checkout. */
 function workspace() {
@@ -91,4 +91,26 @@ test('dirty keeps the first path whole when it is a modified tracked file (a sta
   const single = join(root, 'backend');
   writeFileSync(join(single, 'README.md'), 'changed too');
   assert.deepEqual(dirty(single).map((l) => l.slice(3)), ['README.md'], 'a single repo too');
+});
+
+test("forkPoints: a workspace worker's step since main is each repo's merge-base, in heads()' shape", () => {
+  // another project: one `git merge-base HEAD <JSON map>` at the workspace root (not a repo) gave '',
+  // so a rebuilt step's verifier got an empty diff
+  const root = workspace();
+  const step = mkdtempSync(join(tmpdir(), 'wololo-ws-step-'));
+  const g = (/** @type {string} */ cwd, /** @type {string[]} */ a) => spawnSync('git', a, { cwd, encoding: 'utf8' }).stdout.trim();
+  const forked = { backend: g(join(root, 'backend'), ['rev-parse', 'HEAD']), frontend: g(join(root, 'frontend'), ['rev-parse', 'HEAD']) };
+  for (const r of ['frontend', 'backend']) g(join(root, r), ['worktree', 'add', '-qb', 'step', join(step, r)]);
+  writeFileSync(join(step, 'frontend', 'login.js'), 'x');
+  g(join(step, 'frontend'), ['add', '-A']);
+  g(join(step, 'frontend'), ['commit', '-qm', 'step work']);
+  for (const r of ['frontend', 'backend']) { // main moves on in both repos
+    writeFileSync(join(root, r, 'later.txt'), 'y');
+    g(join(root, r), ['add', '-A']);
+    g(join(root, r), ['commit', '-qm', 'main later']);
+  }
+  assert.deepEqual(JSON.parse(forkPoints(step)), forked);
+  assert.equal(aheadOfMainHeads(step), 1);
+  assert.deepEqual(changedSince(step, forkPoints(step)), ['frontend/login.js'], 'the whole step, nothing main added');
+  assert.equal(forkPoints(join(step, 'frontend')), forked.frontend, 'a single repo: a plain sha');
 });

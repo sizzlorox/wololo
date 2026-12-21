@@ -78,6 +78,29 @@ export function mainHeads(root) {
   return JSON.stringify(Object.fromEntries(repos.map((r) => [r, tip(r)])));
 }
 
+/**
+ * Where this checkout forked from main, asked from a worker's worktree, in heads()' shape: each repo's
+ * merge-base with its main checkout's HEAD, computed in that repo's folder. A workspace root is no git
+ * repo and mainHeads() is a JSON map there, so one `git merge-base HEAD <map>` gave '' (no diff at all).
+ * @param {string} root
+ */
+export function forkPoints(root) {
+  const repos = listRepos(root);
+  const main = parseBase(mainHeads(root));
+  const at = (/** @type {string} */ r) => gitOut(repoDir(root, r), ['merge-base', 'HEAD', main[r] ?? 'HEAD']);
+  if (repos.length === 1 && repos[0] === '.') return at('.');
+  return JSON.stringify(Object.fromEntries(repos.map((r) => [r, at(r)])));
+}
+
+/**
+ * Commits this checkout has that main does not, over every repo.
+ * @param {string} root
+ */
+export function aheadOfMainHeads(root) {
+  const main = parseBase(mainHeads(root));
+  return listRepos(root).reduce((n, r) => n + (main[r] ? Number(gitOut(repoDir(root, r), ['rev-list', '--count', `${main[r]}..HEAD`])) || 0 : 0), 0);
+}
+
 /** @param {string} base @returns {Record<string, string>} */
 export function parseBase(base) {
   if (!base) return {};

@@ -2,8 +2,7 @@ import { statSync } from 'node:fs';
 import { raise } from '../guard/lock.js';
 import { listShots } from '../verify/app/run.js';
 import { goalText, mcpMentions, missingServers, stepTools, unusedServers } from '../guard/tools.js';
-import { changedSince, commitAll, commitsSince as since, dirty, heads, listRepos, mainHeads, snapshot } from '../../core/repos.js';
-import { gitOut } from '../../core/git.js';
+import { aheadOfMainHeads, changedSince, commitAll, commitsSince as since, dirty, forkPoints, heads, snapshot } from '../../core/repos.js';
 import { sh } from '../../core/exec.js';
 import { CONFIG_FILE, recordEvent } from '../../core/state.js';
 import { shortHash, tail } from '../../core/text.js';
@@ -89,14 +88,12 @@ export const slowCheck = (command, minutes) =>
   `the builder kept waiting on \`${command.slice(0, 160)}\`, which takes longer than an agent may run (autopilot.agentTimeoutMinutes = ${minutes ?? 45}). Make that check faster (fewer seeds or years, a coarser tick, a smaller sample) or raise the limit`;
 
 /**
- * Commits this checkout has that its main checkout's branch does not: 0 outside a worker's worktree,
- * or in a workspace of several repos.
- * ponytail: single repo only; a workspace step is built again on resume.
+ * Commits this checkout has that its main checkout's branches do not, over every repo: 0 outside a
+ * worker's worktree.
  * @param {string} root
  */
 function aheadOfMain(root) {
-  if (!process.env.WOLOLO_WORKER || listRepos(root).join() !== '.') return 0;
-  return Number(gitOut(root, ['rev-list', '--count', `${mainHeads(root)}..HEAD`])) || 0;
+  return process.env.WOLOLO_WORKER ? aheadOfMainHeads(root) : 0;
 }
 
 /**
@@ -178,7 +175,7 @@ export async function runLoop(ctx, opts) {
   const resumed = task && builtAlready(task.notes ?? []) ? ahead : 0;
   // a step's branch already holding work (a block, then a release: the builder runs again and may change
   // nothing) is still the change; v-sim-v2: verifiers got an empty diff from HEAD and blocked the step
-  const base = ahead ? gitOut(root, ['merge-base', 'HEAD', mainHeads(root)]) : heads(root);
+  const base = ahead ? forkPoints(root) : heads(root);
   const started = Date.now();
   if (task) {
     const claimed = await board['task claim'].run({ id: task.id, agent: `autopilot:${opts.agent}` }, ctx);
