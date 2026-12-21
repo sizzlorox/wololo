@@ -60,6 +60,8 @@ export function ratchet(ctx, opts = {}) {
   if (process.env.WOLOLO_WORKER && opts.base) return judge(contractOf(ctx, opts.base), mainHeads(ctx.root), lockHere(ctx.root));
   const lock = lockHere(ctx.root);
   if (!lock) {
+    // a trial merge (or a step's worktree) is not main: the lock is main's tests, from a tree that landed
+    if (forkPoint(ctx.root) || trialBase(ctx.root)) return { ok: true, weakened: [], inherited: [], added: [], contract };
     writeLock(ctx.root, contract, 'first gate run');
     return { ok: true, weakened: [], inherited: [], added: [], contract };
   }
@@ -129,6 +131,21 @@ function forkPoint(root) {
 }
 
 /**
+ * The main checkout is on autopilot's trial merge (a detached HEAD whose gate has not passed yet): the
+ * branch heads it started from (heads() format), or undefined. The tree may never land; the lock must
+ * not take it (another project: a lock written mid-trial held tests main never had, read as "deleted").
+ * @param {string} root
+ */
+function trialBase(root) {
+  if (resolve(mainCheckout(root)) !== resolve(root)) return undefined;
+  /** @type {Record<string, string>} */
+  const on = readJson(statePath(root, 'trial-merge.json'), {});
+  const shas = Object.fromEntries(Object.entries(on).filter(([, b]) => b !== 'HEAD').map(([r, b]) => [r, gitOut(repoDir(root, r), ['rev-parse', b])]));
+  if (!Object.keys(shas).length) return undefined;
+  return Object.keys(shas).length === 1 && shas['.'] ? shas['.'] : JSON.stringify(shas);
+}
+
+/**
  * What `verify approve` would accept, and the lock it would write. From the main checkout: every
  * weakening against the lock, and the tree as it is. From a step's worktree: only what that step
  * changed since its branch left main, applied to the lock, so another step's pending approval or a
@@ -141,7 +158,8 @@ function forkPoint(root) {
 export function approvable(ctx) {
   const now = contractOf(ctx);
   const lock = lockHere(ctx.root);
-  const fork = forkPoint(ctx.root);
+  // mid trial merge, an approval is the merge's: it waits for the merge to land like a worktree's
+  const fork = forkPoint(ctx.root) ?? trialBase(ctx.root);
   if (!lock || !fork) return { ...(lock ? compare(lock, now) : { weakened: [], added: [] }), accept: () => writeLock(ctx.root, now, 'human') };
   const base = contractOf(ctx, fork);
   const subject = (/** @type {string} */ w) => w.split(': ')[0];
