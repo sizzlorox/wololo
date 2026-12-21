@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -30,7 +31,7 @@ if (prompt.includes('You are the planner')) {
 }
 `;
 
-test('autopilot learns a workflow builders keep repeating, adopts it on trial and hands it to the next matching builder', () => {
+test('autopilot learns a workflow builders keep repeating, adopts it on trial and hands it to the next matching builder', async () => {
   writeFileSync(join(scratch, 'agent.cjs'), AGENT);
   setup({ verifiers: 0, gapRounds: 0 });
   const r = wololo(['autopilot', '--goal', 'four helpers', '--plan']);
@@ -57,6 +58,17 @@ test('autopilot learns a workflow builders keep repeating, adopts it on trial an
   const claude = readFileSync(join(repo, '.claude', 'skills', `learned-${item.id}`, 'SKILL.md'), 'utf8');
   assert.match(claude, /disable-model-invocation: true/, 'Claude Code gets it as a by-hand skill only');
   assert.match(wololo(['gate']).out, /gate: PASS/, 'generated copies stay in sync');
+
+  // autopilot retires it later (no gain): its Claude Code copy must go with it, else the gate reports drift
+  const usage = join(repo, '.wololo', 'state', 'usage');
+  for (let n = 0; n < 3; n++) writeFileSync(join(usage, `later-${n}.json`), JSON.stringify({ id: `later-${n}`, role: 'builder', ts: new Date(Date.now() + 1000).toISOString(), turns: 99, learned: [item.id] }));
+  const { learn } = await import('../src/features/learn/learn.js');
+  const { loadConfig } = await import('../src/core/config.js');
+  await learn(/** @type {any} */ ({ root: repo, config: loadConfig(repo) }), 'claude', () => {});
+  assert.equal(listLearned(repo)[0]?.status, 'retired');
+  assert.ok(!existsSync(join(repo, '.claude', 'skills', `learned-${item.id}`, 'SKILL.md')), 'a retired skill\'s copy is removed');
+  assert.match(wololo(['gate']).out, /gate: PASS/, 'no drift after it is retired');
+  assert.equal(spawnSync('git', ['status', '--porcelain'], { cwd: repo, encoding: 'utf8' }).stdout.trim(), '', 'and the removal is committed');
 });
 
 test('autopilot.learn = off learns nothing; suggest only queues the workflow', () => {

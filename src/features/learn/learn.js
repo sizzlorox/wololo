@@ -122,6 +122,8 @@ export async function learn(ctx, agent, log) {
     saveLearned(root, { ...item, ...verdict, decided: new Date().toISOString() });
     log(`learned skill "${item.title}" ${verdict.status}: ${verdict.reason}`);
     enqueue(root, [{ title: `learned skill ${verdict.status}: ${item.title}`, body: verdict.reason, kind: 'finding', source: 'wololo', tags: ['learned'] }]);
+    // a retired skill's Claude Code copy goes too, or every gate after this reports drift
+    runSync(ctx, {});
     commitLearned(root, `wololo: learned skill ${verdict.status}: ${item.title}`);
   }
 
