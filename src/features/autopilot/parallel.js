@@ -335,7 +335,9 @@ export async function runParallel(ctx, group, opts) {
         continue; // the merger did not finish the merge: the next attempt starts over
       }
       // gate green in the worktree before trying main again (fixer loop, no verifiers)
-      await runLoop(wctx, { agent: opts.agent, focuses: [], max: opts.max });
+      // the step's goal for the judge only: with no goal judgedGate never judged, and every round failed
+      // on "pending judgment" until the step blocked (a goal here would start a builder instead)
+      await runLoop(wctx, { agent: opts.agent, focuses: [], max: opts.max, judgeGoal: [t.title, t.body].filter(Boolean).join('\n\n') });
     }
     recordEvent(root, { type: 'merge', ok: false, task: id });
     await board['task block'].run({ id, on: 'human', reason: `autopilot: could not merge into ${main}${last ? `: ${last}` : ''}. Tried ${MERGE_ATTEMPTS + 1} times, a merger agent in between. The work is kept on ${branch} (worktree ${dir}): merge it by hand, or press r to build the step again` }, ctx);

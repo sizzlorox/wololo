@@ -55,6 +55,28 @@ test('judge scores count only for the exact state they were given for', () => {
   assert.deepEqual(judgedScores(repo), {}, 'a new commit since: stale');
 });
 
+test("a merger's fix-up loop (no goal to build) still has the judge score the step, instead of failing every round on pending judgment", async () => {
+  // another project: runLoop got no goal, judgedGate never judged, the fixers kept running
+  // `wololo gate --judge ...=1` by hand (never saved), and the step blocked
+  writeFileSync(join(scratch, 'agent.cjs'), AGENT);
+  setup({ verifiers: 0, gapRounds: 0, hillClimb: 0, base: 'master' });
+  requireJudgment();
+  git(['checkout', '-qb', 'wololo/merge-fixup']); // a merger works on the step's branch, never on master
+  const { loadConfig } = await import('../src/core/config.js');
+  const { runLoop } = await import('../src/features/autopilot/loop.js');
+  const saved = { home: process.env.WOLOLO_HOME, log: process.env.PROMPT_LOG };
+  process.env.WOLOLO_HOME = scratch;
+  process.env.PROMPT_LOG = join(scratch, 'prompts.jsonl');
+  try {
+    const r = await runLoop(/** @type {any} */ ({ root: repo, config: loadConfig(repo), stage: 'step' }), { agent: 'claude', focuses: [], max: 2, judgeGoal: 'Add a greet helper' });
+    assert.equal(r.ok, true, r.summary);
+    assert.ok(prompts().some((p) => p.includes('You are the judge') && p.includes('Add a greet helper')), 'the judge scored it against the step');
+    assert.ok(!prompts().some((p) => p.includes('You are the builder')), 'nothing was built: a merger reconciles, it does not build');
+  } finally {
+    for (const [k, v] of /** @type {const} */ ([['WOLOLO_HOME', saved.home], ['PROMPT_LOG', saved.log]])) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  }
+});
+
 test('parallel workers sharing one state dir each keep their own judge verdict', async () => {
   // v-sim-v2, 3 workers: one judge.json in the shared state; each judge deleted, read and overwrote another's
   const { mkdirSync, mkdtempSync } = await import('node:fs');

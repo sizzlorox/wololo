@@ -122,6 +122,8 @@ export const gateFailures = (gate) => gate.parts.filter((p) => !p.ok).flatMap((p
  * @property {number} max
  * @property {boolean} [merge]
  * @property {string} [goal]       build this first
+ * @property {string} [judgeGoal]  what the judge scores the work against when there is no goal to build
+ *   (a merger's fix-up loop): without it every round was red on "pending judgment"
  * @property {import('../board/store.js').Task} [task]  claim, note, done/block
  * @property {import('./prompts.js').Handoff} [handoff]
  * @property {import('./prompts.js').Peers} [peers]  parallel run: the other steps building now
@@ -264,7 +266,7 @@ export async function runLoop(ctx, opts) {
     const broken = configProblem(root);
     ctx = refreshConfig(ctx, log);
     config = ctx.config;
-    const gate = broken ? undefined : await judgedGate(ctx, { goal: opts.goal, base, spawn: spawnAgent });
+    const gate = broken ? undefined : await judgedGate(ctx, { goal: opts.goal ?? opts.judgeGoal, base, spawn: spawnAgent });
     if (gate) {
       setStatus(root, { gate: gate.ok ? 'green' : `red: ${redSummary(gate)}`, gateAt: new Date().toISOString() });
       count(root, gate.ok ? 'gate green' : 'gate red');
@@ -303,7 +305,7 @@ export async function runLoop(ctx, opts) {
     return land(i);
   }
   // Verifiers past --max are still polishing, not blocking: the gate is the merge bar, so a green gate lands.
-  const last = await judgedGate(ctx, { goal: opts.goal, base, spawn: spawnAgent });
+  const last = await judgedGate(ctx, { goal: opts.goal ?? opts.judgeGoal, base, spawn: spawnAgent });
   if (last.ok) return land(opts.max, 'verifiers still finding things');
   return fail(`did not converge in ${opts.max} iterations`, { iterations: opts.max, findings });
 }
