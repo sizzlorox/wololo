@@ -45,6 +45,25 @@ test('browser checks take turns across processes: one holds the browser, the nex
   assert.ok(second.got >= first.left - 50, `the second got its turn (${second.got}) only after the first let go (${first.left})`);
 });
 
+test('a verify script marked browser waits for the browser turn; one not marked does not', { timeout: 60_000 }, async () => {
+  // v-sim-v2: check-panels (Playwright) drew beside a worker's app check, two browsers on ~13 cores
+  const { readFileSync, writeFileSync } = await import('node:fs');
+  const { browserTurn } = await import('../src/features/verify/app/turn.js');
+  const { loadConfig } = await import('../src/core/config.js');
+  const { runVerify } = await import('../src/features/verify/command.js');
+  const { statePath } = await import('../src/core/state.js');
+  const root = mkdtempSync(join(tmpdir(), 'wololo-turn-verify-'));
+  const stamp = (/** @type {string} */ f) => `node -e "require('fs').writeFileSync('${f}', String(Date.now()))"`;
+  writeFileSync(join(root, 'wololo.config.json'), JSON.stringify({ project: 't', harnesses: [], ci: { provider: 'none', setup: [] }, verify: { steps: [{ name: 'plain', run: stamp('plain.txt') }, { name: 'panels', run: stamp('panels.txt'), browser: true }] } }));
+  const release = await browserTurn(statePath(root)); // an app check elsewhere in the run holds the browser
+  const freed = new Promise((r) => setTimeout(() => r(Date.now()), 1500)).then((t) => (release(), /** @type {number} */ (t)));
+  const result = await runVerify(/** @type {any} */ ({ root, config: loadConfig(root) }), { record: false, steps: ['plain', 'panels'] });
+  const at = await freed;
+  assert.equal(result.ok, true, JSON.stringify(result.results));
+  assert.ok(Number(readFileSync(join(root, 'plain.txt'), 'utf8')) < at, 'an ordinary script runs at once');
+  assert.ok(Number(readFileSync(join(root, 'panels.txt'), 'utf8')) >= at, 'the browser script ran only after the turn was let go');
+});
+
 test('a turn whose holder died is taken over, not waited on forever', { timeout: 60_000 }, async () => {
   const { browserTurn } = await import('../src/features/verify/app/turn.js');
   const { writeFileSync } = await import('node:fs');

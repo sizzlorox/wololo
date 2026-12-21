@@ -8,6 +8,7 @@ import { CONFIG_FILE, recordEvent, statePath } from '../../core/state.js';
 import { failureTail } from '../../core/text.js';
 import { loadSchema, validate } from '../../core/schema.js';
 import { runAppCheck } from './app/index.js';
+import { browserTurn } from './app/turn.js';
 import { repoSteps } from './steps.js';
 import { approvable, notHuman } from '../guard/lock.js';
 import { adoptMissing } from '../guard/coverage.js';
@@ -98,7 +99,10 @@ export async function runVerify(ctx, opts) {
     else {
       const locked = /^pytest(?:\s|$)/.test(step.run) && existsSync(join(step.cwd, 'uv.lock'));
       const run = locked ? `uv run --locked ${step.run}` : step.run;
-      const r = await sh(run, { cwd: step.cwd, timeoutMs: (step.timeoutSec ?? config.verify.timeoutSec) * 1000, env: { CI: '1', FORCE_COLOR: '0' } });
+      // a script that opens its own browser (Playwright) takes the run's browser turn like an app check:
+      // v-sim-v2's check-panels drew beside an app check, two browsers on ~13 cores while the person gamed
+      const handOn = step.browser ? await browserTurn(statePath(root)) : undefined;
+      const r = await sh(run, { cwd: step.cwd, timeoutMs: (step.timeoutSec ?? config.verify.timeoutSec) * 1000, env: { CI: '1', FORCE_COLOR: '0' } }).finally(() => handOn?.());
       const ok = r.code === 0 && !r.timedOut;
       results.push({ name: step.name, ok, code: r.code, ms: r.ms, timedOut: r.timedOut, output: ok ? '' : `${r.timedOut ? `timed out after ${Math.round(r.ms / 1000)}s (killed; the output ends there)\n` : ''}${failureTail(`${r.stdout}\n${r.stderr}`, 60)}` });
     }

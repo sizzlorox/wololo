@@ -20,7 +20,7 @@ export const mcpTools = (config) => config.mcp?.tools ?? (isSmallWindow(config.a
 export const HARNESSES = /** @type {const} */ (['claude', 'codex', 'copilot', 'cursor', 'gemini', 'windsurf', 'opencode', 'amp', 'aider', 'cline', 'omp']);
 
 /**
- * @typedef {{ name: string, run?: string, app?: import('../features/verify/app/index.js').AppCheck, fast?: boolean, timeoutSec?: number, when?: 'always' | 'merge' }} VerifyStep  run (a command) or app (open what was built and look at it); when: merge waits for the merge gate
+ * @typedef {{ name: string, run?: string, app?: import('../features/verify/app/index.js').AppCheck, fast?: boolean, browser?: boolean, timeoutSec?: number, when?: 'always' | 'merge' }} VerifyStep  run (a command) or app (open what was built and look at it); when: merge waits for the merge gate
  * @typedef {{ name: string, run: string, kind?: string, fields?: Record<string, string> }} Source
  *
  * @typedef {object} Config
