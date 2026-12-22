@@ -68,3 +68,19 @@ test("when a companion's main moves, autopilot asks: no keeps it, yes updates it
   assert.equal(updateAvailable('fake', true), undefined);
   f.done();
 });
+
+test("a companion whose main was rewritten (force-pushed) still updates: wololo's own copy is reset, not pulled", () => {
+  // commissar squashed its history to one commit; a cached checkout cannot fast-forward past that
+  const f = fake();
+  installLatest('fake');
+  const repo = COMPANIONS.fake.repo;
+  spawnSync('git', ['checkout', '-q', '--orphan', 'fresh'], { cwd: repo });
+  spawnSync('git', ['commit', '-qm', 'squashed'], { cwd: repo });
+  spawnSync('git', ['branch', '-q', '-M', 'main'], { cwd: repo });
+  writeFileSync(join(repo, 'install.txt'), 'v3');
+  spawnSync('git', ['commit', '-qam', 'v3'], { cwd: repo });
+  const r = installLatest('fake');
+  assert.equal(r.ok, true, r.details.join('\n'));
+  assert.equal(readFileSync(f.target, 'utf8'), 'v3');
+  f.done();
+});
