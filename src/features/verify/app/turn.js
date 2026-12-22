@@ -53,6 +53,18 @@ export async function browserTurn(dir) {
   }
 }
 
+/**
+ * A running process holds the browser turn in `dir`: a gate waiting for it is queued, not stuck.
+ * @param {string} dir
+ */
+export function turnTaken(dir) {
+  try {
+    return running(Number(readFileSync(join(dir, 'browser.turn'), 'utf8')) || 0);
+  } catch {
+    return false;
+  }
+}
+
 /** @param {number} pid */
 function running(pid) {
   if (!pid) return false;

@@ -168,6 +168,25 @@ if (prompt.includes('You are the builder')) {
   assert.equal(r.code, 0, r.out + r.err);
 });
 
+test('an agent whose gate waits for the browser turn while another check holds it is not a stall', () => {
+  // v-sim-v2: a merger and a verifier each ran a gate while another gate's browser checks held the
+  // turn; waiting on it uses no cpu and prints nothing, and both were killed as stalled after 20m
+  const waits = `
+const fs = require('node:fs');
+const { spawn } = require('node:child_process');
+const prompt = process.argv[2];
+if (prompt.includes('You are the builder')) {
+  const holder = spawn(process.execPath, ['-e', 'setTimeout(()=>{},20000)'], { stdio: 'ignore' });
+  fs.writeFileSync('.wololo/state/browser.turn', String(holder.pid));
+  holder.on('close', () => { fs.rmSync('.wololo/state/browser.turn', { force: true }); fs.writeFileSync('alpha.js', 'export const alpha = 1;\\n'); process.exit(0); });
+}`;
+  writeFileSync(join(scratch, 'agent.cjs'), waits);
+  setup({ stallMinutes: 0.02, stuckAfter: 1, verifiers: 0 });
+  const r = wololo(['autopilot', '--goal', 'Add alpha', '--verifiers', '0']);
+  assert.doesNotMatch(r.err, /stalled/, r.err);
+  assert.equal(r.code, 0, r.out + r.err);
+});
+
 test('a Claude agent waiting on a hung command is a stall: its heartbeats are not progress', () => {
   // claude -p prints a tool_progress heartbeat every 30s while a Bash call runs; a hung test suite
   // once kept a planner "making progress" for 15 minutes until a human killed the suite
