@@ -1,12 +1,18 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { statePath } from '../src/core/state.js';
 import { writeTask } from '../src/features/board/store.js';
 import { clean } from '../src/features/clean/clean.js';
 import { git, repo, setup } from './helpers/autopilot-fixture.js';
+
+// every clean() here sweeps old browser profiles from the system temp folder: give the file its own, so a
+// test never touches this machine's (the first run of the sweep emptied it of 1,548 real ones)
+const TMP = mkdtempSync(join(tmpdir(), 'wololo-clean-tmp-'));
+process.env.TEMP = process.env.TMP = process.env.TMPDIR = TMP;
 
 const MB = 1024 * 1024;
 const old = (/** @type {string} */ f) => utimesSync(f, new Date(Date.now() - 3 * 3600_000), new Date(Date.now() - 3 * 3600_000));
@@ -101,4 +107,17 @@ test('clean never removes the worktree of a step that is still building, even be
   clean(repo);
   assert.ok(existsSync(join(trees, 'g-09')), 'a running step\'s worktree stays');
   assert.ok(existsSync(join(trees, 'g-10', 'leftover.txt')), 'uncommitted files are never deleted');
+});
+
+test('old browser profiles left in the system temp folder are swept; a recent one (maybe in use) stays', () => {
+  // Windows never empties %TEMP%: 1,710 wololo-browser-* profiles piled up from app checks
+  setup({});
+  const tmp = tmpdir();
+  assert.equal(tmp, TMP, "this file's own temp folder, never the machine's");
+  for (const n of ['wololo-browser-old', 'wololo-browser-new', 'someone-else-old']) mkdirSync(join(tmp, n, 'Default'), { recursive: true });
+  const day = new Date(Date.now() - 24 * 3600_000);
+  for (const n of ['wololo-browser-old', 'someone-else-old']) utimesSync(join(tmp, n), day, day);
+  const r = clean(repo);
+  assert.deepEqual(readdirSync(tmp).filter((n) => /browser|someone/.test(n)).sort(), ['someone-else-old', 'wololo-browser-new'], 'only old wololo profiles go');
+  assert.ok(r.actions.some((a) => /removed 1 old browser profile/.test(a)), r.actions.join('\n'));
 });

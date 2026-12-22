@@ -6,6 +6,8 @@ import { removeWorktree } from '../../core/worktree.js';
 import { rotate } from '../../core/rotate.js';
 import { statePath } from '../../core/state.js';
 import { readTasks } from '../board/store.js';
+import { BROWSER_PROFILE } from '../verify/app/web.js';
+import { tmpdir } from 'node:os';
 
 const MB = 1024 * 1024;
 const HOUR = 3600_000;
@@ -50,6 +52,22 @@ export function clean(root, opts = {}) {
     actions.push(`${dryRun ? 'would rotate' : 'rotated'} ${f.slice(root.length + 1)} (${(size(f) / MB).toFixed(1)}MB → ${basename(f)}.1)`);
     if (!dryRun) freed += rotate(f, maxLogMB * MB);
   }
+
+  // browser profiles app checks left in the system temp folder (a failed launch, a killed run, a profile
+  // still held when the check ended): Windows never empties it, and 1,710 piled up. One in use is newer,
+  // or locked and skipped.
+  let profiles = 0;
+  for (const name of ls(tmpdir()).filter((n) => n.startsWith(BROWSER_PROFILE))) {
+    const dir = join(tmpdir(), name);
+    try {
+      if (Date.now() - statSync(dir).mtimeMs < 6 * HOUR) continue;
+      if (!dryRun) rmSync(dir, { recursive: true, force: true, maxRetries: 2 });
+      profiles++;
+    } catch {
+      // held by a running browser, or gone already
+    }
+  }
+  if (profiles) actions.push(`${dryRun ? 'would remove' : 'removed'} ${profiles} old browser profile(s) from ${tmpdir()}`);
 
   // transcripts: newest first, until the size cap
   const runsDir = join(state, 'runs');

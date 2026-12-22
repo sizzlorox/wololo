@@ -25,6 +25,8 @@ const CANDIDATES = {
 };
 
 /** Browsers built on Chromium: they speak the DevTools protocol wololo drives. */
+/** Prefix of the throwaway browser profiles app checks make in the system temp folder (clean sweeps old ones). */
+export const BROWSER_PROFILE = 'wololo-browser-';
 const CHROMIUM = /(chrome|chromium|brave|msedge|vivaldi|opera|thorium|yandex)\.exe$/i;
 
 /**
@@ -163,7 +165,9 @@ export const browserArgs = (profile, platform = process.platform) => [
  * @param {string} bin
  */
 export async function launch(bin) {
-  const profile = mkdtempSync(join(tmpdir(), 'wololo-browser-'));
+  const profile = mkdtempSync(join(tmpdir(), BROWSER_PROFILE));
+  // a browser that never started still made its profile
+  const drop = () => rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   const child = spawn(bin, browserArgs(profile), { stdio: ['ignore', 'ignore', 'pipe'] });
   let err = '';
   child.stderr?.on('data', (b) => (err += b));
@@ -182,6 +186,7 @@ export async function launch(bin) {
   }
   if (!port) {
     killTree(child.pid);
+    try { drop(); } catch { /* clean sweeps what is still held */ }
     throw failed ?? new Error(`the browser did not start: ${err.slice(-300)}`);
   }
   const http = `http://127.0.0.1:${port}`;
@@ -193,7 +198,7 @@ export async function launch(bin) {
       if (!v || typeof v !== 'object' || !('webSocketDebuggerUrl' in v) || typeof v.webSocketDebuggerUrl !== 'string') throw new Error('missing browser socket');
       return connect(v.webSocketDebuggerUrl);
     })
-    .catch(e => { killTree(child.pid); throw e; });
+    .catch(e => { killTree(child.pid); try { drop(); } catch { /* clean sweeps it */ } throw e; });
   /** @type {number | undefined} */
   const pid = (await control.send('SystemInfo.getProcessInfo').catch(() => null))?.processInfo?.find((/** @type {any} */ p) => p.type === 'browser')?.id ?? child.pid;
   // never change a running browser's core set or priority: re-capping one (in-process SwiftShader) made
@@ -214,9 +219,10 @@ export async function launch(bin) {
       for (let i = 0; i < 50 && alive(pid); i++) await sleep(100);
       if (alive(pid)) throw new Error(`the browser (pid ${pid}) would not stop`);
       try {
-        rmSync(profile, { recursive: true, force: true });
+        drop(); // retried: on Windows the browser's helpers hold the profile for a moment after it exits
       } catch {
-        // the browser may still hold the profile for a moment; the OS cleans tmp
+        // still held: wololo clean (run at every autopilot start) sweeps profiles over 6 hours old.
+        // Windows never empties the temp folder by itself, so leaving it to the OS left 1,710 of them.
       }
     },
   };
