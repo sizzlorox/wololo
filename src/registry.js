@@ -5,6 +5,7 @@ import { commands as bottleneck } from './features/bottleneck/command.js';
 import { commands as check } from './features/check/command.js';
 import { commands as clean } from './features/clean/command.js';
 import { commands as codemod } from './features/codemod/command.js';
+import { commands as companions } from './features/companions/command.js';
 import { commands as doctor } from './features/doctor/command.js';
 import { commands as garden } from './features/garden/command.js';
 import { commands as gate } from './features/gate/command.js';
@@ -28,7 +29,7 @@ import { commands as watch } from './features/watch/command.js';
  * Grouped in the order a human reads `wololo help`.
  */
 export const GROUPS = {
-  'Setup': [...tui, ...init, ...sync, ...doctor],
+  'Setup': [...tui, ...init, ...sync, ...doctor, ...companions],
   'Verification (inner loop)': [...verify, ...check, ...score, ...gate, ...autopilot, ...watch, ...bench],
   'Environment & constraints': [...rules, ...codemod, ...garden, ...clean, ...hook],
   'Outer loop & coordination': [...queue, ...board, ...bottleneck, ...projects],

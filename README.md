@@ -231,6 +231,15 @@ Other keys: `verify.steps`, `gate.minScore`, `harnesses`, `mcp.tools`, `sources`
 
 Autopilot tidies `.wololo/state` when it starts: logs over 5MB rotate (`autopilot.log` → `.1` → `.2` → `.3`, oldest dropped), transcripts are capped at the newest 100MB, and stale temp files, unheld locks, finished workers' files and merged worktrees and branches are removed. Unmerged or running work is never touched. Run it yourself with `wololo clean` (`--dry-run` to preview) or `C` on the Health tab.
 
+## Companions
+
+Optional tools that plug into the agents wololo starts. wololo works the same without them.
+
+- [commissar](https://github.com/sizzlorox/commissar) enforces your constitution through agent hooks (no artificial load, protected rules). Autopilot's lean workers skip your user settings, but they keep commissar's hooks exactly as you installed them, and are told to include the constitution.
+- [lorekeeper](https://github.com/sizzlorox/lorekeeper) keeps per-repo memory across sessions.
+
+`wololo companions` shows which are installed and current. `wololo companions update <name>` installs one from its repo's main (commissar needs Go), or updates it. When autopilot starts and an installed companion's main has moved, it asks whether to update; without a terminal it prints the command instead. It checks GitHub at most once a day.
+
 ## Commands
 
 `wololo help` lists them; `--json` gives machine output. Most are also MCP tools (`wololo_<command>`).

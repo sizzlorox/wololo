@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { SMALL_WINDOW_MCP_TOOLS as AGENT_MCP_TOOLS } from '../core/config.js';
 import { agentMcpServers, readConfigJson } from '../core/mcp-servers.js';
 import { agentFiles, mcpServer, ownedBy, upsert } from './types.js';
+import { POLICIES } from '../features/companions/registry.js';
 
 const ours = ownedBy('claude');
 
@@ -33,15 +34,46 @@ export function leanMcpServers(root) {
   return servers;
 }
 
+/**
+ * User hooks that enforce the user's own rules on every agent (a companion's policy: commissar's
+ * constitution, no artificial load), kept when lean skips the user's settings: autopilot workers ran
+ * with none of them, and all six load violations replayed from past sessions came from workers.
+ * Matched by command, so whatever the user installed (paths, fallbacks) is what the worker runs; not
+ * installed, nothing kept.
+ */
+const POLICY_HOOKS = POLICIES;
+/** The events a run with no tools still has: it executes nothing, so only the context it starts with matters. */
+const ANSWER_EVENTS = ['SessionStart', 'SubagentStart'];
+
+/**
+ * The user's policy hooks, in Claude Code's hooks shape, or undefined when there are none.
+ * @param {any} hooks  the user's settings.hooks @param {boolean} tools
+ */
+export function policyHooks(hooks, tools) {
+  const kept = Object.entries(hooks ?? {})
+    .filter(([event]) => tools || ANSWER_EVENTS.includes(event))
+    .map(([event, groups]) => [event, (Array.isArray(groups) ? groups : [])
+      .map((g) => ({ ...g, hooks: (g.hooks ?? []).filter((/** @type {any} */ h) => POLICY_HOOKS.some((p) => p.match.test(h.command ?? ''))) }))
+      .filter((g) => g.hooks.length)])
+    .filter(([, groups]) => groups.length);
+  return kept.length ? Object.fromEntries(kept) : undefined;
+}
+
 /** @param {string} root @param {boolean} tools */
 function leanFlags(root, tools) {
-  const auth = Object.fromEntries(Object.entries(readConfigJson(join(homedir(), '.claude', 'settings.json'))).filter(([k]) => AUTH_KEYS.includes(k)));
+  const user = readConfigJson(join(homedir(), '.claude', 'settings.json'));
+  const hooks = policyHooks(user.hooks, tools);
+  const auth = Object.fromEntries(Object.entries(user).filter(([k]) => AUTH_KEYS.includes(k)));
+  const commands = JSON.stringify(hooks ?? {});
+  const hookEnv = Object.assign({}, ...POLICY_HOOKS.filter((p) => p.match.test(commands)).map((p) => p.env));
+  const env = { ...auth.env, ...hookEnv };
+  const settings = { ...auth, ...(Object.keys(env).length ? { env } : {}), ...(hooks ? { hooks } : {}) };
   return [
     '--setting-sources', 'project,local',
     // a run that only answers has no ToolSearch to defer MCP tools with: give it no servers at all
     '--strict-mcp-config', '--mcp-config', JSON.stringify({ mcpServers: tools ? leanMcpServers(root) : {} }),
     '--tools', ...(tools ? LEAN_TOOLS : ['']),
-    ...(Object.keys(auth).length ? ['--settings', JSON.stringify(auth)] : []),
+    ...(Object.keys(settings).length ? ['--settings', JSON.stringify(settings)] : []),
   ];
 }
 

@@ -49,7 +49,10 @@ function mergeSettings(argv) {
   if (at.length < 2) return argv;
   const merged = at.reduce((o, i) => {
     const s = JSON.parse(argv[i + 1]);
-    return { ...o, ...s, hooks: { ...o.hooks, ...s.hooks } };
+    // per event, both lists: the user's policy hooks and a worker's peer hooks both watch PreToolUse
+    const hooks = { ...o.hooks };
+    for (const [event, groups] of Object.entries(s.hooks ?? {})) hooks[event] = [...(hooks[event] ?? []), ...groups];
+    return { ...o, ...s, hooks };
   }, /** @type {any} */ ({}));
   if (!Object.keys(merged.hooks).length) delete merged.hooks;
   return [...argv.filter((_, i) => !at.includes(i) && !at.includes(i - 1)), '--settings', JSON.stringify(merged)];

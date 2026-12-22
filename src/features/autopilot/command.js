@@ -28,6 +28,7 @@ import { runSync } from '../sync/command.js';
 import { leanLeavesOut } from '../../core/mcp-servers.js';
 import { runWorker } from './worker.js';
 import { tasteSample } from './taste.js';
+import { offerUpdates } from '../companions/update.js';
 import { clean } from '../clean/clean.js';
 import { ensureBranch, rememberBranch, repoBases } from './branch.js';
 import { buildGroup } from './review.js';
@@ -103,6 +104,8 @@ export const commands = [
       if (!process.env.WOLOLO_WORKER) {
         const tidy = clean(root);
         if (tidy.actions.length) log(`housekeeping: freed ${(tidy.freed / 1024 / 1024).toFixed(1)}MB (${tidy.actions.length} action(s); wololo clean --dry-run shows what it does)`);
+        // before any agent starts, so an update the person accepts is what this run's agents carry
+        if (!input.dryRun) await offerUpdates(ctx, log);
         // a run that was killed (or crashed) leaves its agents' test runs and servers going
         const left = reapRecorded(statePath(root, SPAWNED));
         if (left) log(`stopped ${left} process(es) the agents of an earlier run started and left running`);

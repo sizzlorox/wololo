@@ -187,6 +187,26 @@ if (prompt.includes('You are the builder')) {
   assert.equal(r.code, 0, r.out + r.err);
 });
 
+test('a Claude agent sent back by a Stop hook (two result events) is judged by its last answer', () => {
+  // commissar's Stop review sends a turn back once when it breaks the constitution: claude -p then
+  // prints a second result event, and the first one's answer no longer stands
+  const twice = `
+const fs = require('node:fs');
+const prompt = process.argv[2];
+const say = (e) => process.stdout.write(JSON.stringify(e) + '\\n');
+if (prompt.includes('You are the builder')) {
+  say({ type: 'system', subtype: 'init' });
+  say({ type: 'result', subtype: 'success', is_error: false, result: 'WOLOLO_BLOCKED: nothing written yet' });
+  fs.writeFileSync('alpha.js', 'export const alpha = 1;\\n');
+  say({ type: 'result', subtype: 'success', is_error: false, result: 'alpha.js exports alpha.' });
+}`;
+  writeFileSync(join(scratch, 'agent.cjs'), twice);
+  setup({ verifiers: 0 });
+  const r = wololo(['autopilot', '--goal', 'Add alpha', '--verifiers', '0']);
+  assert.doesNotMatch(r.out + r.err, /blocked/, r.out + r.err);
+  assert.equal(r.code, 0, r.out + r.err);
+});
+
 test('a Claude agent waiting on a hung command is a stall: its heartbeats are not progress', () => {
   // claude -p prints a tool_progress heartbeat every 30s while a Bash call runs; a hung test suite
   // once kept a planner "making progress" for 15 minutes until a human killed the suite
