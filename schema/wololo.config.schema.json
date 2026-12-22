@@ -51,7 +51,9 @@
               "browser": { "type": "boolean", "description": "run: the command opens a browser itself (Playwright, Puppeteer). It then waits for the run's browser turn, like app checks, so two browsers never draw at once." },
               "fast": { "type": "boolean", "description": "Cheap enough to run on every agent stop." },
               "when": { "type": "string", "enum": ["always", "merge", "pr"], "description": "pr: a review check that runs only in `wololo gate --pr` (as strictly as any other check there); step and merge gates leave it out entirely. Moving a check to pr needs a human's `wololo verify approve`. merge: a large check (fuzz suites, long runs) that waits for the gate on the merged result instead of running on every iteration inside a parallel worker; it still has to pass before anything lands. always: never deferred, even when slow. Unset: wololo defers it on its own once it takes longer than verify.slowSec." },
-              "timeoutSec": { "type": "number" }
+              "timeoutSec": { "type": "number" },
+              "related": { "type": "string", "description": "Blast radius: the command to run instead of run when wololo knows where the change began (a worker's fork point, a trial merge's branch head). {{base}} becomes that commit, e.g. \"npx vitest run --changed {{base}}\" runs only the tests the change can reach. The PR gate always runs run in full. Adding it needs a human's `wololo verify approve`." },
+              "paths": { "type": "array", "items": { "type": "string" }, "description": "Blast radius: globs (e.g. \"src/**\"). When wololo knows where the change began and no changed file matches one, the step is skipped. The PR gate always runs it. Adding it needs a human's `wololo verify approve`." }
             }
           }
         }

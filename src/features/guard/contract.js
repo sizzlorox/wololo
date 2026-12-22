@@ -132,10 +132,12 @@ export function contractOf(ctx, base) {
   };
   for (const s of allSteps({ ...ctx, config })) {
     // when: pr leaves a check out of every step and merge gate: moving one there needs a human
-    c.steps[s.name] = `${s.when === 'pr' ? PR : ''}${s.app ? JSON.stringify(s.app) : (s.run ?? '')}`;
+    // so does narrowing it to a blast radius (related, paths): steps and merges then run less of it
+    const blast = s.related || s.paths?.length ? `${BLAST}${JSON.stringify({ related: s.related, paths: s.paths })}` : '';
+    c.steps[s.name] = `${s.when === 'pr' ? PR : ''}${s.app ? JSON.stringify(s.app) : (s.run ?? '')}${blast}`;
     const src = sources.get(s.cwd) ?? source(s.cwd, undefined);
     const scripts = JSON.parse(src.read('package.json') ?? '{}').scripts ?? {};
-    const run = s.run ?? '';
+    const run = `${s.run ?? ''}${s.related ? ` && ${s.related}` : ''}`;
     const used = scriptsRun(run, scripts);
     for (const [name, cmd] of Object.entries(used)) c.scripts[`${key(join(s.cwd, 'package.json'))}#${name}`] = cmd;
     // files a command names (a verify script, a config passed with -c): editing one changes what the step checks
@@ -171,6 +173,8 @@ export function contractOf(ctx, base) {
 
 /** Marks a step that runs only at the PR gate (when: pr) in the contract. */
 const PR = 'when: pr · ';
+/** Marks a step narrowed to a blast radius in the contract; taking it off again runs the check in full. */
+const BLAST = ' · blast radius: ';
 
 /** In `files`: a file a step only checks exists; any content is fine, deleting it is not. */
 const EXISTS = 'exists';
@@ -214,7 +218,7 @@ export function compare(locked, now) {
   const added = [];
   for (const [name, run] of Object.entries(locked.steps)) {
     if (!(name in now.steps)) weakened.push(`verify step "${name}" was removed (it ran: ${run})`);
-    else if (now.steps[name] !== run && !appStricter(run, now.steps[name]) && `${PR}${now.steps[name]}` !== run) weakened.push(`verify step "${name}" was changed: ${run} → ${now.steps[name]}`);
+    else if (now.steps[name] !== run && !appStricter(run, now.steps[name]) && `${PR}${now.steps[name]}` !== run && !run.startsWith(`${now.steps[name]}${BLAST}`)) weakened.push(`verify step "${name}" was changed: ${run} → ${now.steps[name]}`);
   }
   for (const name of Object.keys(now.steps)) if (!(name in locked.steps)) added.push(`verify step "${name}"`);
   for (const [s, cmd] of Object.entries(locked.scripts)) {

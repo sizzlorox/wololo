@@ -38,6 +38,8 @@ export async function runGate(ctx, opts = {}) {
           ...verify.results.filter((r) => !r.ok).map((r) => `FAIL ${r.name}\n${r.output}`),
           ...(verify.deferred?.length ? [`deferred to the merge gate (it runs them before this lands): ${verify.deferred.map((d) => `${d.name} (${d.why})`).join(', ')}`] : []),
           ...(verify.prOnly.length ? [`left to the PR gate (wololo gate --pr): ${verify.prOnly.join(', ')}`] : []),
+          ...verify.skipped.map((s) => `skipped ${s.name}: ${s.why}`),
+          ...verify.results.filter((r) => r.cached).map((r) => `${r.name}: passed on this same tree at ${r.cached}, not run again`),
         ]
       : ['no verify steps configured'],
   });

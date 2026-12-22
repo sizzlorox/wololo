@@ -123,7 +123,7 @@ function applyDelta(c, d) {
  * Where a worktree's branch left main (heads() format), or undefined outside a worktree.
  * @param {string} root
  */
-function forkPoint(root) {
+export function forkPoint(root) {
   if (resolve(mainCheckout(root)) === resolve(root)) return undefined; // git answers with / on Windows
   const main = parseBase(mainHeads(root));
   const fork = Object.fromEntries(Object.entries(main).map(([r, sha]) => [r, gitOut(repoDir(root, r), ['merge-base', 'HEAD', sha])]));
@@ -136,7 +136,7 @@ function forkPoint(root) {
  * not take it (another project: a lock written mid-trial held tests main never had, read as "deleted").
  * @param {string} root
  */
-function trialBase(root) {
+export function trialBase(root) {
   if (resolve(mainCheckout(root)) !== resolve(root)) return undefined;
   /** @type {Record<string, string>} */
   const on = readJson(statePath(root, 'trial-merge.json'), {});

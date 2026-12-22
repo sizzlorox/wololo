@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { compare, contractOf } from '../src/features/guard/contract.js';
+import { runVerify } from '../src/features/verify/command.js';
+import { project } from './helpers/guard-project.js';
+
+const withSteps = (/** @type {any} */ ctx, /** @type {any[]} */ s) => ({ ...ctx, config: { ...ctx.config, verify: { ...ctx.config.verify, steps: s } } });
+const FAIL = 'node -e "process.exit(1)"';
+
+/** A project and a worker's worktree of it whose branch changed only docs/notes.md. */
+function worker() {
+  const p = project();
+  const wt = `${p.root}-wt`;
+  const g = (/** @type {string} */ cwd, /** @type {string[]} */ a) => spawnSync('git', a, { cwd, encoding: 'utf8' }).stdout.trim();
+  g(p.root, ['worktree', 'add', '-q', '-b', 'step', wt]);
+  mkdirSync(join(wt, 'docs'));
+  writeFileSync(join(wt, 'docs', 'notes.md'), 'a note\n');
+  g(wt, ['add', '-A']);
+  g(wt, ['commit', '-qm', 'docs']);
+  const fork = g(p.root, ['rev-parse', 'HEAD']);
+  const ctx = (/** @type {any[]} */ s) => withSteps({ ...p.ctx(), root: wt }, s);
+  const done = () => {
+    g(p.root, ['worktree', 'remove', '--force', wt]);
+    rmSync(p.root, { recursive: true, force: true });
+  };
+  return { p, wt, fork, ctx, done };
+}
+
+test('a worker runs only its blast radius: paths skip a check the change cannot reach, related runs from the fork point', async () => {
+  const w = worker();
+  const steps = [
+    { name: 'ui', run: FAIL, paths: ['src/**'] },
+    { name: 'docs', run: FAIL, paths: ['docs/**'] },
+    { name: 'tests', run: FAIL, related: `node -e "process.exit(process.argv[1] === '${w.fork}' ? 0 : 1)" {{base}}` },
+  ];
+  const r = await runVerify(w.ctx(steps), { stage: 'merge', record: false });
+  assert.deepEqual(r.skipped.map((s) => s.name), ['ui'], 'no changed file under src/');
+  assert.deepEqual(r.results.map((x) => [x.name, x.ok]), [['docs', false], ['tests', true]], 'docs/ changed so it runs; related got the fork point');
+  const pr = await runVerify(w.ctx(steps), { stage: 'pr', record: false });
+  assert.deepEqual(pr.skipped, [], 'the PR gate narrows nothing');
+  assert.deepEqual(pr.results.map((x) => x.ok), [false, false, false], 'every check runs in full there');
+  const main = await runVerify(withSteps(w.p.ctx(), steps), { stage: 'merge', record: false });
+  assert.deepEqual(main.results.map((x) => x.ok), [false, false, false], 'no known base (main checkout, no trial): in full');
+  w.done();
+});
+
+test('a check that passed on a tree is not run again on that tree; a change or naming it runs it', async () => {
+  const p = project();
+  const count = join(mkdtempSync(join(tmpdir(), 'wololo-count-')), 'n');
+  writeFileSync(count, '');
+  const ctx = withSteps(p.ctx(), [{ name: 'once', run: `node -e "require('fs').appendFileSync(process.argv[1], 'x')" "${count}"` }]);
+  const runs = () => readFileSync(count, 'utf8').length;
+  await runVerify(ctx, { record: false });
+  const again = await runVerify(ctx, { record: false });
+  assert.equal(runs(), 1, 'the same tree: not run again');
+  assert.ok(again.ok && again.results[0].cached, 'and reported as a remembered pass');
+  await runVerify(ctx, { steps: ['once'], record: false });
+  assert.equal(runs(), 2, 'naming it runs it');
+  p.w('verify.mjs', 'process.exit(0);\n');
+  await runVerify(ctx, { record: false });
+  assert.equal(runs(), 3, 'uncommitted changes: run');
+  spawnSync('git', ['commit', '-qam', 'change'], { cwd: p.root });
+  await runVerify(ctx, { record: false });
+  assert.equal(runs(), 4, 'a new tree: run');
+  const failing = withSteps(p.ctx(), [{ name: 'red', run: FAIL }]);
+  await runVerify(failing, { record: false });
+  assert.equal((await runVerify(failing, { record: false })).results[0].cached, undefined, 'a failure is never remembered');
+  rmSync(p.root, { recursive: true, force: true });
+});
+
+test('narrowing a check to a blast radius weakens the gate (a human approves); widening it back does not', () => {
+  const p = project();
+  const full = contractOf(withSteps(p.ctx(), [{ name: 't', run: 'npm test' }]));
+  const narrow = contractOf(withSteps(p.ctx(), [{ name: 't', run: 'npm test', related: 'npx vitest run --changed {{base}}' }]));
+  assert.match(compare(full, narrow).weakened.join('\n'), /verify step "t" was changed/);
+  assert.deepEqual(compare(narrow, full).weakened, []);
+  rmSync(p.root, { recursive: true, force: true });
+});

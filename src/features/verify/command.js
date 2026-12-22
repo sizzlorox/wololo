@@ -12,9 +12,10 @@ import { browserTurn } from './app/turn.js';
 import { repoSteps } from './steps.js';
 import { approvable, notHuman } from '../guard/lock.js';
 import { adoptMissing } from '../guard/coverage.js';
+import { changeBase, changedFiles, outsideRadius, passKey, passedAt, rememberPass } from './blast.js';
 
 /**
- * @typedef {{ name: string, ok: boolean, code: number, ms: number, output: string, timedOut: boolean, screenshot?: string }} StepResult  screenshot: what an app step saw, kept for the judge and a human
+ * @typedef {{ name: string, ok: boolean, code: number, ms: number, output: string, timedOut: boolean, screenshot?: string, cached?: string }} StepResult  screenshot: what an app step saw, kept for the judge and a human; cached: when it passed on this same tree (not run again)
  */
 
 /**
@@ -22,15 +23,15 @@ import { adoptMissing } from '../guard/coverage.js';
  * workspace each repo's steps inside that repo (autopilot.repos[repo].verify, else the repo's own
  * wololo.config.json), named "repo: step" so a failure says which repo.
  * @param {import('../../core/types.js').Ctx} ctx
- * @returns {(import('../../core/config.js').VerifyStep & { cwd: string })[]}
+ * @returns {(import('../../core/config.js').VerifyStep & { cwd: string, repo?: string })[]}  repo: its key in changeBase()
  */
 export function allSteps(ctx) {
   const { config, root } = ctx;
   const own = config.verify.steps.map((s) => ({ ...s, cwd: root }));
-  if (!isWorkspace(root)) return own;
+  if (!isWorkspace(root)) return own.map((s) => ({ ...s, repo: '.' }));
   return [
     ...own,
-    ...listRepos(root).flatMap((repo) => repoSteps(root, repo, config.autopilot.repos).map((s) => ({ ...s, name: `${repo}: ${s.name}`, cwd: repoDir(root, repo) }))),
+    ...listRepos(root).flatMap((repo) => repoSteps(root, repo, config.autopilot.repos).map((s) => ({ ...s, name: `${repo}: ${s.name}`, cwd: repoDir(root, repo), repo }))),
   ];
 }
 
@@ -94,15 +95,34 @@ export async function runVerify(ctx, opts) {
   }
   /** @type {StepResult[]} */
   const results = [];
+  /** @type {{ name: string, why: string }[]} */
+  const skipped = [];
+  const bases = changeBase(root, stage);
   for (const step of steps) {
     const started = Date.now();
+    // blast radius: measured from where this change began; the PR gate (no base) runs everything in full
+    const base = step.repo ? bases[step.repo] : undefined;
+    const narrows = !!(base && (step.paths?.length || step.related));
+    if (narrows && base && outsideRadius(step.paths, changedFiles(step.cwd, base))) {
+      skipped.push({ name: step.name, why: `no changed file is in its blast radius (${step.paths?.join(', ')})` });
+      continue;
+    }
+    const { cwd: _cwd, ...def } = step; // the same check in a worktree and the main checkout is one check
+    // naming a step (--step) always runs it: that is how a person re-runs a check to see it for themselves
+    const key = opts.steps?.length ? undefined : passKey(def, step.cwd, narrows ? base : undefined);
+    const at = passedAt(root, key);
+    if (at) {
+      results.push({ name: step.name, ok: true, code: 0, ms: 0, timedOut: false, output: '', cached: at });
+      continue;
+    }
     if (step.app) {
       const w = await runAppCheck(step.app, { cwd: step.cwd, root, name: step.name });
       results.push({ name: step.name, ok: w.ok, code: w.ok ? 0 : 1, ms: Date.now() - started, timedOut: false, output: w.ok ? '' : w.problems.join('\n'), screenshot: w.screenshot });
     } else if (!step.run) results.push({ name: step.name, ok: false, code: 1, ms: 0, timedOut: false, output: 'this step has neither run (a command) nor app (something to open and look at)' });
     else {
-      const locked = /^pytest(?:\s|$)/.test(step.run) && existsSync(join(step.cwd, 'uv.lock'));
-      const run = locked ? `uv run --locked ${step.run}` : step.run;
+      const cmd = narrows && base && step.related ? step.related.replaceAll('{{base}}', base) : step.run;
+      const locked = /^pytest(?:\s|$)/.test(cmd) && existsSync(join(step.cwd, 'uv.lock'));
+      const run = locked ? `uv run --locked ${cmd}` : cmd;
       // a script that opens its own browser (Playwright) takes the run's browser turn like an app check:
       // v-sim-v2's check-panels drew beside an app check, two browsers on ~13 cores while the person gamed
       const handOn = step.browser ? await browserTurn(statePath(root)) : undefined;
@@ -110,17 +130,20 @@ export async function runVerify(ctx, opts) {
       const ok = r.code === 0 && !r.timedOut;
       results.push({ name: step.name, ok, code: r.code, ms: r.ms, timedOut: r.timedOut, output: ok ? '' : `${r.timedOut ? `timed out after ${Math.round(r.ms / 1000)}s (killed; the output ends there)\n` : ''}${failureTail(`${r.stdout}\n${r.stderr}`, 60)}` });
     }
+    if (results.at(-1)?.ok && key) rememberPass(root, key);
     if (!results.at(-1)?.ok && opts.bail) break;
   }
   if ((!opts.fast && !opts.steps?.length || opts.steps?.includes('measurements')) && !(opts.bail && results.some(r => !r.ok))) {
     results.push(...await verifyMeasurements(root));
   }
-  if (results.length) writeJson(timingsFile(root), { ...readJson(timingsFile(root), {}), ...Object.fromEntries(results.map((r) => [r.name, r.ms])) });
+  // a remembered pass took no time and a narrowed run is not the full check: neither says how slow the check is
+  const timed = results.filter((r) => !r.cached && !steps.find((s) => s.name === r.name && s.repo && bases[s.repo] && (s.paths?.length || s.related)));
+  if (timed.length) writeJson(timingsFile(root), { ...readJson(timingsFile(root), {}), ...Object.fromEntries(timed.map((r) => [r.name, r.ms])) });
   const configured = every.length > 0;
-  // a step gate with every check deferred is still a pass: the merge gate runs them
-  const ok = configured && (results.length > 0 || deferred.length > 0 || prOnly.length > 0) && results.every((r) => r.ok);
+  // a step gate with every check deferred or outside the blast radius is still a pass: nothing it runs failed
+  const ok = configured && (results.length > 0 || deferred.length > 0 || prOnly.length > 0 || skipped.length > 0) && results.every((r) => r.ok);
   if (opts.record !== false) recordEvent(root, { type: 'verify', ok, fast: !!opts.fast, stage, failed: results.filter((r) => !r.ok).map((r) => r.name), ...(deferred.length ? { deferred: deferred.map((d) => d.name) } : {}) });
-  return { ok, configured, results, deferred, prOnly };
+  return { ok, configured, results, deferred, prOnly, skipped };
 }
 
 /** @type {import('../../core/types.js').Command[]} */
