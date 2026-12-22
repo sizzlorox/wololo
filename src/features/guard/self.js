@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readJson, toPosix, writeJson } from '../../core/files.js';
@@ -62,7 +62,8 @@ export function recordSelf(root, dir = installDir(), pid = process.pid) {
  */
 export function selfChanged(root) {
   const rec = readJson(file(root), /** @type {{ dir: string, pid: number, files: Record<string, string> } | null} */ (null));
-  if (!rec?.files || !alive(rec.pid)) return undefined;
+  // an install that is gone runs nothing: its pid alive again is another process (Windows reuses pids)
+  if (!rec?.files || !alive(rec.pid) || !existsSync(join(rec.dir, 'src'))) return undefined;
   const now = hashes(rec.dir);
   return [...new Set([...Object.keys(rec.files), ...Object.keys(now)])].filter((f) => rec.files[f] !== now[f]).sort();
 }

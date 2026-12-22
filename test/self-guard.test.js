@@ -53,6 +53,16 @@ test('a record left by a run that has ended does not hold later gates hostage (a
   assert.equal((await runGate(/** @type {any} */ ({ root, config: loadConfig(root) }))).parts.find((p) => p.name === 'wololo'), undefined);
 });
 
+test('a record whose install is gone does not count, even when its process id is alive again', async () => {
+  // a run 14 days earlier from a since-removed worktree; Windows had handed its pid to another process,
+  // and every wololo file read as "changed" (an empty folder against the recorded hashes)
+  const dir = install();
+  const root = project();
+  recordSelf(root, dir, process.pid);
+  rmSync(dir, { recursive: true, force: true });
+  assert.equal((await runGate(/** @type {any} */ ({ root, config: loadConfig(root) }))).parts.find((p) => p.name === 'wololo'), undefined);
+});
+
 test('autopilot on wololo itself records nothing: its agents are meant to change its src/', async () => {
   const root = project();
   mkdirSync(join(root, 'src'));
