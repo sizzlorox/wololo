@@ -37,8 +37,9 @@ if (prompt.includes('You are the builder')) {
   setup({ agentTimeoutMinutes: 0.03 });
   const started = Date.now();
   const r = wololo(['autopilot', '--goal', 'Add alpha', '--max', '1']);
-  // far below the 45-minute default is what proves the kill; 30s failed on a machine busy with another suite
-  assert.ok(Date.now() - started < 120_000, 'did not hang');
+  // far below the 45-minute default is what proves the kill; 30s failed on a machine busy with another suite,
+  // and 120s with an autopilot run beside the gate (86s alone, 121s then): the same room as the stall tests
+  assert.ok(Date.now() - started < 300_000, 'did not hang');
   assert.match(r.out + r.err, /timed out after .*compiling bevy/s, 'says it timed out and what it was doing');
   const kid = Number(readFileSync(join(scratch, 'kid.pid'), 'utf8'));
   let alive = true;

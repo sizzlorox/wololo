@@ -70,6 +70,8 @@ export function installLatest(name) {
  * @param {string[]} [names]  default every companion
  */
 export async function offerUpdates(ctx, log, names = Object.keys(COMPANIONS)) {
+  // the common opt-out for update checks (npm's update-notifier and others): CI, and wololo's own suite
+  if (process.env.NO_UPDATE_NOTIFIER) return;
   for (const name of names) {
     const newer = updateAvailable(name);
     if (!newer) continue;
