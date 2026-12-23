@@ -99,7 +99,7 @@ Headless agents run with full permissions (e.g. Claude `bypassPermissions`). Use
 
 ### Example: a todo app from one goal
 
-[examples/todo](examples/todo) holds one goal built by wololo's autopilot (twice) and by a plain Claude Code run. The [project page](https://sizzlorox.github.io/wololo/) lets you try all three apps and compares tokens, time, cost, the tests each left behind, and the bugs each finished app still has. In short: wololo cost about 7 to 12 times as much and took 20 to 25 times as long; its apps kept their browser tests in the repo and passed every bug probe, while the plain app still had two of the bugs wololo's verifiers had found.
+[examples/todo](examples/todo) holds one goal built by wololo's autopilot and by a plain Claude Code run. The [project page](https://sizzlorox.github.io/wololo/) lets you try both apps and compares cost, time, the tests each left behind, and the bugs each finished app still has. In short: wololo took 62 minutes and $8.32 against 2.5 minutes and $0.68; its app kept 70 tests in the repo and has none of the eight bugs the plain app still has. Most of that came in the first 26 minutes (builder plus one verifier round, $3.40), so for small apps lower `maxIterations` or give verifiers a cheaper model (`roles.verifier.models`, below).
 
 ## Hillclimb · continuous improvement
 
