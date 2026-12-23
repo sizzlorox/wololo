@@ -66,6 +66,20 @@ test('the log says when each task lands and skips verifiers for a docs-only step
   assert.equal(prompts().filter((p) => p.includes('You are a verifier')).length, 1, 'only the code step is fuzzed');
 });
 
+test('a step an earlier step already did lands without a verifier, instead of blocking on "no change"', () => {
+  // the todo example's plan: "make the screens openable" was done by the scaffold step; its verifier found no
+  // change, answered WOLOLO_BLOCKED, and the whole run stopped on a human
+  writeFileSync(join(scratch, 'agent.cjs'), `
+if (process.argv[2].includes('You are the builder')) console.log('Already done by an earlier commit; nothing to change.');
+if (process.argv[2].includes('You are a verifier')) console.log('WOLOLO_BLOCKED: there is no change to verify');
+`);
+  setup({ verifiers: 1 });
+  const r = wololo(['autopilot', '--goal', 'Already done', '--verifiers', '1']);
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.match(r.err, /nothing changed since the step began, skipping verifiers/);
+  assert.equal(prompts().filter((p) => p.includes('You are a verifier')).length, 0, 'no verifier was started');
+});
+
 test('a red gate names what failed, not just which part', () => {
   const r = wololo(['autopilot', '--goal', 'STUCK plan', '--plan', '--max', '2']);
   assert.match(r.err, /gate red \(constraints: [^)]*broken\.js/);

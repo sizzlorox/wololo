@@ -27,7 +27,7 @@ import { activeProbes } from '../probes/run.js';
  * (its builder adds that check): a CLI or a game's builder is not told.
  * @param {import('../../core/types.js').Ctx} ctx @param {string} goal
  */
-const probeLines = (ctx, goal) => {
+export const probeLines = (ctx, goal) => {
   const steps = allSteps(ctx);
   const pages = steps.some((s) => s.app?.url && s.app.probes !== false && !/canvas/.test(s.app.expect ?? ''));
   const newWeb = !steps.some((s) => s.app) && /\b(web ?page|web app|website|html|browser|static page)\b/i.test(goal);
@@ -298,8 +298,11 @@ export async function runLoop(ctx, opts) {
     }
     seen.add(fingerprint(root));
     // Decided once, at the first green gate: later verifier edits must not flip the task into "docs-only".
-    skipVerifiers ??= opts.focuses.length > 0 && docsOnly(root, base);
-    if (skipVerifiers) log(`iteration ${i}: gate green; docs-only change, skipping verifiers (nothing to fuzz)`);
+    // nothing changed (an earlier step already did this one): a verifier finds no change and stopped the run
+    // blocked on a human (the todo example's plan); there is nothing to fuzz, so it lands as it is
+    const untouched = !!base && opts.focuses.length > 0 && changedSince(root, base).length === 0;
+    skipVerifiers ??= opts.focuses.length > 0 && (untouched || docsOnly(root, base));
+    if (skipVerifiers) log(`iteration ${i}: gate green; ${untouched ? 'nothing changed since the step began' : 'docs-only change'}, skipping verifiers (nothing to fuzz)`);
     let changed = false;
     for (const focus of skipVerifiers ? [] : opts.focuses) {
       const before = fingerprint(root);
