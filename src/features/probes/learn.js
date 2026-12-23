@@ -1,4 +1,4 @@
-import { cpSync, existsSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, rmSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { ensureDir, readJson, writeJson } from '../../core/files.js';
 import { mainCheckout } from '../../core/repos.js';
@@ -7,7 +7,7 @@ import { shortHash, truncate } from '../../core/text.js';
 import { runAgent } from '../autopilot/agent.js';
 import { agentArgv } from '../autopilot/argv.js';
 import { globalLearnedDir, listLearned, saveLearned } from '../learn/store.js';
-import { defectsFile } from './command.js';
+import { loggedDefects } from './command.js';
 import { selfTest } from './selftest.js';
 
 /**
@@ -42,11 +42,11 @@ export function probeWriterPrompt(d, dir, known) {
  */
 export async function learnProbe(ctx, agent, log) {
   const { root, config } = ctx;
-  if ((config.autopilot.learn ?? 'auto') !== 'auto' || !existsSync(defectsFile(root))) return;
+  if ((config.autopilot.learn ?? 'auto') !== 'auto') return;
   const seenFile = statePath(root, 'learn.json');
   const seen = readJson(seenFile, /** @type {{ handled: string[], defects?: string[] }} */ ({ handled: [] }));
   const done = new Set(seen.defects ?? []);
-  const defects = readFileSync(defectsFile(root), 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter((d) => d?.generic);
+  const defects = loggedDefects(root).filter((d) => d.generic);
   const d = defects.find((x) => !done.has(shortHash(x.title)));
   if (!d) return;
   writeJson(seenFile, { ...seen, defects: [...done, shortHash(d.title)] });

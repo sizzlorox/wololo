@@ -28,7 +28,7 @@ test('the builder builds toward the probes and the verifier logs what it fixed f
   const b = builderPrompt('wololo', 'Add a todo app', { probes: ['Treats invisible-only text as blank: strip zero-width characters'] });
   assert.match(b, /learned probes on every page it opens[^\n]*acceptance case in your grill brief:\n- Treats invisible-only text as blank/);
   assert.doesNotMatch(builderPrompt('wololo', 'x', { probes: [] }), /learned probes/, 'none: nothing said');
-  assert.match(verifierPrompt('wololo', 'edge cases', 'abc'), /`wololo probes defect "<what a user saw>" --reproduce "<the steps>"`, adding --generic/);
+  assert.match(verifierPrompt('wololo', 'edge cases', 'abc'), /`wololo probes defect "<what a user saw>" --reproduce "<the steps>" --generic yes\|no --rare yes\|no`/);
 });
 
 test('a builder hears about the probes only when the gate will open a page they run on', () => {

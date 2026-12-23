@@ -77,7 +77,7 @@ export function verifierPrompt(bin, focus, base, opts = {}) {
     // risks a later fix breaking an earlier test, which then costs a fresh fixer agent, so: targeted, then once
     `After each fix, run only the tests that cover what you changed. Run the full \`${bin} gate\` once, after the last fix, then commit (one commit per finding is fine).`,
     // feeds the probe writer (features/probes/learn.js): a generic defect becomes a check every project's gate runs
-    `Log each defect you fixed: \`${bin} probes defect "<what a user saw>" --reproduce "<the steps>"\`, adding --generic when any app with this kind of page could have it, not only this codebase.`,
+    `Log each defect you fixed: \`${bin} probes defect "<what a user saw>" --reproduce "<the steps>" --generic yes|no --rare yes|no\`. Generic: yes when any app with this kind of page (a form, a list, an editor) could have it, the usual case for interaction, focus, input and layout bugs; no only when it comes from this codebase's own logic. Rare: yes when most users would never hit it (a platform you cannot run here, a timing race, an unusual setting); no when an ordinary user doing an ordinary thing hits it. Be honest about rare: a round whose finds are all rare ends the hunt.`,
     `If you find nothing real, change nothing. Do not add tautological tests or cosmetic edits: a changed tree means you found something.`,
     `Gate command: ${bin} gate`,
     ...largeLine(bin, opts.large),

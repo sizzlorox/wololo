@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { learnedPath, listLearned, saveLearned } from '../learn/store.js';
 import { statePath } from '../../core/state.js';
@@ -8,6 +8,22 @@ import { selfTest } from './selftest.js';
 
 /** Where verifiers log the defects they fixed, for the probe writer. @param {string} root */
 export const defectsFile = (root) => statePath(root, 'defects.jsonl');
+
+/**
+ * The defects verifiers logged in this project, in order.
+ * @param {string} root
+ * @returns {{ title: string, reproduce: string, generic: boolean, rare: boolean, at: string }[]}
+ */
+export function loggedDefects(root) {
+  if (!existsSync(defectsFile(root))) return [];
+  return readFileSync(defectsFile(root), 'utf8').split('\n').filter(Boolean).flatMap((l) => {
+    try {
+      return [JSON.parse(l)];
+    } catch {
+      return [];
+    }
+  });
+}
 
 /** @param {string} root */
 const probes = (root) => {
@@ -52,17 +68,23 @@ export const commands = [
   },
   {
     name: 'probes defect',
-    summary: 'Verifiers: log a defect you fixed, so wololo can learn a probe for its kind. --generic when any app of this kind could have it (not only this codebase).',
+    summary: 'Verifiers: log a defect you fixed. --generic yes|no: could any app with this kind of page have it? (yes feeds the probe writer.) --rare yes|no: would most users never hit it? (a round of only rare finds ends the hunt.)',
     args: [{ name: 'title', description: 'The defect, as a user would see it', required: true }],
     options: {
       reproduce: { type: 'string', description: 'How to make it happen: the steps on the page' },
-      generic: { type: 'boolean', description: 'Any app with this kind of page could have it' },
+      generic: { type: 'string', description: 'yes: any app with this kind of page (a form, a list, an editor) could have it; no: only this codebase' },
+      rare: { type: 'string', description: 'yes: most users never hit it (a platform not tested here, a race, a rare setting); no: an ordinary user doing an ordinary thing hits it' },
     },
     async run(input, ctx) {
+      // both asked every time: as an optional flag, "generic" was never given (13 defects in the todo example, 0 marked)
+      const yes = (/** @type {string | undefined} */ v) => (v === 'yes' ? true : v === 'no' ? false : undefined);
+      const generic = yes(input.generic);
+      const rare = yes(input.rare);
+      if (generic === undefined || rare === undefined) return { ok: false, exitCode: 2, summary: 'say both: --generic yes|no and --rare yes|no (see wololo help probes defect)' };
       const file = defectsFile(ctx.root);
       mkdirSync(dirname(file), { recursive: true });
-      appendFileSync(file, `${JSON.stringify({ title: input.title, reproduce: input.reproduce ?? '', generic: !!input.generic, at: new Date().toISOString() })}\n`);
-      return { ok: true, summary: `logged: ${input.title}${input.generic ? ' (generic: a probe may be learned from it)' : ''}` };
+      appendFileSync(file, `${JSON.stringify({ title: input.title, reproduce: input.reproduce ?? '', generic, rare, at: new Date().toISOString() })}\n`);
+      return { ok: true, summary: `logged: ${input.title}${generic ? ' (generic: a probe may be learned from it)' : ''}${rare ? ' (rare)' : ''}` };
     },
   },
 ];

@@ -20,6 +20,7 @@ import { learnedFor } from '../learn/store.js';
 import { climbRounds, hillClimb, judgedGate } from './climb.js';
 import { protectedHere } from './branch.js';
 import { activeProbes } from '../probes/run.js';
+import { loggedDefects } from '../probes/command.js';
 
 /**
  * What the gate's learned probes check, one line each, for the builder to build toward. Only where the
@@ -243,6 +244,8 @@ export async function runLoop(ctx, opts) {
   let findings = 0;
   /** @type {boolean | undefined} */
   let skipVerifiers;
+  /** the last verifier round fixed only rare cases: the next green gate lands without another round */
+  let rareOnly = false;
   /** @param {number} i @param {string} [caveat] */
   const land = async (i, caveat) => {
     // The gate verified the working tree, not HEAD: commit it, or the next builder inherits a dirty tree it has to re-read.
@@ -306,7 +309,11 @@ export async function runLoop(ctx, opts) {
     if (skipVerifiers) log(`iteration ${i}: gate green; docs-only change, skipping verifiers (nothing to fuzz)`);
     if (untouched) log(`iteration ${i}: gate green but nothing changed since the step began: a verifier checks the task is already met`);
     let changed = false;
-    for (const focus of skipVerifiers ? [] : opts.focuses) {
+    // the todo example: rounds 2-5 cost more than the builder and round 1 together and found rarer and rarer
+    // cases; a round whose every finding was rare means the common ones are done
+    if (rareOnly && !skipVerifiers) log(`iteration ${i}: gate green; the last verifier round fixed only rare cases, so no further round`);
+    const logged = loggedDefects(root).length;
+    for (const focus of skipVerifiers || rareOnly ? [] : opts.focuses) {
       const before = fingerprint(root);
       log(`iteration ${i}: gate green → verifier (${focus})`);
       const verdict = await spawnAgent(`verifier (${focus})`, verifierPrompt(config.bin, focus, base, { large: largeSteps(ctx), ...(untouched ? { unchanged: opts.goal ?? '' } : {}) }));
@@ -318,7 +325,11 @@ export async function runLoop(ctx, opts) {
       changed = true;
       findings++;
     }
-    if (changed) continue;
+    if (changed) {
+      const fresh = loggedDefects(root).slice(logged);
+      rareOnly = fresh.length > 0 && fresh.every((d) => d.rare);
+      continue;
+    }
     // works and nothing more to fix: hill-climb it against the rubric before it lands
     if (opts.goal) await hillClimb(ctx, { goal: opts.goal, base, rounds: climbRounds(config.autopilot, opts.goal), title: (task?.title ?? opts.goal.split('\n')[0]).slice(0, 100), spawn: spawnAgent, log });
     return land(i);
