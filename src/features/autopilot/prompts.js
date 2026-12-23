@@ -65,7 +65,10 @@ export function verifierPrompt(bin, focus, base, opts = {}) {
     ...USER_HABITS,
     // the todo example: four rounds each found one bug and stopped, and each next verifier re-read the whole
     // project to find the next one (~40k tokens and ~5 minutes a round)
-    'Hunt first, fix after: try the whole change for your focus and list every real defect you find before you fix any. Then fix them all: for each, a failing test that proves it, then the fix. Make the gate green and commit (one commit per finding is fine). Do not stop at the first defect.',
+    'Hunt first, fix after: try the whole change for your focus and list every real defect you find before you fix any. Then fix them all: for each, a failing test that proves it, then the fix. Do not stop at the first defect.',
+    // each full gate is ~20-90 s and autopilot runs it again before the next round anyway; skipping it per fix
+    // risks a later fix breaking an earlier test, which then costs a fresh fixer agent, so: targeted, then once
+    `After each fix, run only the tests that cover what you changed. Run the full \`${bin} gate\` once, after the last fix, then commit (one commit per finding is fine).`,
     `If you find nothing real, change nothing. Do not add tautological tests or cosmetic edits: a changed tree means you found something.`,
     `Gate command: ${bin} gate`,
     ...largeLine(bin, opts.large),

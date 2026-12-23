@@ -9,6 +9,8 @@ test('a verifier hunts the whole change before fixing, and tries what people rea
   assert.match(v, /Do not stop at the first defect/);
   assert.match(v, /hold a key down \(auto-repeat\)/);
   assert.match(v, /where focus lands after something is removed/);
+  // targeted tests per fix, the full gate once at the end (it is ~20-90 s and autopilot runs it again anyway)
+  assert.match(v, /After each fix, run only the tests that cover what you changed\. Run the full `wololo gate` once, after the last fix/);
 });
 
 test('a builder is told what it needs about the harness instead of reading it, and to keep its checks', () => {
