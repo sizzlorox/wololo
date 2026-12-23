@@ -197,6 +197,17 @@ After each step lands, wololo compares the agent runs so far. When agents keep r
 - It starts on trial. It is kept if those agents then need fewer turns, and retired if they don't, or if it never matches.
 - Claude Code users can also call one by hand (`/learned-<id>`); Claude doesn't see it otherwise.
 - Stored in `.wololo/learned/`, committed with the repo. `autopilot.learn`: `auto` (default), `suggest` (only queue what it noticed) or `off`.
+- **Repo or global.** A skill about this codebase stays in the repo. One the skill writer judges useful in any project of its kind (a framework, a kind of app) is copied to `~/.wololo/learned/` once it was kept here, and every project then gets it on trial, only for tasks that name its keywords. The global store is this machine's and is never committed.
+
+### Learned probes
+
+Probes are checks the gate runs on every web page it opens (`app` checks with a `url`, not a canvas), for kinds of bug found before: text typed before the scripts load, invisible-only input, right-to-left text, the page at 320px with doubled text size. `wololo probes` lists them; `"probes": false` on a check opts a page out.
+
+- Each probe is a script plus two small pages, one with the bug and one without. It is trusted only while it fails the first and passes the second; `wololo probes check` re-tests them all.
+- Verifiers log every bug they fix with `wololo probes defect`, saying whether any app of that kind could have it and whether it is rare. A generic one goes to a probe writer agent, and the probe it writes joins only if it passes its own two pages.
+- A probe starts on trial. It is kept once it catches a bug that a later fix resolves, and retired when stale (it no longer tells bug from fix), flaky (pass and fail on the same code) or never failing across many projects.
+- The builder is told which probes its pages will face, and the `grill` skill makes each an acceptance case before building.
+- A verifier round whose every fix was rare ends the hunt: the next green gate lands.
 
 ## Local models
 
