@@ -1,5 +1,6 @@
 import { reapRecorded } from '../../core/exec.js';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
+import { readText } from '../../core/files.js';
 import { startKeeper, throttle } from '../../core/throttle.js';
 import { appBlocker, startBlocker } from './preflight.js';
 import { recordSelf } from '../guard/self.js';
@@ -44,6 +45,7 @@ export const commands = [
     mcp: false,
     options: {
       goal: { type: 'string', description: 'Feature to build first (a builder agent implements it, then the loop hardens it)' },
+      goalFile: { type: 'string', description: 'Read the goal from this file (a multi-line goal: on Windows, npx and .cmd shims cut a --goal argument at its first line break)' },
       plan: { type: 'boolean', description: 'With --goal: a planner splits it into small board tasks, built one at a time by fresh agents' },
       group: { type: 'string', description: 'Build (or resume) every open task in this board group, in order' },
       task: { type: 'string', description: 'Board task id to build: claims it, notes progress, marks it done when landed or blocked on human if not' },
@@ -55,6 +57,12 @@ export const commands = [
     },
     async run(input, ctx) {
       const { config, root } = ctx;
+      if (input.goalFile) {
+        if (input.goal) return { ok: false, summary: 'use one of --goal or --goal-file', exitCode: 2 };
+        const text = readText(resolve(ctx.cwd ?? process.cwd(), input.goalFile));
+        if (!text?.trim()) return { ok: false, summary: `no goal in ${input.goalFile}`, exitCode: 2 };
+        input = { ...input, goal: text.trim() };
+      }
       const agent = input.agent ?? config.autopilot.agent;
       const verifiers = Math.min(input.verifiers ?? config.autopilot.verifiers, VERIFIER_FOCUS.length);
       const opts = { agent, focuses: VERIFIER_FOCUS.slice(0, verifiers), max: input.max ?? config.autopilot.maxIterations, merge: input.merge };

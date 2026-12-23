@@ -102,6 +102,15 @@ test('autopilot --goal --dry-run shows the builder prompt without spawning agent
   assert.equal(prompts().length, before);
 });
 
+test('autopilot --goal-file passes a multi-line goal whole (npx on Windows cuts --goal at its first line break)', () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'wololo-goal-')), 'GOAL.md');
+  writeFileSync(file, '# Goal\n\nA farewell helper that says goodbye in three languages.\n');
+  const r = wololo(['autopilot', '--goal-file', file, '--dry-run']);
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.match(r.out, /# Goal(\\n)+A farewell helper that says goodbye in three languages/, 'every line of it reaches the builder');
+  assert.equal(wololo(['autopilot', '--goal', 'x', '--goal-file', file, '--dry-run']).code, 2, 'not both');
+});
+
 test('autopilot blocks the task on a human when the gate never goes green', () => {
   const added = JSON.parse(wololo(['task', 'add', 'BREAK the build on purpose', '--json']).out);
   const id = added.data.id ?? added.data.task?.id;
