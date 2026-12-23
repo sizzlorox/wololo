@@ -97,6 +97,10 @@ It stops when stuck and blocks that step; press `r` to retry or `s` to skip. Res
 
 Headless agents run with full permissions (e.g. Claude `bypassPermissions`). Use autopilot only on code and machines you're willing to let an agent change.
 
+### Example: a todo app from one goal
+
+[examples/todo](examples/todo) holds one goal built by wololo's autopilot (twice) and by a plain Claude Code run. The [project page](https://sizzlorox.github.io/wololo/) lets you try all three apps and compares tokens, time, cost, the tests each left behind, and the bugs each finished app still has. In short: wololo cost about 7 to 12 times as much and took 20 to 25 times as long; its apps kept their browser tests in the repo and passed every bug probe, while the plain app still had two of the bugs wololo's verifiers had found.
+
 ## Hillclimb · continuous improvement
 
 Hillclimb keeps looking for ways to improve your project without a fixed end goal. Each round researches a user problem, tries a change in an isolated Git worktree and compares it with the best version so far. A change earns a place on the local run branch only if it shows a repeatable gain, passes independent review and preserves the other measured outcomes.

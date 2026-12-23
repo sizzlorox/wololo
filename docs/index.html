@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>wololo: a harness for AI coding agents</title>
+<meta name="description" content="Verification loops, rules enforced at edit time, a merge gate, a task board, and an autopilot that builds whole projects with AI coding agents.">
+<style>
+  :root { --ink:#1d1f24; --muted:#5b616e; --line:#e3e5ea; --bg:#fbfbfc; --accent:#2f6f4f; --code:#f2f3f5; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); }
+  main { max-width: 1080px; margin: 0 auto; padding: 48px 24px 96px; }
+  header h1 { font-size: 44px; margin: 0 0 4px; letter-spacing: -0.02em; }
+  header p.lede { font-size: 20px; color: var(--muted); margin: 0 0 24px; max-width: 760px; }
+  h2 { font-size: 26px; margin: 56px 0 12px; letter-spacing: -0.01em; }
+  h3 { font-size: 18px; margin: 28px 0 8px; }
+  p, li { max-width: 760px; }
+  a { color: var(--accent); }
+  code, pre { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 14px; }
+  code { background: var(--code); padding: 1px 5px; border-radius: 4px; }
+  pre { background: var(--code); padding: 14px 16px; border-radius: 8px; overflow-x: auto; max-width: 760px; }
+  pre code { background: none; padding: 0; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; margin: 16px 0; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+  .card h3 { margin: 0 0 6px; font-size: 16px; }
+  .card p { margin: 0; color: var(--muted); font-size: 15px; }
+  .apps { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 20px; margin: 16px 0; }
+  .app { background: #fff; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .app .bar { display: flex; justify-content: space-between; align-items: baseline; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  .app .bar b { font-size: 15px; }
+  .app .bar a { font-size: 13px; }
+  .app iframe { display: block; width: 100%; height: 460px; border: 0; background: #fff; }
+  table { border-collapse: collapse; width: 100%; max-width: 860px; background: #fff; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; font-size: 15px; }
+  th, td { text-align: left; padding: 9px 14px; border-bottom: 1px solid var(--line); }
+  th { background: #f6f7f9; font-weight: 600; }
+  td.num { font-variant-numeric: tabular-nums; }
+  .note { color: var(--muted); font-size: 14px; max-width: 860px; }
+  .draft { background: #fff7e0; border: 1px solid #f0d48a; padding: 10px 14px; border-radius: 8px; max-width: 860px; }
+  ol.timeline { padding-left: 20px; }
+  ol.timeline li { margin: 6px 0; }
+  footer { margin-top: 72px; color: var(--muted); font-size: 14px; }
+  details.note { margin: 8px 0 16px; }
+  details.note summary { cursor: pointer; }
+  table td b { font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <h1>wololo</h1>
+  <p class="lede">A harness for AI coding agents. It gives them a verification loop, rules that fire while they edit, a merge gate they cannot talk their way past, a task board, and an autopilot that builds whole projects.</p>
+  <p>Free and open source (MIT). Nothing to buy and no account: install it, point it at a repo, and keep what it builds. If something breaks or doesn't fit how you work, <a href="https://github.com/sizzlorox/wololo/issues">open an issue</a>; that is how it gets better.</p>
+  <p><a href="#start">Get started</a> · <a href="https://github.com/sizzlorox/wololo">Source on GitHub</a> · <a href="#example">See it build an app</a> · works with Claude Code, Codex, Copilot, Cursor, Gemini CLI, Windsurf, opencode, Amp, Aider, Cline and oh-my-pi · Node 20+, git, no runtime dependencies</p>
+</header>
+
+<h2>What it does</h2>
+<div class="grid">
+  <div class="card"><h3>Verify</h3><p>Every project has checks: unit tests, a browser suite, the app opened and looked at. Agents run them, and so does the gate.</p></div>
+  <div class="card"><h3>Gate</h3><p>Nothing lands unless <code>wololo gate</code> passes. Weakening a test, a rule or a check to get there needs a human.</p></div>
+  <div class="card"><h3>Rules at edit time</h3><p>Lint-like rules (no skipped tests, no tautological tests, no secrets) fire as the agent edits, with the fix in the message.</p></div>
+  <div class="card"><h3>Autopilot</h3><p>A builder writes it, fixers turn the gate green, verifiers try to break it, a judge scores it, and only then does it merge.</p></div>
+  <div class="card"><h3>Board and queue</h3><p>Steps, claims and notes for agents; findings buffered for patterns instead of fixed one by one.</p></div>
+  <div class="card"><h3>Companions</h3><p>Optional: <a href="https://github.com/sizzlorox/commissar">commissar</a> enforces your constitution in every agent; <a href="https://github.com/sizzlorox/lorekeeper">lorekeeper</a> carries memory between them.</p></div>
+</div>
+
+<h2>Is it worth it for you?</h2>
+<p>It depends on what you are building. In the example below, wololo spent about seven times the tokens and twenty times the time of a plain agent on the same small app, and its app ended up without two bugs the plain one still has.</p>
+<ul>
+  <li><b>Probably yes</b> for code you will keep and change: the checks the agents write stay in the repo and run on every later change, and nothing lands without passing them.</li>
+  <li><b>Probably yes</b> when you can't read every line an agent writes and want something other than the agent itself to try to break it.</li>
+  <li><b>Probably not</b> for a quick throwaway script you will run once and look at yourself. A plain agent is faster and cheaper there.</li>
+</ul>
+
+<h2 id="start">Get started</h2>
+<pre><code>npm i -g github:sizzlorox/wololo     # install (run again to update)
+mkdir my-app &amp;&amp; cd my-app &amp;&amp; git init
+wololo init                          # pick your agents
+git add -A &amp;&amp; git commit -m wololo
+wololo autopilot --goal "…" --plan   # or just `wololo` for the terminal UI, then n</code></pre>
+<p>In an existing project, <code>wololo init</code> finds the test, lint and start commands and makes them the gate; <code>wololo doctor</code> checks the setup. Agents then work inside that loop. Autopilot never commits to <code>main</code>: it works on a branch and leaves the merge to you.</p>
+<p>Everything else, from parallel agents to several repos at once, is in the <a href="https://github.com/sizzlorox/wololo#readme">README</a>.</p>
+
+<h2 id="example">Example: one goal, a todo app</h2>
+<p>The same goal was built twice with the same model (Claude Opus): once by wololo's autopilot, once by a default Claude Code with nothing added. Both apps are below and fully working; try them. Your todos stay in your browser. Everything in this section comes from the two runs' own logs, and you can rerun it yourself (see the end).</p>
+<details class="note"><summary>How the default Claude Code was kept default</summary><p>It ran with a throwaway Claude config folder holding only the login (no settings, hooks, plugins, memory, history or global instructions), a throwaway home and temp folder, no MCP servers, and a project folder no Claude session had opened; only permission to work unattended was set. Its startup record confirms it loaded only Claude Code's built-in plugins, skills and agents. This is not an OS sandbox: it ran as the same Windows user, so it could have opened other files by full path. Its log shows what it reached outside the project and its throwaway folders: it checked which browsers are installed (Chrome was not, Edge was) and ran Edge headless with a fresh profile of its own; it listed the globally installed npm packages; and it asked for the Node and Python versions. Its look for a Playwright browser stayed inside the throwaway home and found nothing. It read no other files of the user's.</p></details>
+
+
+<h3>The goal</h3>
+<pre><code>A small todo web app that works as a static page (it will be hosted on GitHub Pages).
+- Add a todo, mark it done, edit its text (double-click), delete it.
+- Filter: all, active, done. Show how many are left. Clear all done ones.
+- Todos survive a page reload (localStorage).
+- Plain HTML, CSS and JavaScript (ES modules), no build step and no runtime dependencies.
+- Keyboard friendly and accessible: a labelled input, Enter adds, Escape cancels an edit.
+- The todo logic lives in its own module with node --test unit tests; the page is
+  checked by opening it in a browser.</code></pre>
+
+<div class="apps">
+  <div class="app">
+    <div class="bar"><b>Built with wololo (run 1)</b><a href="examples/with-wololo/" target="_blank" rel="noopener">open on its own</a></div>
+    <iframe src="examples/with-wololo/" title="Todo app built with wololo, run 1" loading="lazy"></iframe>
+  </div>
+  <div class="app">
+    <div class="bar"><b>Built with wololo (run 2)</b><a href="examples/with-wololo-v2/" target="_blank" rel="noopener">open on its own</a></div>
+    <iframe src="examples/with-wololo-v2/" title="Todo app built with wololo, run 2" loading="lazy"></iframe>
+  </div>
+  <div class="app">
+    <div class="bar"><b>Built without wololo</b><a href="examples/without-wololo/" target="_blank" rel="noopener">open on its own</a></div>
+    <iframe src="examples/without-wololo/" title="Todo app built without wololo" loading="lazy"></iframe>
+  </div>
+</div>
+
+<h3>Tokens and time</h3>
+<table>
+  <tr><th></th><th>With wololo, run 1</th><th>With wololo, run 2</th><th>Without wololo</th></tr>
+  <tr><td>Agents</td><td class="num">6 (1 builder, 5 verifier rounds)</td><td class="num">6 (1 builder, 5 verifier rounds)</td><td class="num">1</td></tr>
+  <tr><td>Turns</td><td class="num">67</td><td class="num">96</td><td class="num">14</td></tr>
+  <tr><td>Output tokens</td><td class="num">96.5k</td><td class="num">184k</td><td class="num">14.7k</td></tr>
+  <tr><td>Cache reads</td><td class="num">2.91M</td><td class="num">5.34M</td><td class="num">392k</td></tr>
+  <tr><td>Cache writes</td><td class="num">293k</td><td class="num">446k</td><td class="num">38.9k</td></tr>
+  <tr><td>Cost (Claude Code's own figure)</td><td class="num">$4.86</td><td class="num">$8.32, plus $0.88 for lorekeeper's notes</td><td class="num">$0.68</td></tr>
+  <tr><td>Wall time</td><td class="num">49 min</td><td class="num">62 min</td><td class="num">2.5 min</td></tr>
+  <tr><td>Unit tests</td><td class="num">14, all pass</td><td class="num">25, all pass</td><td class="num">11, all pass</td></tr>
+  <tr><td>Browser tests kept in the repo</td><td class="num">19, all pass</td><td class="num">45, all pass</td><td class="num">none (its browser check ran in a temp folder and was not kept)</td></tr>
+  <tr><td>Fix commits after the first version</td><td class="num">4, one bug each</td><td class="num">10, several bugs each</td><td class="num">none looked for</td></tr>
+  <tr><td>Lands on <code>main</code></td><td class="num">no: a work branch, for you to merge</td><td class="num">no: a work branch</td><td class="num">no: a branch it chose to make</td></tr>
+</table>
+<p class="note"><b>Run 2</b> used three changes made after run 1: verifiers list every defect before fixing any, builders and verifiers both get a short list of things people really do (hold keys down, focus after a removal, the layout moving under a click, odd paths), and the builder is told what it needs about wololo instead of reading wololo's own files. The builder got faster (15 minutes, from 25) and each verifier round fixed several bugs instead of one. But every round kept finding something, so it still ran all five rounds, and with longer rounds it cost more. Its later finds were rarer cases: Hebrew and Arabic text direction, typing before the scripts load on a slow connection, a tab killed mid-edit, right-click on macOS and Linux. Whether that is worth the extra cost depends on what you are building. Run 2 is also the first with lorekeeper's Windows fix, so its notes (the $0.88) show up here; run 1's never ran.</p>
+<p class="note">Same model on both sides. The wololo agents also carried this machine's companions (commissar and lorekeeper, below); the default Claude Code carried nothing. Not counted in the wololo column: the model calls commissar's end-of-turn review and lorekeeper's end-of-session note make inside their hooks.</p>
+
+<h3>Bugs in the finished apps</h3>
+<p>The plain run finished in one go, so it can look as if it had no bugs. Nobody looked. Each bug wololo's verifiers found in wololo's first version was then tried on both finished apps the same way: real mouse and key input in a headless browser, at phone width.</p>
+<table>
+  <tr><th>Bug wololo's verifiers found in run 1</th><th>With wololo, run 1</th><th>With wololo, run 2</th><th>Without wololo</th></tr>
+  <tr><td>Editing a long todo, then clicking another todo's checkbox: the click is lost</td><td>fixed</td><td>fixed (its first verifier round: "do not end an edit in the middle of the next mouse press")</td><td><b>has it</b>: the click is lost</td></tr>
+  <tr><td>Holding Enter on Delete deletes todo after todo</td><td>fixed</td><td>passes</td><td>not affected: after a delete, its focus goes to a checkbox</td></tr>
+  <tr><td>Holding Enter while deleting the last todo, or clearing done ones, adds whatever is half-typed in the add box</td><td>fixed</td><td>passes</td><td><b>has it</b>, both ways</td></tr>
+  <tr><td>The dev server won't start when the project is opened through a linked folder</td><td>fixed</td><td>fixed (it served from a mapped drive)</td><td>does not apply: it has no server of its own</td></tr>
+</table>
+<p class="note">Both agents' first versions had bugs of this kind. wololo spent its extra time on fresh agents whose only job was to break the app, and kept every check they wrote, so these cannot quietly come back. The plain run stopped when its own checks, which tested what it had thought of, passed. A broader hunt of 18 everyday cases (adding, editing, filters, reload, bad saved data, long text, keyboard use, two tabs) found no other bugs in any of the three apps.</p>
+
+<h3>How the wololo one was made</h3>
+<ol class="timeline">
+  <li><code>wololo init --harness claude</code>, then <code>GOAL.md</code> committed.</li>
+  <li><code>wololo autopilot --goal "$(cat GOAL.md)" --plan</code>. The goal was small enough that the planner gave it to one builder rather than splitting it.</li>
+  <li>The builder read the project's skills and rules, ran the gate, wrote failing unit tests first, then the app and a real-browser test suite, and registered three gate checks: <code>unit</code>, <code>e2e</code> (browser) and <code>app</code> (open the page, expect the empty list).</li>
+  <li>Gate green → a fresh verifier tries to break it (edge cases and invalid input). Each round that found something fixed it with a test, and the gate had to pass again before the next round:
+    <ul>
+      <li>Round 1: the click that ends editing a long todo was cancelling the edit.</li>
+      <li>Round 2: holding Enter down deleted more than one todo.</li>
+      <li>Round 3: holding Enter added a half-typed todo.</li>
+      <li>Round 4: the dev server would not start when the project was opened through a linked folder.</li>
+      <li>Round 5: found nothing in the running app (edit endings, two tabs, a 320px screen, bad server paths), and said what it could not test (Safari with Japanese or Chinese input).</li>
+    </ul>
+  </li>
+  <li>Landed after 5 rounds on the work branch <code>feature/goal</code>, 49 minutes after it started, with the gate green: 14 unit tests, 19 browser tests and the page check. The run's eight commits were queued for a person to review.</li>
+</ol>
+
+<h3>How the one without wololo was made</h3>
+<p>One <code>claude -p</code> call with the goal and "build this in the current folder; when it works, commit it", in the sealed default Claude Code described above. It was a single agent with no gate, verifier or judge, and it finished in 2.5 minutes over 14 turns:</p>
+<ol class="timeline">
+  <li>Looked around: the files, the goal, the Node and Python versions, which browsers and global npm packages are installed.</li>
+  <li>Wrote the whole app in one go: the todo logic (<code>todos.js</code>), the page (<code>index.html</code>, <code>app.js</code>, <code>style.css</code>), a README, 11 unit tests, and a headless-browser check in a temp folder.</li>
+  <li>The unit tests passed, but the browser check could not connect to Edge. It looked for leftover processes, inspected Edge's profile and debug endpoint, and fixed its check script.</li>
+  <li>Ran the browser check with real clicks and key presses (adding, editing, completing, deleting, filtering, the count, clearing done, reloading) and looked at light and dark screenshots; added a focus outline it found missing.</li>
+  <li>Committed it on a new branch (<code>build-todo-app</code>) as one commit (7 files, 493 lines) and listed its choices where the goal left room: an Edit button besides double-click (double-click can't be done from the keyboard), clicking away saves an edit, a blank edit keeps the old text, adding while viewing "Done" switches to "All". It said tab sync and the blocked-storage message were written but not tested.</li>
+</ol>
+<p>It is a working app, and its 11 unit tests pass when re-run. What it leaves behind is the code and those tests: its browser check lived in a temp folder and is gone, so nothing re-checks the page the next time anyone changes it. Nothing outside the agent checked its work either: no gate, no second agent trying to break it, and nothing to stop a later change from weakening a test.</p>
+
+<h3>What commissar and lorekeeper did</h3>
+<p>Both were installed on the machine that ran this, and every one of the six wololo agents carried their hooks. From the agents' own session logs:</p>
+<ul>
+  <li><b>commissar</b> handed the user's constitution to all six agents as they started, and reminded agents three times on a tool call not to narrate their work. It denied nothing (no agent tried anything it blocks) and its end-of-turn review never sent an agent back. Its job here was setting the rules every agent worked under, and nothing it would have stopped happened.</li>
+  <li><b>lorekeeper</b> ran its end-of-session note for all six agents (each left its marker), but no note was saved for the repository. Its memory had nothing to give at the start, because the repository was brand new. In a one-goal run on an empty project it had no effect; it earns its place over many sessions on the same code.</li>
+</ul>
+<p><b>In run 2</b>, with lorekeeper's Windows fix in place, both did more:</p>
+<ul>
+  <li><b>commissar</b>'s end-of-turn review sent agents back four times. Once it told a verifier that had reasoned about a two-tab data loss to reproduce it with a test before calling it fixed; the verifier then did, by making storage fail on purpose.</li>
+  <li><b>lorekeeper</b> saved one note for the repository, "verifier agent discipline": hunt every defect before fixing, reproduce rather than reason, what counts as a real defect, and a browser quirk the verifier hit (Chrome only rechecks <code>dir="auto"</code> on a real keystroke). The next agent on this repository starts with it.</li>
+</ul>
+<p>The default Claude Code carried neither.</p>
+
+<h3>Rerun it yourself</h3>
+<p>The goal, both apps and their full histories are in <a href="https://github.com/sizzlorox/wololo/tree/main/examples/todo"><code>examples/todo</code></a>. Put the goal in a new repo, run <code>wololo init</code> and <code>wololo autopilot --goal "$(cat GOAL.md)" --plan</code>, and compare with a plain agent run on the same goal. Agent output varies from run to run, so your numbers and bugs will differ; if they differ a lot, we would like to hear about it.</p>
+
+<h2>Help make it better</h2>
+<ul>
+  <li><b>Use it and tell us what went wrong.</b> <a href="https://github.com/sizzlorox/wololo/issues">Issues</a> with what you ran and what you expected are the most useful thing you can give.</li>
+  <li><b>Read the principles.</b> <a href="https://github.com/sizzlorox/wololo/blob/main/PRINCIPLES.md">PRINCIPLES.md</a> is what every change to wololo is judged against.</li>
+  <li><b>Send a pull request.</b> The repo's own gate runs on it; <code>node bin/wololo.js gate</code> runs it locally.</li>
+</ul>
+
+<footer>wololo is free and MIT licensed. This page and both example apps live in <code>docs/</code> of the repo.</footer>
+</main>
+</body>
+</html>

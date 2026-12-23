@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="A small todo list that stays in your browser.">
+  <meta name="color-scheme" content="light dark">
+  <title>Todos</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='4' fill='%232f6b4f'/%3E%3Cpath d='M4 8.5l2.7 2.7L12 5.5' fill='none' stroke='white' stroke-width='2'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="src/app.js"></script>
+</head>
+<body>
+  <main>
+    <h1>Todos</h1>
+    <noscript><p class="warning">This page needs JavaScript to keep your list.</p></noscript>
+    <p id="save-warning" class="warning" role="alert" hidden>Your browser is not letting this page save. These todos will be gone when you close it.</p>
+
+    <div class="controls">
+      <!-- Until the scripts arrive, Enter would reload the page and lose the text. -->
+      <form id="add-form" onsubmit="return false">
+        <label for="new-todo">New todo</label>
+        <div class="add-row">
+          <input id="new-todo" type="text" autocomplete="off" enterkeyhint="done" dir="auto" placeholder="What needs doing?">
+          <button type="submit" class="primary">Add</button>
+        </div>
+      </form>
+      <div class="toolbar">
+        <div class="filters" role="group" aria-label="Show">
+          <button type="button" data-filter="all" aria-pressed="true">All</button>
+          <button type="button" data-filter="active" aria-pressed="false">Active</button>
+          <button type="button" data-filter="done" aria-pressed="false">Done</button>
+        </div>
+        <p id="count" role="status"></p>
+        <button type="button" id="clear-done" hidden>Clear done</button>
+      </div>
+    </div>
+
+    <ul id="todos" role="list" aria-label="Todos"></ul>
+    <p id="empty" hidden></p>
+  </main>
+
+  <template id="todo-template">
+    <li class="todo">
+      <input type="checkbox" data-part="toggle" autocomplete="off">
+      <span class="text" data-part="text" dir="auto"></span>
+      <input type="text" data-part="input" aria-label="Edit todo" autocomplete="off" enterkeyhint="done" dir="auto" hidden>
+      <button type="button" class="icon" data-part="edit">
+        <svg class="when-reading" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4.5L16.5 4 20 7.5 8.5 19z M14 6.5l3.5 3.5"/></svg>
+        <svg class="when-editing" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+      </button>
+      <button type="button" class="icon" data-part="delete">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12 M18 6L6 18"/></svg>
+      </button>
+    </li>
+  </template>
+</body>
+</html>

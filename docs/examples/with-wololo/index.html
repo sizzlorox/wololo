@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <meta name="description" content="A small todo list that stays in your browser.">
+    <title>Todos</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='4' fill='%232f6b4f'/%3E%3Cpath d='m4 8.5 2.5 2.5L12 5.5' fill='none' stroke='white' stroke-width='2'/%3E%3C/svg%3E">
+    <link rel="stylesheet" href="./styles.css">
+    <script type="module" src="./src/todos/app.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Todos</h1>
+
+      <form id="add-form">
+        <label for="new-todo">New todo</label>
+        <div class="add-row">
+          <input id="new-todo" type="text" placeholder="What needs doing?" autocomplete="off" autofocus>
+          <button type="submit" class="primary">Add</button>
+        </div>
+      </form>
+
+      <p id="save-error" role="alert" hidden>Your changes could not be saved in this browser. They will be lost when you close the page.</p>
+
+      <div class="toolbar">
+        <div class="filters" role="group" aria-label="Filter todos">
+          <button type="button" data-filter="all" aria-pressed="true">All</button>
+          <button type="button" data-filter="active" aria-pressed="false">Active</button>
+          <button type="button" data-filter="done" aria-pressed="false">Done</button>
+        </div>
+        <p id="count" role="status">0 left</p>
+      </div>
+
+      <ul id="todo-list" aria-label="Todos"></ul>
+      <p id="empty" hidden></p>
+
+      <button type="button" id="clear-done" hidden>Clear done</button>
+      <noscript>This app needs JavaScript.</noscript>
+    </main>
+
+    <template id="todo-template">
+      <li>
+        <input type="checkbox">
+        <span class="todo-text" title="Double-click to edit"></span>
+        <input type="text" class="edit-input" autocomplete="off" hidden>
+        <button type="button" class="edit">Edit</button>
+        <button type="button" class="delete">Delete</button>
+      </li>
+    </template>
+  </body>
+</html>

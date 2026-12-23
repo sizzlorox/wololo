@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Todo</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M2 8l4 4 8-9' fill='none' stroke='%232f7d5b' stroke-width='3'/></svg>">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <main>
+    <h1>Todo</h1>
+
+    <form id="add-form">
+      <label for="new-todo">What needs doing?</label>
+      <div class="add-row">
+        <input id="new-todo" type="text" autocomplete="off" autofocus>
+        <button type="submit" class="primary">Add</button>
+      </div>
+    </form>
+
+    <div class="toolbar">
+      <div class="filters" role="group" aria-label="Filter todos">
+        <button type="button" data-filter="all" aria-pressed="true">All</button>
+        <button type="button" data-filter="active" aria-pressed="false">Active</button>
+        <button type="button" data-filter="done" aria-pressed="false">Done</button>
+      </div>
+      <p id="count" role="status"></p>
+    </div>
+
+    <ul id="list" role="list" aria-label="Todos"></ul>
+    <p id="empty" hidden></p>
+    <button type="button" id="clear-done" hidden>Clear done</button>
+
+    <p id="storage-error" role="alert"></p>
+    <noscript>This app needs JavaScript.</noscript>
+  </main>
+
+  <template id="item-template">
+    <li>
+      <input type="checkbox" class="toggle">
+      <span class="text" title="Double-click to edit"></span>
+      <input type="text" class="edit-input" aria-label="Edit todo" autocomplete="off" hidden>
+      <button type="button" class="edit">Edit</button>
+      <button type="button" class="delete">Delete</button>
+    </li>
+  </template>
+</body>
+</html>
