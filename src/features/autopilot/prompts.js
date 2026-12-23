@@ -51,7 +51,8 @@ export function fixerPrompt(bin, failures, opts = {}) {
 
 /**
  * @param {string} bin @param {string} focus @param {string} [base]  commit the task started from
- * @param {{ large?: { name: string, why: string }[] }} [opts]  large: checks the merge gate runs, not the agent
+ * @param {{ large?: { name: string, why: string }[], unchanged?: string }} [opts]  large: checks the merge gate runs, not the agent;
+ *   unchanged: the task, when nothing changed since it began (there is no diff to review)
  */
 export function verifierPrompt(bin, focus, base, opts = {}) {
   return [
@@ -59,7 +60,13 @@ export function verifierPrompt(bin, focus, base, opts = {}) {
     'If unable to perform verification, start your final answer with WOLOLO_BLOCKED: followed by the reason.',
     // Without a base, "the current change" reads as the latest commit, which is the previous verifier's fix:
     // each verifier then fuzzes that fix deeper and the loop never converges.
-    ...(base ? [`The change is the whole task: ${diffHint(base)} (its commits plus the working tree), not just the latest commit.`] : []),
+    ...(opts.unchanged !== undefined
+      ? [
+          'Nothing changed since this task began: there is no diff to review. The builder says it was already done (by an earlier step) or did nothing. Do not block because there is no change.',
+          'Check the task against the code as it is now, by running and using it. Already met: change nothing and say so. Not met: implement what is missing (a failing test first, then the code), make the gate green, and commit. Block only if you cannot do either.',
+          ...(opts.unchanged ? ['The task:', opts.unchanged] : []),
+        ]
+      : base ? [`The change is the whole task: ${diffHint(base)} (its commits plus the working tree), not just the latest commit.`] : []),
     'Follow the `verify` and `tdd` skills. Actually run and use what was built (hands and eyes), do not just read the diff.',
     'A real defect is one a user, the running program or real data can hit. Hand-picked extreme values (1e38, denormals, NaN) fed to internal code are not findings unless such input actually reaches it.',
     ...USER_HABITS,

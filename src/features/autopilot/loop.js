@@ -298,16 +298,18 @@ export async function runLoop(ctx, opts) {
     }
     seen.add(fingerprint(root));
     // Decided once, at the first green gate: later verifier edits must not flip the task into "docs-only".
-    // nothing changed (an earlier step already did this one): a verifier finds no change and stopped the run
-    // blocked on a human (the todo example's plan); there is nothing to fuzz, so it lands as it is
+    // nothing changed (an earlier step already did this one, or the builder did nothing): a verifier told to
+    // review the diff found none and stopped the run blocked on a human (the todo example's plan). It checks the
+    // task against the code as it is instead: already met, it lands; not met, the verifier does it or blocks.
     const untouched = !!base && opts.focuses.length > 0 && changedSince(root, base).length === 0;
-    skipVerifiers ??= opts.focuses.length > 0 && (untouched || docsOnly(root, base));
-    if (skipVerifiers) log(`iteration ${i}: gate green; ${untouched ? 'nothing changed since the step began' : 'docs-only change'}, skipping verifiers (nothing to fuzz)`);
+    skipVerifiers ??= opts.focuses.length > 0 && !untouched && docsOnly(root, base);
+    if (skipVerifiers) log(`iteration ${i}: gate green; docs-only change, skipping verifiers (nothing to fuzz)`);
+    if (untouched) log(`iteration ${i}: gate green but nothing changed since the step began: a verifier checks the task is already met`);
     let changed = false;
     for (const focus of skipVerifiers ? [] : opts.focuses) {
       const before = fingerprint(root);
       log(`iteration ${i}: gate green → verifier (${focus})`);
-      const verdict = await spawnAgent(`verifier (${focus})`, verifierPrompt(config.bin, focus, base, { large: largeSteps(ctx) }));
+      const verdict = await spawnAgent(`verifier (${focus})`, verifierPrompt(config.bin, focus, base, { large: largeSteps(ctx), ...(untouched ? { unchanged: opts.goal ?? '' } : {}) }));
       if (verdict.blocked || verdict.unfinished) return fail(`verifier blocked: ${verdict.blocked || verdict.unfinished}`, { iterations: i, findings });
       const now = fingerprint(root);
       if (now === before) continue;
