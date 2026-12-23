@@ -52,6 +52,9 @@ export const COMPANIONS = {
     repo: 'https://github.com/sizzlorox/lorekeeper',
     about: 'per-repo memory across sessions (qmd search over notes and docs)',
     installed: () => hooked(/lorekeeper/i),
+    // workers keep its hooks too: memory read at start, a note written at the end, so what one step
+    // learned reaches the next (two small model calls per agent, for the autonote)
+    policy: { match: /\blorekeeper\b/i },
     install: (src) =>
       process.platform === 'win32'
         ? run('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(src, 'install.ps1')], src)

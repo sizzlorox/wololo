@@ -44,31 +44,33 @@ test('headless Claude is lean: project settings, this project\'s MCP servers, co
   }
 });
 
-test("lean Claude keeps the user's policy hooks (commissar) and no others; without them nothing changes", () => {
+test("lean Claude keeps the companions' hooks (commissar, lorekeeper) and no others; without them nothing changes", () => {
   const { root, restore } = setup();
   try {
     const home = /** @type {string} */ (process.env.HOME);
     const pol = (/** @type {string} */ verb) => ({ type: 'command', command: `"$HOME/.commissar/bin/commissar.exe" ${verb} claude` });
+    const lore = { type: 'command', command: 'powershell -File "C:\\Users\\u\\.claude\\hooks\\lorekeeper-autonote.ps1"' };
     writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify({
       env: { A: '1' },
       hooks: {
         PreToolUse: [{ matcher: 'Bash|Edit', hooks: [pol('hook'), { type: 'command', command: 'caveman-guard' }] }],
-        SessionStart: [{ hooks: [pol('start')] }, { hooks: [{ type: 'command', command: 'lorekeeper start' }] }],
+        SessionStart: [{ hooks: [pol('start')] }, { hooks: [{ type: 'command', command: 'some-statusline start' }] }],
+        SessionEnd: [{ hooks: [lore] }],
         Stop: [{ hooks: [pol('review')] }],
       },
     }));
     const settings = (/** @type {any} */ o) => JSON.parse(/** @type {string} */ (flag(agentArgv(defaultConfig(root), 'claude', 'p', { root, ...o }), '--settings')));
     assert.deepEqual(settings({}), {
       env: { A: '1', COMMISSAR_START: 'always' }, // a lean run never loads the CLAUDE.md commissar would otherwise rely on
-      hooks: { PreToolUse: [{ matcher: 'Bash|Edit', hooks: [pol('hook')] }], SessionStart: [{ hooks: [pol('start')] }], Stop: [{ hooks: [pol('review')] }] },
-    }, 'the policy hooks as the user installed them; caveman and lorekeeper stay out');
+      hooks: { PreToolUse: [{ matcher: 'Bash|Edit', hooks: [pol('hook')] }], SessionStart: [{ hooks: [pol('start')] }], SessionEnd: [{ hooks: [lore] }], Stop: [{ hooks: [pol('review')] }] },
+    }, 'the companions\' hooks as the user installed them (lorekeeper\'s autonote too); caveman and others stay out');
     assert.deepEqual(settings({ tools: false }).hooks, { SessionStart: [{ hooks: [pol('start')] }] }, 'a run with no tools only needs what it starts with');
     process.env.WOLOLO_WORKER = '1';
     const worker = settings({});
     delete process.env.WOLOLO_WORKER;
     assert.equal(worker.hooks.PreToolUse.length, 2, "a worker's peer hook joins the policy hook; neither replaces the other");
-    writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify({ env: { A: '1' }, hooks: { Stop: [{ hooks: [{ type: 'command', command: 'lorekeeper end' }] }] } }));
-    assert.deepEqual(settings({}), { env: { A: '1' } }, 'commissar not installed: as before');
+    writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify({ env: { A: '1' }, hooks: { Stop: [{ hooks: [{ type: 'command', command: 'some-statusline end' }] }] } }));
+    assert.deepEqual(settings({}), { env: { A: '1' } }, 'no companion installed: as before');
   } finally {
     restore();
   }
