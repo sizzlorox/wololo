@@ -2,6 +2,26 @@ import { diffHint } from '../../core/repos.js';
 
 // Prompts are thin: they point at skills (the workflow) and hand over the gate output (the facts).
 
+/**
+ * What people really do that a builder's own checks miss: each was a defect verifiers found in a built app
+ * (the todo example: a click lost to a row that grew on blur, a held Enter deleting todo after todo and then
+ * submitting half-typed text, a server that would not start from a linked folder). Builders get it to
+ * avoid them; verifiers to try them.
+ */
+const USER_HABITS = [
+  'Try what people really do, not only what the goal lists: hold a key down (auto-repeat), look where focus lands after something is removed, saved or cleared, press the mouse on a control while the layout is about to change, use a narrow screen, reload in the middle of a task, and start the app from an unusual path (a linked folder, spaces in the name).',
+];
+
+/**
+ * What a builder needs to know about the harness, so it does not read wololo's own files and help text to
+ * find out (the todo example: its first five commands read ~47k characters of rubric, generated files, CI,
+ * recall, queue, board and --help, which then rode along on every later turn).
+ * @param {string} bin
+ */
+const HARNESS_LINES = (bin) => [
+  `The harness is set up already: you do not need to read .wololo/, wololo.config.json, the CI workflow or \`${bin} --help\`. What you need: \`${bin} gate\` is the bar; \`${bin} verify add <name> "<command>"\` (or \`--app-start\` and \`--app-url\` for a page to open) adds a check the gate runs from then on; \`${bin} recall "<topic>"\` finds earlier sessions on this project when you need history.`,
+];
+
 export const VERIFIER_FOCUS = [
   'edge cases and invalid input',
   'error paths and failure handling',
@@ -42,7 +62,10 @@ export function verifierPrompt(bin, focus, base, opts = {}) {
     ...(base ? [`The change is the whole task: ${diffHint(base)} (its commits plus the working tree), not just the latest commit.`] : []),
     'Follow the `verify` and `tdd` skills. Actually run and use what was built (hands and eyes), do not just read the diff.',
     'A real defect is one a user, the running program or real data can hit. Hand-picked extreme values (1e38, denormals, NaN) fed to internal code are not findings unless such input actually reaches it.',
-    'If you find a real defect: write a failing test that proves it, fix it, make the gate green, commit. Each finding is one test plus one fix.',
+    ...USER_HABITS,
+    // the todo example: four rounds each found one bug and stopped, and each next verifier re-read the whole
+    // project to find the next one (~40k tokens and ~5 minutes a round)
+    'Hunt first, fix after: try the whole change for your focus and list every real defect you find before you fix any. Then fix them all: for each, a failing test that proves it, then the fix. Make the gate green and commit (one commit per finding is fine). Do not stop at the first defect.',
     `If you find nothing real, change nothing. Do not add tautological tests or cosmetic edits: a changed tree means you found something.`,
     `Gate command: ${bin} gate`,
     ...largeLine(bin, opts.large),
@@ -108,10 +131,12 @@ export function builderPrompt(bin, goal, opts = {}) {
           '',
         ]
       : []),
+    ...HARNESS_LINES(bin),
     'Follow the `grill` skill to pin down done and how it will be verified (answer from the codebase and `recall`; there is no human to ask), then the `tdd` skill: red, green, refactor. No tautological tests.',
-    'Prove it works with the `verify-app` skill: run and use it, do not just read the code.',
+    'Prove it works with the `verify-app` skill: run and use it, do not just read the code. Keep the checks you write: a check that lives only in a temp folder protects nothing after you stop.',
     `Done when \`${bin} gate\` passes. Commit with a message that states the intent and how it was verified, then stop.`,
-    'Verifier agents will try to break your change next.',
+    'Verifier agents will try to break your change next, including these:',
+    ...USER_HABITS,
     ...largeLine(bin, opts.large),
     ...(opts.rules ?? []),
   ].join('\n');
