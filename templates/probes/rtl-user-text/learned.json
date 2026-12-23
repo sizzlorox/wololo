@@ -1,0 +1,7 @@
+{
+  "title": "Shows right-to-left text right to left",
+  "body": "Text people type in Hebrew or Arabic must be shown right to left wherever the page shows it back. Give elements that show user text dir=\"auto\" (and set it again when a script fills an input: browsers only recheck on a real keystroke).",
+  "trigger": { "roles": [], "files": [] },
+  "origin": "todo example",
+  "evidence": { "calls": [], "runs": [], "tasks": [], "baselineTurns": 0 }
+}

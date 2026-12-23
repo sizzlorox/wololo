@@ -13,6 +13,7 @@ import { commands as hook } from './features/hook/command.js';
 import { commands as init } from './features/init/command.js';
 import { commands as queue } from './features/queue/command.js';
 import { commands as projects } from './features/projects/command.js';
+import { commands as probes } from './features/probes/command.js';
 import { commands as review } from './features/review/command.js';
 import { commands as rules } from './features/rules/command.js';
 import { commands as score } from './features/score/command.js';
@@ -34,7 +35,7 @@ export const GROUPS = {
   'Environment & constraints': [...rules, ...codemod, ...garden, ...clean, ...hook],
   'Outer loop & coordination': [...queue, ...board, ...bottleneck, ...projects],
   'Review & trust': [...review, ...trust],
-  'Skills & memory': [...skills, ...transcripts],
+  'Skills & memory': [...skills, ...probes, ...transcripts],
 };
 
 /** @type {import('./core/types.js').Command[]} */

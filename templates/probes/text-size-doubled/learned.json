@@ -1,0 +1,7 @@
+{
+  "title": "Fits a phone with the browser's text size doubled",
+  "body": "At 320px wide with the browser's text size doubled, the page must not scroll sideways. People with low vision set large text; fixed widths, nowrap rows and wide buttons then push the page off screen.",
+  "trigger": { "roles": [], "files": [] },
+  "origin": "todo example",
+  "evidence": { "calls": [], "runs": [], "tasks": [], "baselineTurns": 0 }
+}

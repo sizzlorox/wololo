@@ -45,7 +45,8 @@
                   "burst": { "type": "integer", "minimum": 0, "description": "url: then this many consecutive frames 0.1 s apart, to see how things move (default 4 when watching)" },
                   "readyMs": { "type": "number", "description": "How long the app may take to answer or open its window (default 90000 for a url, 30000 for a window)" },
                   "allow": { "type": "array", "items": { "type": "string" }, "description": "Substrings of errors to ignore (a known third-party warning)" },
-                  "allowErrorRedirect": { "type": "boolean", "description": "url: the check fails when the page redirects to a path matching error, not-found or 404 (an error page has a body too). true: that page is what this check means to open" }
+                  "allowErrorRedirect": { "type": "boolean", "description": "url: the check fails when the page redirects to a path matching error, not-found or 404 (an error page has a body too). true: that page is what this check means to open" },
+                  "probes": { "type": "boolean", "description": "url: run the learned probes (wololo probes) on this page once it is drawn, each from a fresh start; a failing probe fails the check. Default true, except when expect is a canvas. false: not this page" }
                 }
               },
               "browser": { "type": "boolean", "description": "run: the command opens a browser itself (Playwright, Puppeteer). It then waits for the run's browser turn, like app checks, so two browsers never draw at once." },

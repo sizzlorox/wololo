@@ -49,7 +49,7 @@ test('autopilot learns a workflow builders keep repeating, adopts it on trial an
   const builders = prompts().filter((p) => p.includes('You are the builder'));
   assert.equal(builders.length, 4);
   assert.ok(!builders.slice(0, 3).some((p) => p.includes('Check the core quickly')), 'nothing learned yet for the first three');
-  assert.match(builders[3], /Learned in this repo[\s\S]*Check the core quickly[\s\S]*Run node ".*run\.mjs" first/, 'the fourth builder gets it, with the script path filled in');
+  assert.match(builders[3], /Learned from earlier agents, in this repo[\s\S]*Check the core quickly[\s\S]*Run node ".*run\.mjs" first/, 'the fourth builder gets it, with the script path filled in');
   assert.equal(prompts().filter((p) => p.includes('You are the skill writer')).length, 1, 'one pattern, written down once');
 
   const delta = readRuns(repo).find((u) => u.role === 'builder' && /** @type {any} */ (u).learned?.length);

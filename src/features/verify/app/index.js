@@ -26,6 +26,7 @@ import { runWindow } from './window.js';
  * @property {number} [readyMs]  how long a server may take to answer (default 90000)
  * @property {string[]} [allow]  substrings of errors to ignore (a known third-party warning)
  * @property {boolean} [allowErrorRedirect]  url: landing on an error or not-found path is what this check means to open
+ * @property {boolean} [probes]  url: run the learned probes on this page (default true, except a canvas); false: not this page
  *
  * @typedef {{ ok: boolean, problems: string[], screenshot?: string, frames?: string[], burst?: string[] }} AppResult  frames: the watched sequence, in order; burst: consecutive frames after it
  * @typedef {{ cwd: string, root: string, name: string }} Where

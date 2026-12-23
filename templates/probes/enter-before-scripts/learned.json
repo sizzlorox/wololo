@@ -1,0 +1,7 @@
+{
+  "title": "Keeps text typed before the scripts load",
+  "body": "On a slow connection people type before the page's scripts arrive. Pressing Enter in a form then must not reload the page and lose the text: give the form no native submit until the script takes over (e.g. action=\"javascript:void 0\" or a submit guard inline in the HTML).",
+  "trigger": { "roles": [], "files": [] },
+  "origin": "todo example",
+  "evidence": { "calls": [], "runs": [], "tasks": [], "baselineTurns": 0 }
+}

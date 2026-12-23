@@ -1,4 +1,5 @@
 import { existsSync, readdirSync, rmSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { median } from '../../core/stats.js';
 import { dirname, join } from 'node:path';
 import { readJson, writeJson } from '../../core/files.js';
@@ -13,9 +14,12 @@ import { isWorkspace, listRepos } from '../../core/repos.js';
  * @typedef {object} Learned
  * @property {string} id
  * @property {string} title
- * @property {'skill' | 'script'} kind
+ * @property {'skill' | 'script' | 'probe'} kind  probe: a check the gate runs on pages (features/probes), not handed to agents
  * @property {string} body        instructions; {{script}} stands for the command that runs run.mjs
- * @property {{ roles: string[], files: string[] }} trigger  empty = any
+ * @property {{ roles: string[], files: string[], words?: string[] }} trigger  empty = any; words: a global skill applies when the step's text names one
+ * @property {'repo' | 'global'} [scope]  global: kept in ~/.wololo/learned and given to every project (promoted after it was kept in one)
+ * @property {string} [origin]   the project a global item was learned in
+ * @property {boolean} [globalCandidate]  the skill writer judged it useful in any project: promoted once kept here
  * @property {'trial' | 'kept' | 'retired'} status
  * @property {string} [reason]   why it was kept or retired
  * @property {{ calls: string[], runs: string[], tasks: string[], baselineTurns: number }} evidence
@@ -36,6 +40,12 @@ const NEVER_AFTER = 15;
  * @param {string} root
  */
 export const learnedDir = (root) => join(process.env.WOLOLO_CONFIG ? dirname(process.env.WOLOLO_CONFIG) : root, '.wololo', 'learned');
+
+/**
+ * Learned items that apply to any project (WOLOLO_HOME overrides, for tests): skills promoted from a
+ * repo where they were kept, and probes. Never committed with a repo; this machine's own.
+ */
+export const globalLearnedDir = () => join(process.env.WOLOLO_HOME ?? join(homedir(), '.wololo'), 'learned');
 
 /** @param {string} dir @returns {Learned[]} */
 function readDir(dir) {
@@ -61,7 +71,9 @@ export function listLearned(root, own = false) {
   const mine = readDir(join(base, '.wololo', 'learned'));
   const repos = isWorkspace(base) ? listRepos(base) : [];
   const theirs = repos.flatMap((repo) => readDir(join(base, repo, '.wololo', 'learned')).map((i) => ({ ...i, repo, trigger: { ...i.trigger, files: i.trigger.files.map((f) => `${repo}/${f}`) } })));
-  return [...mine, ...theirs].sort((x, y) => x.created.localeCompare(y.created));
+  // a global item is about any project: its file trigger names no file of this one
+  const global = own ? [] : readDir(globalLearnedDir()).map((i) => ({ ...i, scope: /** @type {const} */ ('global'), trigger: { ...i.trigger, files: [] } }));
+  return [...mine, ...theirs, ...global].sort((x, y) => x.created.localeCompare(y.created));
 }
 
 /**
@@ -71,6 +83,7 @@ export function listLearned(root, own = false) {
  * @returns {string | undefined} the repo
  */
 export function scopeOf(root, item) {
+  if (item.scope === 'global') return undefined;
   if (item.repo) return item.repo;
   const base = mainRoot(root);
   if (!isWorkspace(base) || !item.trigger.files.length) return undefined;
@@ -81,6 +94,7 @@ export function scopeOf(root, item) {
 
 /** @param {string} root @param {Learned} item */
 export function saveLearned(root, item) {
+  if (item.scope === 'global') return writeJson(join(globalLearnedDir(), item.id, 'learned.json'), item);
   const repo = scopeOf(root, item);
   const base = mainRoot(root);
   if (!repo) return writeJson(join(learnedDir(root), item.id, 'learned.json'), item);
@@ -91,6 +105,7 @@ export function saveLearned(root, item) {
 
 /** Where a learned skill's files live (its folder). @param {string} root @param {Learned} item */
 export const learnedPath = (root, item) => {
+  if (item.scope === 'global') return join(globalLearnedDir(), item.id);
   const repo = scopeOf(root, item);
   return repo ? join(mainRoot(root), repo, '.wololo', 'learned', item.id) : join(learnedDir(root), item.id);
 };
@@ -110,9 +125,10 @@ export const baseRole = (role) => role.split(/ [(·]/)[0].trim();
  * @param {{ role: string, touches: string[], text: string }} at  the agent's role, its step's areas and text
  */
 export function matches(item, at) {
-  if (item.status === 'retired') return false;
-  const { roles, files } = item.trigger;
+  if (item.status === 'retired' || item.kind === 'probe') return false;
+  const { roles, files, words = [] } = item.trigger;
   if (roles.length && !roles.includes(baseRole(at.role))) return false;
+  if (words.length && !words.some((w) => at.text.toLowerCase().includes(w.toLowerCase()))) return false;
   if (!files.length) return true;
   return (at.touches.length > 0 && overlaps(at.touches, files)) || files.some((f) => prefix(f) && at.text.replace(/\\/g, '/').includes(prefix(f)));
 }
@@ -126,7 +142,8 @@ export function matches(item, at) {
  * @returns {{ status: 'kept' | 'retired', reason: string } | undefined}
  */
 export function decide(item, runs) {
-  if (item.status !== 'trial') return undefined;
+  // probes are judged by what they catch (features/probes/lifecycle.js), not by agents' turns
+  if (item.status !== 'trial' || item.kind === 'probe') return undefined;
   const since = runs.filter((r) => String(r.ts) >= item.created);
   const matched = since.filter((r) => r.learned?.includes(item.id) && r.turns > 0);
   if (matched.length >= JUDGE_AFTER) {
@@ -153,8 +170,8 @@ export function learnedFor(root, at) {
   if (!picked.length) return { text: '', ids: [] };
   const text = [
     '',
-    'Learned in this repo from earlier agents (use it instead of working it out again):',
-    ...picked.map((i) => `\n### ${i.title}\n${i.body.slice(0, MAX_BODY).replaceAll('{{script}}', `node "${join(learnedPath(root, i), 'run.mjs').replace(/\\/g, '/')}"`)}`),
+    'Learned from earlier agents, in this repo or (marked global) in other projects (use it instead of working it out again):',
+    ...picked.map((i) => `\n### ${i.title}${i.scope === 'global' ? ' (global)' : ''}\n${i.body.slice(0, MAX_BODY).replaceAll('{{script}}', `node "${join(learnedPath(root, i), 'run.mjs').replace(/\\/g, '/')}"`)}`),
   ].join('\n');
   return { text, ids: picked.map((i) => i.id) };
 }

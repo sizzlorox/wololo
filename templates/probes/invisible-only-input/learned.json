@@ -1,0 +1,7 @@
+{
+  "title": "Treats invisible-only text as blank",
+  "body": "Text made only of invisible characters (a pasted zero-width space) must count as blank: it must not add an item that looks empty. Trimming spaces is not enough; strip zero-width and other format characters before checking.",
+  "trigger": { "roles": [], "files": [] },
+  "origin": "todo example",
+  "evidence": { "calls": [], "runs": [], "tasks": [], "baselineTurns": 0 }
+}

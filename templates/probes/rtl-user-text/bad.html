@@ -1,0 +1,6 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>bad</title></head>
+<body><form id="f"><label>New <input id="n" type="text"></label></form><ul id="l"></ul>
+<script>
+f.onsubmit = (e) => { e.preventDefault(); const li = document.createElement('li'); const s = document.createElement('span'); s.textContent = n.value; li.append(s); l.append(li); n.value = ''; };
+</script></body></html>

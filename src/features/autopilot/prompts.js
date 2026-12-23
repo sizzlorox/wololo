@@ -69,6 +69,8 @@ export function verifierPrompt(bin, focus, base, opts = {}) {
     // each full gate is ~20-90 s and autopilot runs it again before the next round anyway; skipping it per fix
     // risks a later fix breaking an earlier test, which then costs a fresh fixer agent, so: targeted, then once
     `After each fix, run only the tests that cover what you changed. Run the full \`${bin} gate\` once, after the last fix, then commit (one commit per finding is fine).`,
+    // feeds the probe writer (features/probes/learn.js): a generic defect becomes a check every project's gate runs
+    `Log each defect you fixed: \`${bin} probes defect "<what a user saw>" --reproduce "<the steps>"\`, adding --generic when any app with this kind of page could have it, not only this codebase.`,
     `If you find nothing real, change nothing. Do not add tautological tests or cosmetic edits: a changed tree means you found something.`,
     `Gate command: ${bin} gate`,
     ...largeLine(bin, opts.large),
@@ -100,7 +102,7 @@ export function answers(notes) {
 /**
  * @param {string} bin
  * @param {string} goal
- * @param {{ handoff?: Handoff, rules?: string[], resume?: { reason: string, landed: string[], dirty?: string[] }, peers?: Peers, large?: { name: string, why: string }[] }} [opts]
+ * @param {{ handoff?: Handoff, rules?: string[], resume?: { reason: string, landed: string[], dirty?: string[] }, peers?: Peers, large?: { name: string, why: string }[], probes?: string[] }} [opts]  probes: what the gate's learned probes check, one line each
  */
 export function builderPrompt(bin, goal, opts = {}) {
   const h = opts.handoff;
@@ -140,6 +142,9 @@ export function builderPrompt(bin, goal, opts = {}) {
     `Done when \`${bin} gate\` passes. Commit with a message that states the intent and how it was verified, then stop.`,
     'Verifier agents will try to break your change next, including these:',
     ...USER_HABITS,
+    ...(opts.probes?.length
+      ? ['The gate also runs these learned probes on every page it opens (kinds of bug found in earlier projects); build so they pass, and make each one an acceptance case in your grill brief:', ...opts.probes.map((p) => `- ${p}`)]
+      : []),
     ...largeLine(bin, opts.large),
     ...(opts.rules ?? []),
   ].join('\n');

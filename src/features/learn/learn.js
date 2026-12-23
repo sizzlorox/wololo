@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { median } from '../../core/stats.js';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
+import { mainCheckout } from '../../core/repos.js';
 import { ensureDir, readJson, readText, writeJson } from '../../core/files.js';
 import { git } from '../../core/git.js';
 import { spawnSync } from '../../core/proc.js';
@@ -13,7 +14,9 @@ import { readRuns } from '../autopilot/usage.js';
 import { enqueue } from '../queue/store.js';
 import { runSync } from '../sync/command.js';
 import { detect, normalizeCall } from './detect.js';
-import { baseRole, decide, learnedPath, listLearned, MAX_BODY, saveLearned } from './store.js';
+import { judgeProbe, readResults } from '../probes/lifecycle.js';
+import { learnProbe } from '../probes/learn.js';
+import { baseRole, decide, globalLearnedDir, learnedPath, listLearned, MAX_BODY, saveLearned } from './store.js';
 
 /** Runs looked at for patterns: recent enough to reflect how the repo is built now. */
 const WINDOW = 80;
@@ -54,8 +57,9 @@ export function drafterPrompt(p, o) {
     `- "skill": short, concrete instructions for agents doing this kind of work: what to run, what to check, the pitfalls. Under ${MAX_BODY} characters.`,
     '- "none": this is ordinary work (e.g. reading a file before editing it) and nothing reusable would save time.',
     'Say when it applies: "files", the files or dirs it is about ([] = any), and "roles", from builder, fixer, verifier, merger ([] = any). Narrow is better: it is only shown to matching agents.',
+    'Say its "scope": "repo" when it is about this codebase (its files, scripts, conventions), "global" only when it would help in any project of this kind (a language, a framework, a kind of app). A global one also needs "words": 2 to 5 words a task names when it applies (e.g. "localStorage", "drag and drop"); it goes to other projects only after it proved itself here.',
     '',
-    `Write ${o.path} as JSON: {"kind": "script" | "skill" | "none", "title": "under 60 chars", "body": "...", "files": [], "roles": [], "script": "the .mjs source, only for kind script"}`,
+    `Write ${o.path} as JSON: {"kind": "script" | "skill" | "none", "title": "under 60 chars", "body": "...", "files": [], "roles": [], "scope": "repo" | "global", "words": [], "script": "the .mjs source, only for kind script"}`,
     'Do not change any other file and do not commit.',
   ].join('\n');
 }
@@ -93,7 +97,9 @@ export function adopt(root, p, d, baselineTurns) {
     title: truncate(title, 60),
     kind: d.kind,
     body,
-    trigger: { roles: strings(d.roles).filter((r) => ROLES.includes(r)), files },
+    trigger: { roles: strings(d.roles).filter((r) => ROLES.includes(r)), files, ...(d.scope === 'global' ? { words: strings(d.words).slice(0, 5) } : {}) },
+    // proven here first: a global one is copied to every project only once it was kept (promote)
+    ...(d.scope === 'global' && d.kind === 'skill' ? { globalCandidate: true } : {}),
     status: 'trial',
     evidence: { calls: p.calls, runs: p.runs, tasks: p.tasks, baselineTurns },
     created: new Date().toISOString(),
@@ -121,11 +127,23 @@ export async function learn(ctx, agent, log) {
     if (!verdict) continue;
     saveLearned(root, { ...item, ...verdict, decided: new Date().toISOString() });
     log(`learned skill "${item.title}" ${verdict.status}: ${verdict.reason}`);
+    const promoted = verdict.status === 'kept' ? promote(root, item) : undefined;
+    if (promoted) log(`learned skill "${item.title}" helps beyond this repo: every project gets it now, on trial (${promoted.id})`);
     enqueue(root, [{ title: `learned skill ${verdict.status}: ${item.title}`, body: verdict.reason, kind: 'finding', source: 'wololo', tags: ['learned'] }]);
     // a retired skill's Claude Code copy goes too, or every gate after this reports drift
     runSync(ctx, {});
     commitLearned(root, `wololo: learned skill ${verdict.status}: ${item.title}`);
   }
+
+  // probes are judged on what they found across projects, then a new one may be learned from a defect
+  const found = readResults();
+  for (const item of listLearned(root).filter((i) => i.kind === 'probe')) {
+    const verdict = judgeProbe(item, found[item.id] ?? []);
+    if (!verdict) continue;
+    saveLearned(root, { ...item, ...verdict, decided: new Date().toISOString() });
+    log(`probe "${item.title}" ${verdict.status}: ${verdict.reason}`);
+  }
+  await learnProbe(ctx, agent, log);
 
   const seenFile = statePath(root, 'learn.json');
   /** @type {{ handled: string[] }} */
@@ -164,6 +182,23 @@ export async function learn(ctx, agent, log) {
   // Claude Code also gets it as a manually invoked skill; keep the generated files in sync for the gate
   runSync(ctx, {});
   commitLearned(root, `wololo: learned skill on trial: ${r.title}`);
+}
+
+/**
+ * A repo skill the skill writer judged useful in any project, now kept here: copy it to the global
+ * store on trial, so other projects get it and judge it on their own agents. Scripts stay in their repo
+ * (they run that repo's files). Not twice: a global item with the same id is left alone.
+ * @param {string} root @param {import('./store.js').Learned} item
+ * @returns {import('./store.js').Learned | undefined}
+ */
+export function promote(root, item) {
+  if (!item.globalCandidate || item.kind !== 'skill' || item.scope === 'global') return undefined;
+  if (existsSync(join(globalLearnedDir(), item.id, 'learned.json'))) return undefined;
+  const { globalCandidate: _c, repo: _r, decided: _d, reason: _why, ...rest } = item;
+  /** @type {import('./store.js').Learned} */
+  const global = { ...rest, scope: 'global', origin: basename(mainCheckout(root)), status: 'trial', created: new Date().toISOString(), trigger: { ...item.trigger, files: [] } };
+  saveLearned(root, global);
+  return global;
 }
 
 /**

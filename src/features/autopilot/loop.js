@@ -19,6 +19,14 @@ import { agentArgv } from './argv.js';
 import { learnedFor } from '../learn/store.js';
 import { climbRounds, hillClimb, judgedGate } from './climb.js';
 import { protectedHere } from './branch.js';
+import { activeProbes } from '../probes/run.js';
+
+/**
+ * What the gate's learned probes check, one line each, for the builder to build toward. Only where the
+ * gate opens a page they run on (a url check, not a canvas): a CLI or a game's builder is not told.
+ * @param {import('../../core/types.js').Ctx} ctx
+ */
+const probeLines = (ctx) => (allSteps(ctx).some((s) => s.app?.url && s.app.probes !== false && !/canvas/.test(s.app.expect ?? '')) ? activeProbes(ctx.root).map((p) => `${p.title}: ${p.body}`) : []);
 
 const board = Object.fromEntries(boardCommands.map((c) => [c.name, c]));
 
@@ -191,7 +199,7 @@ export async function runLoop(ctx, opts) {
   if (resumed && task) log(`${task.title}: its builder already finished (${resumed} commit(s) on the branch); going on to the gate`);
   if (opts.goal && !resumed) {
     log(`builder: ${opts.goal.split('\n')[0]}`);
-    let built = await spawnAgent('builder', builderPrompt(config.bin, opts.goal, { handoff: opts.handoff, rules, peers: opts.peers, large: largeSteps(ctx) }));
+    let built = await spawnAgent('builder', builderPrompt(config.bin, opts.goal, { handoff: opts.handoff, rules, peers: opts.peers, large: largeSteps(ctx), probes: probeLines(ctx) }));
     /** @param {typeof built} r  out of context: a fresh agent with the same step would run out again */
     const ranOut = (r) => r.unfinished === CONTEXT_LOOP || !!overflowHint(tail(`${r.stdout}\n${r.stderr}`, 30), config.autopilot);
     // A green gate after a cut-off builder only proves the half that exists works: finish it first.
@@ -207,7 +215,7 @@ export async function runLoop(ctx, opts) {
       log(`builder did not finish (${built.unfinished}); a fresh builder continues it (${n}/${stuckAfter})`);
       await onTask('task note', { note: `autopilot: builder did not finish (${built.unfinished}); continuing (${n}/${stuckAfter})` });
       const resume = { reason: built.unfinished, landed: commitsSince(root, base), dirty: dirtyFiles(root) };
-      built = await spawnAgent('builder', builderPrompt(config.bin, opts.goal, { handoff: opts.handoff, rules, resume, peers: opts.peers, large: largeSteps(ctx) }));
+      built = await spawnAgent('builder', builderPrompt(config.bin, opts.goal, { handoff: opts.handoff, rules, resume, peers: opts.peers, large: largeSteps(ctx), probes: probeLines(ctx) }));
     }
     if (built.unfinished === OUTPUT_CAP) return fail(`the builder's replies are cut off at ${built.cutoff ? `${built.cutoff} output tokens` : 'the output limit'}${config.autopilot.thinking === 'off' ? ' even with thinking off' : ''}; ${OUTPUT_CAP_FIX}`, { iterations: 0, findings: 0 });
     if (built.unfinished && built.waitingOn) return fail(slowCheck(built.waitingOn, config.autopilot.agentTimeoutMinutes), { iterations: 0, findings: 0 });

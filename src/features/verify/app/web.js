@@ -10,6 +10,7 @@ import { shotPath, sleep, startApp } from './run.js';
 import { browserTurn, finishTurn } from './turn.js';
 import { statePath } from '../../../core/state.js';
 import { connect } from './devtools.js';
+import { probeProblems } from '../../probes/check.js';
 export { connect };
 
 /**
@@ -349,6 +350,9 @@ export async function runWeb(check, where) {
       const b = blankness(png, box);
       if (b?.blank) problems.push(`"${selector}" is blank (one colour covers ${Math.round(b.share * 100)}% of it): nothing was drawn`);
     }
+    // learned probes: kinds of bug verifiers found before (a held key, invisible input, doubled text), each
+    // run from a fresh start on the page this check opened. Not on a canvas: they drive text boxes and lists.
+    if (!problems.length && check.probes !== false && !/canvas/.test(selector)) problems.push(...(await probeProblems(cdp, url, where)));
     // a drawn app (a canvas: a game, a sim) is watched: frames spread over watchMs, kept as
     // <name>-t<N>s.png, so judges see behaviour over time, not a still. v-sim-v2: animals walked in
     // place, then villagers looked static and nothing like the brief; stills never showed either.
