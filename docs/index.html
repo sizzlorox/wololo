@@ -50,7 +50,7 @@
   <h1>wololo</h1>
   <p class="lede">A harness for AI coding agents. It gives them a verification loop, rules that fire while they edit, a merge gate they cannot talk their way past, a task board, and an autopilot that builds whole projects.</p>
   <p>Free and open source (MIT). Nothing to buy and no account: install it, point it at a repo, and keep what it builds. If something breaks or doesn't fit how you work, <a href="https://github.com/sizzlorox/wololo/issues">open an issue</a>; that is how it gets better.</p>
-  <p><a href="#start">Get started</a> · <a href="https://github.com/sizzlorox/wololo">Source on GitHub</a> · <a href="#example">See it build an app</a> · works with Claude Code, Codex, Copilot, Cursor, Gemini CLI, Windsurf, opencode, Amp, Aider, Cline and oh-my-pi · Node 20+, git, no runtime dependencies</p>
+  <p><a href="#start">Get started</a> · <a href="https://github.com/sizzlorox/wololo">Source on GitHub</a> · <a href="#example">See it build an app</a> · <a href="#showcase">Play a game it is building</a> · works with Claude Code, Codex, Copilot, Cursor, Gemini CLI, Windsurf, opencode, Amp, Aider, Cline and oh-my-pi · Node 20+, git, no runtime dependencies</p>
 </header>
 
 <h2>What it does</h2>
@@ -62,6 +62,10 @@
   <div class="card"><h3>Board and queue</h3><p>Steps, claims and notes for agents; findings buffered for patterns instead of fixed one by one.</p></div>
   <div class="card"><h3>Companions</h3><p>Optional: <a href="https://github.com/sizzlorox/commissar">commissar</a> enforces your constitution in every agent; <a href="https://github.com/sizzlorox/lorekeeper">lorekeeper</a> carries memory between them.</p></div>
 </div>
+
+<h2 id="showcase">Showcase: Hollowmere</h2>
+<p><a href="https://sizzlorox.github.io/v-sim-v2/">Hollowmere</a> is a medieval town-building sim that wololo's autopilot is building from a one-page brief, with almost no hand-written code. Villagers farm, fell trees, fish, brew ale, trade and get through the winters on their own. Builders take steps in parallel, verifiers play it in a real browser and fix what they find, the gate decides every merge, and gap reviews queue what the brief still asks for. Every merge deploys, so what you play is what the agents shipped.</p>
+<p><a href="https://sizzlorox.github.io/v-sim-v2/">Play it in your browser</a> · <a href="https://github.com/sizzlorox/v-sim-v2">Source and devlog</a></p>
 
 <h2>Is it worth it for you?</h2>
 <p>wololo trades time and money for fewer bugs reaching people. In the example below it took about an hour and $8 to build a small todo app that a plain agent built in under three minutes for under a dollar, and the plain app still has eight bugs the wololo app does not.</p>

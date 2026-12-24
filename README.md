@@ -97,6 +97,10 @@ It stops when stuck and blocks that step; press `r` to retry or `s` to skip. Res
 
 Headless agents run with full permissions (e.g. Claude `bypassPermissions`). Use autopilot only on code and machines you're willing to let an agent change.
 
+### Showcase: Hollowmere, a town sim wololo is building
+
+[Hollowmere](https://github.com/sizzlorox/v-sim-v2) is a medieval town-building sim that wololo's autopilot is building from a one-page brief, with almost no hand-written code. Builders take steps in parallel, verifiers play it in a real browser and fix what they find, the gate decides every merge, and gap reviews queue what the brief still asks for. Every merge deploys, so what you play is what the agents shipped: **[play it in your browser](https://sizzlorox.github.io/v-sim-v2/)**.
+
 ### Example: a todo app from one goal
 
 [examples/todo](examples/todo) holds one goal built by wololo's autopilot and by a plain Claude Code run. The [project page](https://sizzlorox.github.io/wololo/) lets you try both apps and compares cost, time, the tests each left behind, and the bugs each finished app still has. In short: wololo took 62 minutes and $8.32 against 2.5 minutes and $0.68; its app kept 70 tests in the repo and has none of the eight bugs the plain app still has. Most of that came in the first 26 minutes (builder plus one verifier round, $3.40), so for small apps lower `maxIterations` or give verifiers a cheaper model (`roles.verifier.models`, below).
@@ -204,7 +208,7 @@ After each step lands, wololo compares the agent runs so far. When agents keep r
 Probes are checks the gate runs on every web page it opens (`app` checks with a `url`, not a canvas), for kinds of bug found before: text typed before the scripts load, invisible-only input, right-to-left text, the page at 320px with doubled text size. `wololo probes` lists them; `"probes": false` on a check opts a page out.
 
 - Each probe is a script plus two small pages, one with the bug and one without. It is trusted only while it fails the first and passes the second; `wololo probes check` re-tests them all.
-- Verifiers log every bug they fix with `wololo probes defect`, saying whether any app of that kind could have it and whether it is rare. A generic one goes to a probe writer agent, and the probe it writes joins only if it passes its own two pages.
+- Verifiers log every bug they fix with `wololo probes defect`, saying whether any app of that kind could have it and whether it is rare. A generic one goes to a probe writer agent, and the probe it writes joins only if it passes its own two pages. The writer tests its draft with `wololo probes try <folder>`, the same self-test, including the 30-second limit per page.
 - A probe starts on trial. It is kept once it catches a bug that a later fix resolves, and retired when stale (it no longer tells bug from fix), flaky (pass and fail on the same code) or never failing across many projects.
 - The builder is told which probes its pages will face, and the `grill` skill makes each an acceptance case before building.
 - A verifier round whose every fix was rare ends the hunt: the next green gate lands.
