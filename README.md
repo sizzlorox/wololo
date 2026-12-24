@@ -99,7 +99,7 @@ Headless agents run with full permissions (e.g. Claude `bypassPermissions`). Use
 
 ### Showcase: Hollowmere, a town sim wololo is building
 
-[Hollowmere](https://github.com/sizzlorox/v-sim-v2) is a medieval town-building sim that wololo's autopilot is building from a one-page brief, with almost no hand-written code. Builders take steps in parallel, verifiers play it in a real browser and fix what they find, the gate decides every merge, and gap reviews queue what the brief still asks for. Every merge deploys, so what you play is what the agents shipped: **[play it in your browser](https://sizzlorox.github.io/v-sim-v2/)**.
+[Hollowmere](https://github.com/sizzlorox/hollowmere) is a medieval town-building sim that wololo's autopilot is building from a one-page brief, with almost no hand-written code. Builders take steps in parallel, verifiers play it in a real browser and fix what they find, the gate decides every merge, and gap reviews queue what the brief still asks for. Every merge deploys, so what you play is what the agents shipped: **[play it in your browser](https://sizzlorox.github.io/hollowmere/)**.
 
 ### Example: a todo app from one goal
 
