@@ -146,13 +146,13 @@ export async function learn(ctx, agent, log) {
   await learnProbe(ctx, agent, log);
 
   const seenFile = statePath(root, 'learn.json');
-  /** @type {{ handled: string[] }} */
+  /** @type {{ handled: string[], defects?: string[] }} the probe writer keeps its list here too */
   const seen = readJson(seenFile, { handled: [] });
   const known = new Set([...seen.handled, ...listLearned(root).map((i) => shortHash(i.evidence.calls.join('\n')))]);
   const runs = collectRuns(root);
   const p = detect(runs).find((x) => !known.has(shortHash(x.key)));
   if (!p) return;
-  writeJson(seenFile, { handled: [...seen.handled, shortHash(p.key)] });
+  writeJson(seenFile, { ...seen, handled: [...seen.handled, shortHash(p.key)] });
   const baseline = median(runs.filter((r) => p.runs.includes(r.id)).map((r) => r.turns ?? 0).filter((t) => t > 0));
   const what = `${p.calls.length} step(s) repeated in ${p.runs.length} runs across ${p.tasks.length} steps: ${p.calls.join(' → ')}`;
 

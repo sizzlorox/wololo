@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { readRuns } from '../src/features/autopilot/usage.js';
 import { listLearned } from '../src/features/learn/store.js';
@@ -34,9 +34,14 @@ if (prompt.includes('You are the planner')) {
 test('autopilot learns a workflow builders keep repeating, adopts it on trial and hands it to the next matching builder', async () => {
   writeFileSync(join(scratch, 'agent.cjs'), AGENT);
   setup({ verifiers: 0, gapRounds: 0 });
+  const seenFile = join(repo, '.wololo', 'state', 'learn.json');
+  mkdirSync(dirname(seenFile), { recursive: true });
+  writeFileSync(seenFile, JSON.stringify({ handled: [], defects: ['a1b2c3d4'] }));
   const r = wololo(['autopilot', '--goal', 'four helpers', '--plan']);
   assert.equal(r.code, 0, r.out + r.err);
   assert.match(r.err, /noticed a repeated workflow/);
+  // run 51: the skill writer rewrote this file without the probe writer's list, so defects went to it twice
+  assert.deepEqual(JSON.parse(readFileSync(seenFile, 'utf8')).defects, ['a1b2c3d4'], 'the defects the probe writer handled are kept');
 
   const [item] = listLearned(repo);
   assert.ok(item, 'a learned skill was adopted');
