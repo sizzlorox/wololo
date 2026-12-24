@@ -8,6 +8,7 @@ import { runAgent } from '../autopilot/agent.js';
 import { agentArgv } from '../autopilot/argv.js';
 import { globalLearnedDir, listLearned, saveLearned } from '../learn/store.js';
 import { loggedDefects } from './command.js';
+import { PROBE_MS } from './run.js';
 import { selfTest } from './selftest.js';
 
 /**
@@ -17,8 +18,8 @@ import { selfTest } from './selftest.js';
  * verifier's own test already guards them. At most one per call, each defect looked at once.
  */
 
-/** @param {{ title: string, reproduce: string }} d @param {string} dir @param {string[]} known */
-export function probeWriterPrompt(d, dir, known) {
+/** @param {{ title: string, reproduce: string }} d @param {string} dir @param {string[]} known @param {string} bin */
+export function probeWriterPrompt(d, dir, known, bin) {
   return [
     'You are the probe writer. A verifier found and fixed this defect in an app, and judged that any app with this kind of page could have it:',
     `  ${d.title}`,
@@ -31,6 +32,9 @@ export function probeWriterPrompt(d, dir, known) {
     '- bad.html: the smallest page that has the defect. The probe must fail it.',
     '- good.html: the same page with the defect fixed. The probe must pass it.',
     '- learned.json: {"title": "under 60 chars, what is guaranteed", "body": "one paragraph: the defect, who hits it, and how to avoid it when building"}',
+    '',
+    // run 51: the writer tested with a harness of its own, its probe took ~80 s a page, and the self-test refused it
+    `A probe gets ${PROBE_MS / 1000} s on each page, everything included; open() alone takes about 1.5 s, so open the page a few times at most, not once per key or button. Test the draft with \`${bin} probes try ${dir}\`, the same self-test wololo adopts it by, and fix it until that passes. Do not build your own harness.`,
     '',
     `Already probed (do not repeat): ${known.join('; ') || 'nothing yet'}. If this defect is already covered or cannot be checked generically, write learned.json as {"none": "why"} and nothing else.`,
     'Do not change any other file and do not commit.',
@@ -56,7 +60,7 @@ export async function learnProbe(ctx, agent, log) {
   ensureDir(dir);
   const known = listLearned(root).filter((i) => i.kind === 'probe').map((i) => i.title);
   log(`a verifier fixed a defect any app could have ("${truncate(d.title, 80)}"); the probe writer writes a probe for it`);
-  await runAgent(ctx, agentArgv(config, agent, probeWriterPrompt(d, dir, known), { root, role: 'skill writer' }), 'skill writer · probe', log);
+  await runAgent(ctx, agentArgv(config, agent, probeWriterPrompt(d, dir, known, config.bin), { root, role: 'skill writer' }), 'skill writer · probe', log);
   const meta = readJson(join(dir, 'learned.json'), /** @type {any} */ (null));
   if (!meta || meta.none || !meta.title || !existsSync(join(dir, 'probe.mjs'))) return log(`no probe from it: ${meta?.none ?? 'nothing written'}`);
   const self = await selfTest(dir);

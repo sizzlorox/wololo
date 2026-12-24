@@ -67,6 +67,16 @@ export const commands = [
     },
   },
   {
+    name: 'probes try',
+    summary: 'Self-test a draft probe folder (probe.mjs, bad.html, good.html) exactly as wololo does before adopting it: it must fail bad.html and pass good.html, within the time limit on each.',
+    args: [{ name: 'dir', description: 'The draft probe folder', required: true }],
+    options: {},
+    async run(input) {
+      const self = await selfTest(String(input.dir));
+      return { ok: self.ok, ...(self.ok ? {} : { exitCode: 1 }), summary: self.why };
+    },
+  },
+  {
     name: 'probes defect',
     summary: 'Verifiers: log a defect you fixed. --generic yes|no: could any app with this kind of page have it? (yes feeds the probe writer.) --rare yes|no: would most users never hit it? (a round of only rare finds ends the hunt.)',
     args: [{ name: 'title', description: 'The defect, as a user would see it', required: true }],

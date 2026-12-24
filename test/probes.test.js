@@ -9,6 +9,7 @@ import { selfTest } from '../src/features/probes/selftest.js';
 import { builderPrompt, verifierPrompt } from '../src/features/autopilot/prompts.js';
 import { findBrowser } from '../src/features/verify/app/web.js';
 import { probeLines } from '../src/features/autopilot/loop.js';
+import { probeWriterPrompt } from '../src/features/probes/learn.js';
 
 const probe = /** @type {any} */ ({ id: 'p', title: 'p', kind: 'probe', status: 'trial' });
 const run = (/** @type {string} */ project, /** @type {string} */ tree, /** @type {boolean} */ ok) => ({ project, tree, ok, at: '' });
@@ -29,6 +30,13 @@ test('the builder builds toward the probes and the verifier logs what it fixed f
   assert.match(b, /learned probes on every page it opens[^\n]*acceptance case in your grill brief:\n- Treats invisible-only text as blank/);
   assert.doesNotMatch(builderPrompt('wololo', 'x', { probes: [] }), /learned probes/, 'none: nothing said');
   assert.match(verifierPrompt('wololo', 'edge cases', 'abc'), /`wololo probes defect "<what a user saw>" --reproduce "<the steps>" --generic yes\|no --rare yes\|no`/);
+});
+
+test('the probe writer tests its draft with the self-test wololo adopts it by, and knows the time limit', () => {
+  // run 51: the writer tested with a harness of its own, its probe took ~80 s, and wololo refused it at 30 s
+  const p = probeWriterPrompt({ title: 'Panel runs off a phone-width screen', reproduce: '' }, 'D:/draft', [], 'npx wololo');
+  assert.match(p, /`npx wololo probes try D:\/draft`/);
+  assert.match(p, /30 s/);
 });
 
 test('a builder hears about the probes only when the gate will open a page they run on', () => {

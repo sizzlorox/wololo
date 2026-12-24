@@ -6,7 +6,7 @@ import { ensureSeeds } from './seeds.js';
 import { probePage } from './page.js';
 
 /** Longest a probe may take on one page: it opens it fresh, may reload it slowly, and presses a few keys. */
-const PROBE_MS = 30_000;
+export const PROBE_MS = 30_000;
 
 /**
  * Probes that run in this project's page checks: the repo's own and the global ones, not retired.
