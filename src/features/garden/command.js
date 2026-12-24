@@ -6,7 +6,6 @@ import { wololoPath } from '../../core/state.js';
 import { age } from '../../core/text.js';
 import { readTasks } from '../board/store.js';
 import { runCheck } from '../check/engine.js';
-import { applies, loadRules } from '../check/rules.js';
 import { enqueue } from '../queue/store.js';
 import { readReviews } from '../review/store.js';
 import { auditSkill } from '../skills/audit.js';
@@ -34,17 +33,8 @@ export function gardenFindings(ctx) {
   for (const v of check.violations) byRule.set(v.rule, [...(byRule.get(v.rule) ?? []), v]);
   for (const [rule, vs] of byRule) out.push({ id: `rule:${rule}`, title: `${vs.length} ${rule} violation(s)`, body: vs.slice(0, 10).map((v) => `${v.file}${v.line ? `:${v.line}` : ''}`).join('\n') });
 
-  const maxRule = loadRules(root).rules.find((r) => r.kind === 'max-lines');
   const generated = new Set(generatedPaths(root));
   const files = listFiles(root, config.ignore).filter((f) => !generated.has(f));
-  if (maxRule?.max) {
-    const budget = maxRule.max;
-    const near = files
-      .filter((f) => applies(maxRule, f))
-      .map((f) => ({ f, n: (readText(join(root, f)) ?? '').split('\n').length }))
-      .filter((x) => x.n > budget * 0.8 && x.n <= budget);
-    for (const x of near) out.push({ id: `near-god:${x.f}`, title: `${x.f} is at ${x.n}/${budget} lines`, body: 'Split it before it becomes a god file.' });
-  }
 
   let todos = 0;
   for (const f of files) if (/\.(m?[jt]sx?|py|go|rs|rb|java|kt|swift|cs|php)$/.test(f)) todos += ((readText(join(root, f)) ?? '').match(/\b(TODO|FIXME|HACK|XXX)\b/g) ?? []).length;
@@ -81,7 +71,7 @@ function lastTouch(root, path) {
 export const commands = [
   {
     name: 'garden',
-    summary: 'List small health chores (rule violations, near-god files, TODOs, drift, stale skills/tasks). --enqueue buffers them.',
+    summary: 'List small health chores (rule violations, TODOs, drift, stale skills/tasks). --enqueue buffers them.',
     options: { enqueue: { type: 'boolean', description: 'Add findings to the queue (deduplicated)' } },
     async run(input, ctx) {
       const findings = gardenFindings(ctx);

@@ -33,7 +33,7 @@ Credit: Lauren Tan's principles for working with coding agents.
 
 - A good codebase is one that's easy to change without breaking things.
 - Constrain the space, the way TypeScript narrows a type: there should be only one way to do each thing. Use conventions (feature folders, registries) and strict lint rules so bad code is hard to write.
-- Avoid god files by breaking them into small, separate pieces.
+- Avoid god files: split code by domain, feature or responsibility, not by length.
 - Watch how agents fail. Each repeated mistake should become a lint rule or constraint, or be designed out through a better API or architecture, not a correction to that one agent. A lint rule's error message names the root cause to fix, not a way around it.
 - No written excuses. Fix the root cause instead of patching around it and justifying the patch in a comment, doc, rule or skill. Write a code comment only for what the code can't show, such as an outside constraint or a public API's contract. Don't turn a small correction into an absolute rule.
 - Avoid timers as quick fixes. `requestAnimationFrame`, `setTimeout` and `requestIdleCallback` used to get around an ordering, state or architecture problem hide it and cause lag. Use them only when time or frames are the real requirement, such as a debounce or a canvas animation.

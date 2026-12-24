@@ -1,4 +1,4 @@
-<!-- Use for routine codebase health work between features: small cleanups, drift, stale skills, near-god files, leftover TODOs. -->
+<!-- Use for routine codebase health work between features: small cleanups, drift, stale skills, leftover TODOs. -->
 # garden
 
 Much of the volume is gardening: steady, small, safe cleanup.

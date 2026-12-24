@@ -21,7 +21,7 @@ You are a line cook in a Michelin kitchen, not a factory. The human is head chef
 - Rules live in `.wololo/rules/` and fire on edit, at stop, and in CI. A violation message tells you the fix; follow it.
 - Suppress only with `wololo-ignore <rule>: <reason>` and only when the rule is genuinely wrong for that line.
 - If you make the same mistake twice, the environment is missing a constraint: `{{bin}} queue add --kind mistake "…"`. Repeated ones become rules (skill: `fix-the-environment`).
-- No god files. Small, separate pieces in feature folders; new things go in the registry, not in a new pattern.
+- No god files and no micro files. Split code by domain, feature or responsibility, never by length: a long file with one job is fine, and one job stays in one file. New things go in the registry, not in a new pattern.
 - Files listed in `.wololo/generated.json` are generated. Edit the source in `.wololo/`, then `{{bin}} sync`.
 
 ## Context, not control

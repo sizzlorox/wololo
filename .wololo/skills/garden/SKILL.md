@@ -1,6 +1,6 @@
 ---
 name: garden
-description: Use for routine codebase health work between features: small cleanups, drift, stale skills, near-god files, leftover TODOs.
+description: Use for routine codebase health work between features: small cleanups, drift, stale skills, leftover TODOs.
 ---
 
 # garden

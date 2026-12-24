@@ -22,7 +22,7 @@ You are a line cook in a Michelin kitchen, not a factory. The human is head chef
 - Rules live in `.wololo/rules/` and fire on edit, at stop, and in CI. A violation message tells you the fix; follow it.
 - Suppress only with `wololo-ignore <rule>: <reason>` and only when the rule is genuinely wrong for that line.
 - If you make the same mistake twice, the environment is missing a constraint: `node bin/wololo.js queue add --kind mistake "…"`. Repeated ones become rules (skill: `fix-the-environment`).
-- No god files. Small, separate pieces in feature folders; new things go in the registry, not in a new pattern.
+- No god files and no micro files. Split code by domain, feature or responsibility, never by length: a long file with one job is fine, and one job stays in one file. New things go in the registry, not in a new pattern.
 - Files listed in `.wololo/generated.json` are generated. Edit the source in `.wololo/`, then `node bin/wololo.js sync`.
 
 ## Context, not control
@@ -37,7 +37,7 @@ You are a line cook in a Michelin kitchen, not a factory. The human is head chef
 - **coordinate** — Use when acting as coordinator / chief of staff over several agents or a group of related tasks. Delegate and supervise; do not do the work yourself. (`.wololo/skills/coordinate/SKILL.md`)
 - **find-bottleneck** — Use when asking where the human is the bottleneck, or what to automate next. Answer from real data, not guesses. (`.wololo/skills/find-bottleneck/SKILL.md`)
 - **fix-the-environment** — Use when an agent (you or another) repeats a mistake, or a review finds a problem. Fix the environment, not the agent: add a rule, constraint, codemod or tool. (`.wololo/skills/fix-the-environment/SKILL.md`)
-- **garden** — Use for routine codebase health work between features: small cleanups, drift, stale skills, near-god files, leftover TODOs. (`.wololo/skills/garden/SKILL.md`)
+- **garden** — Use for routine codebase health work between features: small cleanups, drift, stale skills, leftover TODOs. (`.wololo/skills/garden/SKILL.md`)
 - **grill** — Use before starting any non-trivial task, or when intent is ambiguous. Grill the request until done and verification are unambiguous. (`.wololo/skills/grill/SKILL.md`)
 - **hill-climb** — Use when a result is working but not yet good: score it against the rubric and iterate until the score stops improving. (`.wololo/skills/hill-climb/SKILL.md`)
 - **mine-transcripts** — Use periodically (weekly) or when improving skills: mine past agent sessions for places the human had to step in, and turn them into skills or rules. (`.wololo/skills/mine-transcripts/SKILL.md`)

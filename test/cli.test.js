@@ -68,12 +68,13 @@ test('hook help explains positional harness and event choices', () => {
 test('init seeds .wololo and wires every harness', () => {
   const r = wololo(['init', '--bin', `node ${BIN}`]);
   assert.equal(r.code, 0, r.out + r.err);
-  for (const f of ['wololo.config.json', '.wololo/rubric.json', '.wololo/skills/verify-app/SKILL.md', '.wololo/rules/god-files.json', 'AGENTS.md', 'CLAUDE.md', '.mcp.json', '.claude/settings.json', '.codex/config.toml', '.github/hooks/wololo.json', '.cursor/mcp.json', '.gemini/settings.json', 'opencode.json', '.github/workflows/wololo.yml'])
+  for (const f of ['wololo.config.json', '.wololo/rubric.json', '.wololo/skills/verify-app/SKILL.md', '.wololo/rules/no-secrets.json', 'AGENTS.md', 'CLAUDE.md', '.mcp.json', '.claude/settings.json', '.codex/config.toml', '.github/hooks/wololo.json', '.cursor/mcp.json', '.gemini/settings.json', 'opencode.json', '.github/workflows/wololo.yml'])
     assert.ok(existsSync(join(repo, f)), `missing ${f}`);
   const config = JSON.parse(readFileSync(join(repo, 'wololo.config.json'), 'utf8'));
   assert.ok(config.verify.steps.some((/** @type {{run: string}} */ s) => s.run.includes('test')));
   assert.equal(wololo(['sync', '--check']).code, 0);
   assert.equal(wololo(['rule', 'test']).code, 0);
+  assert.doesNotMatch(wololo(['rule', 'list']).out, /max-lines/, 'a line budget makes agents scatter one job over many tiny files');
 });
 
 test('check and post-edit hook block rule violations with the fix', () => {
