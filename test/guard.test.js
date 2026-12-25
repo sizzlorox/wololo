@@ -231,6 +231,32 @@ test("the ratchet fails a step only for its own weakenings, not ones main alread
   }
 });
 
+test("a gate run in a step's worktree without a base blames main's weakenings on main", () => {
+  // v-sim-v2: a gate file edited on main and not yet approved failed the council and campfire steps'
+  // verifier gates (run in their worktrees, no base) as "vite.config.ts, part of the gate, was edited"
+  const p = project();
+  const g = (/** @type {string[]} */ a, cwd = p.root) => spawnSync('git', a, { cwd, encoding: 'utf8' }).stdout.trim();
+  ratchet(p.ctx());
+  p.w('verify.mjs', "if (2 + 2 !== 4) process.exit(1);\n");
+  g(['commit', '-qam', 'main edits a gate file']);
+  const tree = `${p.root}-wt`;
+  g(['worktree', 'add', '-q', '-b', 'step', tree, 'HEAD']);
+  try {
+    const wctx = /** @type {any} */ ({ root: tree, config: loadConfig(tree) });
+    const r = ratchet(wctx);
+    assert.equal(r.ok, true, r.weakened.join('\n'));
+    assert.match(r.inherited.join('\n'), /verify\.mjs, part of the gate, was edited/);
+    assert.equal(ratchet(p.ctx()).ok, false, 'the main checkout still needs a human to accept it');
+    writeFileSync(join(tree, 'tests', 'a.test.js'), "import { test } from 'node:test';\ntest('a', () => {});\n");
+    const own = ratchet(wctx);
+    assert.equal(own.ok, false, "the step's own weakening still fails");
+    assert.match(own.weakened.join('\n'), /a\.test\.js lost assertions/);
+  } finally {
+    rmSync(tree, { recursive: true, force: true });
+    rmSync(p.root, { recursive: true, force: true });
+  }
+});
+
 test('the gate fails on a weakened contract and says how a human accepts it', () => {
   const p = project();
   const gate = () => spawnSync(process.execPath, [BIN, 'gate', '--json'], { cwd: p.root, encoding: 'utf8', env: { ...process.env, WOLOLO_AGENT: '' } });

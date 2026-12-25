@@ -36,7 +36,7 @@ export const notHuman = () => (process.env.WOLOLO_AGENT ? 'agents cannot approve
  * lock by the main process, so nothing slips through between the two.
  *
  * Only a step's own weakenings fail its gate. Ones main already had (`inherited`: merged into a
- * worker's branch, or on main before this merge) are main's: they keep the lock where it is and fail
+ * worker's branch, on main before this merge, or on main when a step's worktree left it) are main's: they keep the lock where it is and fail
  * every gate run without a base (a human's, the pre-push hook's) until a human accepts them, but they
  * do not block every step in the meantime. v-sim-v2: one unapproved weakening on main sent each
  * step to a merger agent and then to a human.
@@ -65,7 +65,8 @@ export function ratchet(ctx, opts = {}) {
     writeLock(ctx.root, contract, 'first gate run');
     return { ok: true, weakened: [], inherited: [], added: [], contract };
   }
-  return judge(lock, opts.base);
+  // in a step's worktree, what main already had when the branch left it is main's, not the step's
+  return judge(lock, opts.base ?? forkPoint(ctx.root));
 }
 
 /**
