@@ -3,6 +3,7 @@ import { lstatSync } from 'node:fs';
 import { writeJson } from '../../core/files.js';
 import { measurement, observe, PROBE, SUITE } from '../verify/measurements.js';
 import { researchSource } from './evidence.js';
+import { replyJson } from './research.js';
 import { readEvents } from '../../core/state.js';
 
 /** Share rejection counts across runs. Only reuse feedback from this run.
@@ -77,7 +78,7 @@ export function criterion(spec) {
  * @param {Measurement} [retry] Recheck the original cases from scratch after a rejected implementation.
  */
 export async function expand(root, base, saved, criteria, ask, feedback, retry) {
-  const spec = retry ?? measurement(JSON.parse(await ask('planner', [
+  const spec = retry ?? measurement(replyJson(await ask('planner', [
     `Expand measurement coverage. Read ${PROBE} for the input and output contract. Research a user-visible gap beyond ${criteria.map(c => c.id).join(', ')}.`,
     'No edits. Cite a real repo-relative file:line supporting intended behavior. Supply 2–8 distinct inputs for one workflow, with a failing example and a passing control. No scripts, commands or secrets.',
     'Use a new failing input. Existing controls may be reused unchanged. Explain the expected behavior, the failure and a falsifiable fix.',
@@ -91,7 +92,7 @@ export async function expand(root, base, saved, criteria, ask, feedback, retry) 
   const previous = new Map(saved.filter(s => s.probe?.view === spec.probe?.view).flatMap(s => s.cases.map(c => [c.input, c.expected])));
   if (spec.cases.some(c => previous.has(c.input) && previous.get(c.input) !== c.expected)) throw new Error('conflicting expectation');
   if (spec.cases.every(c => previous.has(c.input))) throw new Error('repeated measurement inputs');
-  const review = JSON.parse(await ask('verifier', [
+  const review = replyJson(await ask('verifier', [
     `Validate these inputs against the product contract independently. Read ${PROBE} and the docs and tests. No edits. Predict intended outputs in input order, not current behavior.`,
     'Reject ambiguous, trivial, unsafe or irrelevant cases. Cite evidence for your predictions.',
     ...(spec.probe ? ['For ' + JSON.stringify(spec.probe) + ' predict present or absent for each literal case-sensitive substring of the response.'] : []),

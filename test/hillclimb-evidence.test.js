@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { compare, measure, researchSource } from '../src/features/autopilot/evidence.js';
-import { chooseMetric, proposals } from '../src/features/autopilot/research.js';
+import { chooseMetric, proposals, replyJson } from '../src/features/autopilot/research.js';
 import { parseCases, replay, losses } from '../src/features/autopilot/holdout.js';
 
 test('private cases check status and output, and gains cannot cancel lost cases', async () => {
@@ -11,6 +11,15 @@ test('private cases check status and output, and gains cannot cancel lost cases'
   const cases = parseCases(JSON.stringify([testCase, { ...testCase, code: 2 }, { ...testCase, contains: 'wrong' }]));
   assert.deepEqual(await replay(process.cwd(), cases), [true, false, false]);
   assert.equal(losses([true,false,false], [false,true,true]), 1);
+});
+
+test('a role reply is its JSON, bare or in one code fence, and nothing else', () => {
+  // Seen on a Linux worker: all three rounds died on "Unexpected token '`'".
+  const json = '{"source":"src/a.js:3","finding":"f","hypothesis":"h"}';
+  for (const reply of [json, `  ${json}\n`, '```json\n' + json + '\n```', '```\n' + json + '\n```\n', '\n```JSON\r\n' + json + '\r\n```  '])
+    assert.deepEqual(replyJson(reply), JSON.parse(json), reply);
+  for (const reply of ['Here it is: ' + json, '```json\n' + json + '\n```\nDone.', '```json\n{"a":1}\n```\n```json\n{"b":2}\n```', ''])
+    assert.throws(() => replyJson(reply), /JSON/, reply);
 });
 
 test('research rotates across outcomes and avoids exhausted targets', () => {

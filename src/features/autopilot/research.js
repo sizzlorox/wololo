@@ -7,10 +7,19 @@ export const discoveryPrompt = [
   'Return only JSON {"metrics":[{"id":"short_id","source":"relative/file:line","workflow":"user problem and example inputs","measure":"expected behavior and how to count it","guard":"regression to prevent"}]}.',
 ].join('\n');
 
+/** The JSON a role was told to return only: bare, or in one code fence as models
+ *  often wrap it. Prose around it is refused, not scraped.
+ * @param {string} reply */
+export function replyJson(reply) {
+  const fenced = /^\s*```[a-z]*\r?\n([\s\S]*?)\r?\n```\s*$/i.exec(reply);
+  if (fenced && fenced[1].includes('```')) throw new Error('expected one JSON reply, got several fenced blocks');
+  return JSON.parse(fenced ? fenced[1] : reply);
+}
+
 /** Proposed workflows are data only. No generated commands become executable config.
  * @param {string} root @param {string} base @param {string} reply */
 export function proposals(root, base, reply) {
-  const { metrics } = JSON.parse(reply);
+  const { metrics } = replyJson(reply);
   if (!Array.isArray(metrics) || !metrics.length || metrics.length > 10) throw new Error('expected 1–10 proposed metrics');
   const ids = new Set();
   return metrics.map(({ id, source, workflow, measure, guard }) => {

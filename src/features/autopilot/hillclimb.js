@@ -16,7 +16,7 @@ import { judgeNow, judgedScores } from './climb.js';
 import { isProtected } from './branch.js';
 import { beginClimb } from './climb-status.js';
 import { climbHistory, compare, measure, researchSource } from './evidence.js';
-import { chooseMetric, discoveryPrompt, proposals } from './research.js';
+import { chooseMetric, discoveryPrompt, proposals, replyJson } from './research.js';
 import { losses, parseCases, replay } from './holdout.js';
 import { counts, measurements, PROBE } from '../verify/measurements.js';
 import { criterion, expand, proposalHistory, saturated, saveMeasurement } from './expand.js';
@@ -224,7 +224,7 @@ async function climb(input, ctx, progress) {
         update(stage + 'Researching');
         log(`round ${round}: measuring ${target}`);
         fatal = false;
-        const research = addition?.spec ?? JSON.parse(await ask(build, 'planner', [
+        const research = addition?.spec ?? replyJson(await ask(build, 'planner', [
           `Research round ${round}. Find a concrete user problem affecting ${target}. Baseline ${JSON.stringify(initial)}. Rubric ${JSON.stringify(criteria)}.`,
           'Read project history, issues, user evidence and relevant primary literature or official docs when accessible. Compare alternatives. Cite one repo-relative path:line or HTTP(S) URL you actually inspected. Read only.',
           'Try a different approach after rejection. Preserve all previous gains. If saturated, investigate a different failure mode. Recent hypotheses: ' + JSON.stringify(attempts),
@@ -262,7 +262,7 @@ async function climb(input, ctx, progress) {
           throw new Error('gate failed: constraints ' + constraints.detail.join(' ').slice(0, 1200));
         }
         update(stage + 'Independent review');
-        const review = JSON.parse(await ask(after, 'verifier', [
+        const review = replyJson(await ask(after, 'verifier', [
           `Independently inspect git diff ${base} HEAD. Verify this research against its sources: ${goal}`,
           feedback,
           'Run the actual user workflow and adversarial unseen cases. Reject unsupported claims, altered measurements, weakened tests, benchmark shortcuts or any UX regression. Read only.',
