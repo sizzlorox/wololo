@@ -14,12 +14,13 @@ test('private cases check status and output, and gains cannot cancel lost cases'
   assert.equal(losses([true,false,false], [false,true,true]), 1);
 });
 
-test('a role reply is its JSON, bare or in one code fence, and nothing else', () => {
-  // Seen on a Linux worker: all three rounds died on "Unexpected token '`'".
+test('a role reply is its JSON, bare or in the one code fence it holds', () => {
+  // Seen on a Linux worker: rounds died on "Unexpected token '`'", the JSON fenced, then with a line after the fence.
   const json = '{"source":"src/a.js:3","finding":"f","hypothesis":"h"}';
-  for (const reply of [json, `  ${json}\n`, '```json\n' + json + '\n```', '```\n' + json + '\n```\n', '\n```JSON\r\n' + json + '\r\n```  '])
-    assert.deepEqual(replyJson(reply), JSON.parse(json), reply);
-  for (const reply of ['Here it is: ' + json, '```json\n' + json + '\n```\nDone.', '```json\n{"a":1}\n```\n```json\n{"b":2}\n```', ''])
+  const fenced = ['```json\n' + json + '\n```', '```\n' + json + '\n```\n', '\n```JSON\r\n' + json + '\r\n```  '];
+  const chatty = ['```json\n' + json + '\n```\nDone: one finding.', 'Here is the measurement.\n\n```json\n' + json + '\n```'];
+  for (const reply of [json, `  ${json}\n`, ...fenced, ...chatty]) assert.deepEqual(replyJson(reply), JSON.parse(json), reply);
+  for (const reply of ['Here it is: ' + json, '```json\n{"a":1}\n```\nor\n```json\n{"b":2}\n```', '```json\n' + json, ''])
     assert.throws(() => replyJson(reply), /JSON/, reply);
 });
 
