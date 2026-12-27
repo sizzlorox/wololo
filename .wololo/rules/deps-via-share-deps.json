@@ -1,0 +1,33 @@
+{
+  "$schema": "../../schema/rule.schema.json",
+  "id": "deps-via-share-deps",
+  "kind": "forbid",
+  "severity": "error",
+  "files": [
+    "src/**/*.js"
+  ],
+  "exclude": [
+    "src/core/worktree.js"
+  ],
+  "pattern": "\\bsymlinkSync\\s*\\([^;]*node_modules",
+  "why": "hillclimb linked each scratch checkout's whole node_modules with one symlink. A node_modules/ ignore matches folders only, so on Linux and macOS git saw an untracked file and every round stopped with 'checkout changed during evaluation'.",
+  "fix": "Call shareDeps(deps, dir) from src/core/worktree.js: it makes a real node_modules folder with a link per package, which the ignore matches on every OS.",
+  "examples": {
+    "bad": [
+      {
+        "path": "src/features/x/a.js",
+        "content": "symlinkSync(deps, join(dir, 'node_modules'), 'junction');\n"
+      }
+    ],
+    "good": [
+      {
+        "path": "src/features/x/a.js",
+        "content": "shareDeps(join(root, 'node_modules'), dir);\n"
+      },
+      {
+        "path": "src/features/x/a.js",
+        "content": "if (statSync(from).isDirectory()) symlinkSync(from, to, 'junction');\n"
+      }
+    ]
+  }
+}

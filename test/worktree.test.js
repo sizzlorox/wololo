@@ -28,6 +28,25 @@ test('a worktree shares installed packages but keeps its own tool caches', () =>
   assert.equal(readFileSync(join(main, '.vite', 'deps'), 'utf8'), 'main cache', "the main checkout's cache is untouched");
 });
 
+test('a worktree with shared packages stays clean under a node_modules/ ignore', () => {
+  // Linux worker: hillclimb linked the whole node_modules with one symlink; "node_modules/" matches
+  // folders only, git listed the link as untracked and every round stopped on "checkout changed"
+  const root = mkdtempSync(join(tmpdir(), 'wololo-wt-'));
+  const git = (/** @type {string[]} */ args) => spawnSync('git', args, { cwd: root, encoding: 'utf8' });
+  git(['init', '-q']);
+  git(['config', 'user.email', 't@t']);
+  git(['config', 'user.name', 't']);
+  writeFileSync(join(root, '.gitignore'), 'node_modules/\n');
+  git(['add', '-A']);
+  git(['commit', '-qm', 'init']);
+  mkdirSync(join(root, 'node_modules', 'pkg'), { recursive: true });
+  const dir = `${root}-wt`;
+  git(['worktree', 'add', '-q', '--detach', dir]);
+  shareDeps(join(root, 'node_modules'), dir);
+  assert.equal(spawnSync('git', ['status', '--porcelain'], { cwd: dir, encoding: 'utf8' }).stdout, '');
+  removeWorktree(root, dir);
+});
+
 test('removing a worktree leaves the packages it shared in place', () => {
   const root = mkdtempSync(join(tmpdir(), 'wololo-wt-'));
   const git = (/** @type {string[]} */ args) => spawnSync('git', args, { cwd: root, encoding: 'utf8' });

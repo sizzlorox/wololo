@@ -1,11 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { git } from '../../core/git.js';
 import { recordEvent } from '../../core/state.js';
 import { coresRule, throttle } from '../../core/throttle.js';
-import { removeWorktree } from '../../core/worktree.js';
+import { removeWorktree, shareDeps } from '../../core/worktree.js';
 import { constraintPart, runGate } from '../gate/command.js';
 import { seenByPeople } from '../guard/coverage.js';
 import { contractOf, compare as compareChecks } from '../guard/contract.js';
@@ -158,8 +157,7 @@ async function climb(input, ctx, progress) {
         const dir = join(tmpdir(), 'wololo-climb-' + randomUUID());
         checked(root, 'worktree', 'add', '--detach', dir, head);
         trees.push(dir);
-        const deps = join(root, 'node_modules');
-        if (existsSync(deps) && !existsSync(join(dir, 'node_modules'))) symlinkSync(deps, join(dir, 'node_modules'), 'junction');
+        shareDeps(join(root, 'node_modules'), dir);
         return { ...ctx, cwd: dir, root: dir, stage: /** @type {const} */ ('merge') };
       }
       /** @type {import('./evidence.js').Pair[]} */
