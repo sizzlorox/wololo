@@ -3,7 +3,7 @@ import { lstatSync } from 'node:fs';
 import { writeJson } from '../../core/files.js';
 import { measurement, observe, PROBE, SUITE } from '../verify/measurements.js';
 import { researchSource } from './evidence.js';
-import { replyJson } from './research.js';
+import { replyJson } from './reply.js';
 import { readEvents } from '../../core/state.js';
 
 /** Share rejection counts across runs. Only reuse feedback from this run.

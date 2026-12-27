@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { compare, measure, researchSource } from '../src/features/autopilot/evidence.js';
-import { chooseMetric, proposals, replyJson } from '../src/features/autopilot/research.js';
+import { chooseMetric, proposals } from '../src/features/autopilot/research.js';
+import { replyJson } from '../src/features/autopilot/reply.js';
 import { parseCases, replay, losses } from '../src/features/autopilot/holdout.js';
 
 test('private cases check status and output, and gains cannot cancel lost cases', async () => {
