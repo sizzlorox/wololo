@@ -65,8 +65,8 @@ export function turnTaken(dir) {
   }
 }
 
-/** @param {number} pid */
-function running(pid) {
+/** A process with this id is running. @param {number} pid */
+export function running(pid) {
   if (!pid) return false;
   try {
     process.kill(pid, 0);

@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { GREENFIELD_AGENT, prompts, repo, scratch, setup, wololo } from './helpers/autopilot-fixture.js';
+import { BIN, GREENFIELD_AGENT, prompts, repo, scratch, setup, wololo } from './helpers/autopilot-fixture.js';
 
 for (const role of ['builder', 'verifier']) {
   test(`a blocked ${role} exiting zero cannot land on a green baseline`, () => {
@@ -180,6 +180,25 @@ if (prompt.includes('You are the builder')) {
   const holder = spawn(process.execPath, ['-e', 'setTimeout(()=>{},20000)'], { stdio: 'ignore' });
   fs.writeFileSync('.wololo/state/browser.turn', String(holder.pid));
   holder.on('close', () => { fs.rmSync('.wololo/state/browser.turn', { force: true }); fs.writeFileSync('alpha.js', 'export const alpha = 1;\\n'); process.exit(0); });
+}`;
+  writeFileSync(join(scratch, 'agent.cjs'), waits);
+  setup({ stallMinutes: 0.02, stuckAfter: 1, verifiers: 0 });
+  const r = wololo(['autopilot', '--goal', 'Add alpha', '--verifiers', '0']);
+  assert.doesNotMatch(r.err, /stalled/, r.err);
+  assert.equal(r.code, 0, r.out + r.err);
+});
+
+test('an agent waiting on a verify run whose step prints nothing and uses no cpu is not a stall', () => {
+  // v-sim-v2: a verifier ran the gate and waited; a quiet step (a browser check) kept the cpu low and
+  // it was killed as stalled at 20m, 30s before that gate passed
+  writeFileSync(join(repo, 'package.json'), JSON.stringify({ name: 'demo', scripts: { test: 'node -e "setTimeout(()=>{},8000)"' } }));
+  const waits = `
+const fs = require('node:fs');
+const { spawnSync } = require('node:child_process');
+const prompt = process.argv[2];
+if (prompt.includes('You are the builder')) {
+  spawnSync(process.execPath, [${JSON.stringify(BIN)}, 'verify', '--step', 'test'], { stdio: 'ignore' });
+  fs.writeFileSync('alpha.js', 'export const alpha = 1;\\n');
 }`;
   writeFileSync(join(scratch, 'agent.cjs'), waits);
   setup({ stallMinutes: 0.02, stuckAfter: 1, verifiers: 0 });

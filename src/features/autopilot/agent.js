@@ -9,6 +9,7 @@ import { addActivity, count, setStatus } from './status.js';
 import { budgetWait, meter, readRuns, saveRun } from './usage.js';
 import { readTask } from '../board/store.js';
 import { turnTaken } from '../verify/app/turn.js';
+import { verifying } from '../verify/running.js';
 import { entriesOf, recorder } from './transcript.js';
 
 export const DEFAULT_TIMEOUT_MINUTES = 45;
@@ -171,7 +172,7 @@ export async function runAgent(ctx, argv, role, log, meta = {}) {
           if (after !== lastTree) {
             lastTree = after;
             lastProgress = Date.now();
-          } else if (lastBusy === undefined || busy - lastBusy > tick / 4000 || turnTaken(statePath(ctx.root))) { // a quarter of a core since the last look, or its gate queues for the browser another check holds
+          } else if (lastBusy === undefined || busy - lastBusy > tick / 4000 || turnTaken(statePath(ctx.root)) || verifying(statePath(ctx.root), ctx.root)) { // a quarter of a core since the last look, its gate queues for the browser another check holds, or a verify of its tree is running
             lastBusy = busy;
             lastProgress = Date.now() - stallMs + tick;
           } else {
