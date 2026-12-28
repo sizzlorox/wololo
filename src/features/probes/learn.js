@@ -50,7 +50,6 @@ export function probeWriterPrompt(d, dir, known, bin) {
  */
 export async function learnProbe(ctx, agent, log) {
   const { root, config } = ctx;
-  // a probe only checks pages, so a project without one cannot show it works on the defect it came from
   if ((config.autopilot.learn ?? 'auto') !== 'auto' || !opensPages(ctx)) return;
   const seenFile = statePath(root, 'learn.json');
   const seen = readJson(seenFile, /** @type {{ handled: string[], defects?: string[] }} */ ({ handled: [] }));
