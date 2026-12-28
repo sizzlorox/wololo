@@ -98,6 +98,7 @@ function spawnCapture(file, args, opts) {
     let stderr = '';
     let timedOut = false;
     const watch = opts.reap ? reaper(child.pid, typeof opts.reap === 'string' ? opts.reap : undefined) : undefined;
+    if (opts.reap && child.pid) stopOnTerminate(child.pid);
     const timer = opts.timeoutMs
       ? setTimeout(() => {
           timedOut = true;
@@ -120,6 +121,7 @@ function spawnCapture(file, args, opts) {
     });
     child.on('close', (code) => {
       if (timer) clearTimeout(timer);
+      if (child.pid) stopping.delete(child.pid);
       const reaped = watch?.reap() ?? 0;
       resolve({ code: code ?? 1, stdout, stderr, ms: Date.now() - started, timedOut, ...(reaped ? { reaped } : {}) });
     });
@@ -128,6 +130,23 @@ function spawnCapture(file, args, opts) {
     child.stdin.on('error', () => {});
     child.stdin.end(opts.input ?? '');
   });
+}
+
+/** Reaped runs still going: a process told to stop takes them with it instead of orphaning them. */
+const stopping = new Set();
+let terminateHooked = false;
+
+/** @param {number} pid */
+function stopOnTerminate(pid) {
+  stopping.add(pid);
+  if (terminateHooked) return;
+  terminateHooked = true;
+  for (const [signal, code] of /** @type {const} */ ([['SIGTERM', 143], ['SIGHUP', 129]])) {
+    process.once(signal, () => {
+      for (const p of stopping) killTree(p);
+      process.exit(code);
+    });
+  }
 }
 
 /**
