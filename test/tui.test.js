@@ -223,19 +223,23 @@ test('the Transcript tab shows a run live: the prompt, thinking as it streams, t
   const { scratch } = await import('./helpers/autopilot-fixture.js');
   // Hold the live frame until the terminal has actually rendered it, even on a slow test runner.
   const observed = join(scratch, 'stream-observed');
+  // and the builder's run until its reply was checked: the TUI follows whichever run is live
+  const replied = join(scratch, 'reply-observed');
   writeFileSync(join(scratch, 'agent.cjs'), `
 const { existsSync } = require('node:fs');
 const out = (e) => console.log(JSON.stringify(e));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const hold = async (file) => { const deadline = Date.now() + 20000; while (!existsSync(file) && Date.now() < deadline) await sleep(100); };
+if (!process.argv[2].includes('You are the builder')) process.exit(0);
 (async () => {
   out({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text: process.argv[2] }] } });
   out({ type: 'message_start', message: { role: 'assistant', provider: 'dads-gpu', api: 'openai-completions', model: 'big-model', content: [] } });
   for (const w of ['Let ', 'me ', 'read ', 'the ', 'config']) { out({ type: 'message_update', assistantMessageEvent: { type: 'thinking_delta', delta: w } }); await sleep(250); }
-  const deadline = Date.now() + 20000;
-  while (!existsSync(${JSON.stringify(observed)}) && Date.now() < deadline) await sleep(100);
+  await hold(${JSON.stringify(observed)});
   out({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'thinking', thinking: 'Let me read the config' }, { type: 'toolCall', name: 'read', arguments: { path: '.env' } }] } });
   out({ type: 'message_end', message: { role: 'toolResult', toolName: 'read', content: [{ type: 'text', text: 'API=1 Authorization: Bearer abcdefghijklmnopqrstuvwxyz123456' }] } });
   out({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'All done here.' }] } });
+  await hold(${JSON.stringify(replied)});
 })();
 `);
   const t = term(160, 60);
@@ -246,6 +250,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const run = (await import('node:child_process')).spawn(process.execPath, [BIN, 'autopilot', '--goal', 'Read the config', '--max', '1'], { cwd: repo, env: { ...process.env, WOLOLO_DETACHED: '1' } });
   tc.after(() => {
     writeFileSync(observed, '');
+    writeFileSync(replied, '');
     run.kill(); // a failed assertion must not leave the run or the TUI holding the test open
     t.type('q');
   });
@@ -259,6 +264,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   assert.match(t.screen(), /← read .*\.env/, 'arguments beside the tool, not raw JSON');
   assert.match(t.screen(), /→ RESULT read .*chars/);
   assert.match(t.screen(), /⚠ 1 possible secret\(s\) sent: bearer token abcdefg…/);
+  writeFileSync(replied, '');
   await new Promise((r) => run.on('close', r));
 
   t.type('t');
