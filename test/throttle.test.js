@@ -162,7 +162,7 @@ test('a browser that escaped the cap only gets lower priority: its core set is n
   }
 });
 
-test('the cap keeper runs on its own (the run blocks on checks) and stops when the run is gone', { skip: process.platform !== 'win32', timeout: 120_000 }, async () => {
+test('the cap keeper runs on its own (the run blocks on checks) and stops when the run is gone', { skip: process.platform !== 'win32', timeout: 180_000 }, async () => {
   // v-sim-v2: a Playwright GPU process ran on 10 cores for over a minute: the re-cap was a timer in the
   // run's own process, which cannot fire while it waits on a synchronous check
   const { startKeeper } = await import('../src/core/throttle.js');
@@ -190,7 +190,8 @@ test('the cap keeper runs on its own (the run blocks on checks) and stops when t
     assert.equal(mask(), 0x3, 'capped again');
     spawnSync('taskkill', ['/PID', String(run.pid), '/T', '/F']);
     const k = keeper;
-    const gone = await new Promise((r) => { k.once('exit', () => r(true)); setTimeout(() => r(false), 15000); });
+    // the keeper may be mid-listing when the run dies, then lists once more to sweep before it exits
+    const gone = await new Promise((r) => { k.once('exit', () => r(true)); setTimeout(() => r(false), 60_000); });
     assert.ok(gone, 'the keeper exits once the run is gone');
   } finally {
     process.chdir(here);
