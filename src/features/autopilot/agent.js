@@ -11,6 +11,7 @@ import { readTask } from '../board/store.js';
 import { turnTaken } from '../verify/app/turn.js';
 import { verifying } from '../verify/running.js';
 import { entriesOf, recorder } from './transcript.js';
+import { ownWololoPath } from './own-bin.js';
 
 export const DEFAULT_TIMEOUT_MINUTES = 45;
 export const DEFAULT_STALL_MINUTES = 20;
@@ -270,7 +271,7 @@ export async function runAgent(ctx, argv, role, log, meta = {}) {
   const r = await run(argv, {
     cwd: ctx.root,
     // marks everything the agent runs: it may raise the verification bar, never approve a lower one
-    env: { ...ctx.config.autopilot.env, WOLOLO_AGENT: '1', ...(ctx.stage ? { WOLOLO_STAGE: ctx.stage } : {}) },
+    env: { ...ownWololoPath(ctx.root), ...ctx.config.autopilot.env, WOLOLO_AGENT: '1', ...(ctx.stage ? { WOLOLO_STAGE: ctx.stage } : {}) },
     timeoutMs: minutes > 0 ? minutes * 60_000 : undefined,
     signal: abort.signal,
     // recorded in the state folder too: if this whole run is killed, the next one stops what is left
