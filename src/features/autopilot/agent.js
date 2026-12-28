@@ -172,7 +172,7 @@ export async function runAgent(ctx, argv, role, log, meta = {}) {
           if (after !== lastTree) {
             lastTree = after;
             lastProgress = Date.now();
-          } else if (lastBusy === undefined || busy - lastBusy > tick / 4000 || turnTaken(statePath(ctx.root)) || verifying(statePath(ctx.root), ctx.root)) { // a quarter of a core since the last look, its gate queues for the browser another check holds, or a verify of its tree is running
+          } else if (lastBusy === undefined || busy - lastBusy > tick / 4000 || busy < lastBusy || turnTaken(statePath(ctx.root)) || verifying(statePath(ctx.root), ctx.root)) { // a quarter of a core since the last look, a busy process of its ended (the run it waited on finished), its gate queues for the browser another check holds, or a verify of its tree is running
             lastBusy = busy;
             lastProgress = Date.now() - stallMs + tick;
           } else {
