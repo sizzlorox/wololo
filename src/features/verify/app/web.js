@@ -1,5 +1,5 @@
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { constants, getPriority, setPriority, tmpdir } from 'node:os';
+import { constants, getPriority, homedir, setPriority, tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { killTree, onPath } from '../../../core/exec.js';
@@ -53,7 +53,7 @@ function defaultBrowser() {
   return chromiumFrom(cmd.trim());
 }
 
-/** Chrome, Chromium, Edge or Brave: WOLOLO_BROWSER, else the user's default browser when it is one of them, else the usual install places. */
+/** Chrome, Chromium, Edge or Brave: WOLOLO_BROWSER, else the user's default browser when it is one of them, else the usual install places, else Playwright's cached Chromium. */
 export function findBrowser() {
   return browsers()[0];
 }
@@ -64,7 +64,7 @@ export function browsers() {
   const local = process.env.LOCALAPPDATA ? [join(process.env.LOCALAPPDATA, 'Google/Chrome/Application/chrome.exe')] : [];
   const installed = [...local, ...(CANDIDATES[/** @type {keyof typeof CANDIDATES} */ (process.platform)] ?? CANDIDATES.linux)].filter((p) => (isAbsolute(p) ? existsSync(p) : onPath(p)));
   const preferred = defaultBrowser();
-  return [...new Set([...(preferred ? [preferred] : []), ...installed])];
+  return [...new Set([...(preferred ? [preferred] : []), ...installed, ...playwrightBuilds('chromium', PLAYWRIGHT_CHROMIUM)])];
 }
 
 /** Put a running browser below normal priority (never its core set); false where it refuses. @param {number} pid */
@@ -77,16 +77,35 @@ function lowered(pid) {
   }
 }
 
-/** Playwright's headless Chromium builds on this machine, newest first (Windows). */
-function playwrightShells() {
-  const root = process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'ms-playwright') : '';
+/** Where Playwright keeps the browsers it downloads: PLAYWRIGHT_BROWSERS_PATH, else its per-platform cache. */
+export function playwrightCache(env = process.env, platform = process.platform, home = homedir()) {
+  if (env.PLAYWRIGHT_BROWSERS_PATH && env.PLAYWRIGHT_BROWSERS_PATH !== '0') return env.PLAYWRIGHT_BROWSERS_PATH;
+  if (platform === 'win32') return env.LOCALAPPDATA ? join(env.LOCALAPPDATA, 'ms-playwright') : '';
+  if (platform === 'darwin') return join(home, 'Library', 'Caches', 'ms-playwright');
+  return join(env.XDG_CACHE_HOME || join(home, '.cache'), 'ms-playwright');
+}
+
+/**
+ * Executables of one Playwright browser kind in its cache, newest build first.
+ * @param {string} kind  folder prefix, e.g. `chromium_headless_shell`
+ * @param {string[]} exes  executable paths inside a build folder, per platform build
+ */
+export function playwrightBuilds(kind, exes, root = playwrightCache()) {
   if (!root || !existsSync(root)) return [];
   return readdirSync(root)
-    .filter((d) => d.startsWith('chromium_headless_shell-'))
-    .sort((a, b) => Number(b.split('-')[1]) - Number(a.split('-')[1]))
-    .map((d) => join(root, d, 'chrome-headless-shell-win64', 'chrome-headless-shell.exe'))
+    .filter((d) => d.startsWith(`${kind}-`))
+    .sort((a, b) => Number(b.split('-').pop()) - Number(a.split('-').pop()))
+    .flatMap((d) => exes.map((exe) => join(root, d, exe)))
     .filter((p) => existsSync(p));
 }
+
+/** Playwright's headless Chromium builds on this machine, newest first (Windows). */
+function playwrightShells() {
+  return process.platform === 'win32' ? playwrightBuilds('chromium_headless_shell', ['chrome-headless-shell-win64/chrome-headless-shell.exe']) : [];
+}
+
+/** Playwright's full Chromium builds, newest first: a browser on machines with nothing installed. */
+const PLAYWRIGHT_CHROMIUM = ['chrome-linux64/chrome', 'chrome-linux/chrome', 'chrome-win64/chrome.exe', 'chrome-win/chrome.exe', 'chrome-mac-arm64/Chromium.app/Contents/MacOS/Chromium', 'chrome-mac/Chromium.app/Contents/MacOS/Chromium'];
 
 /**
  * Launch the first browser that takes the run's core cap (inside a capped run): Brave denies changing
