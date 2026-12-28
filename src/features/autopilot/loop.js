@@ -21,6 +21,7 @@ import { climbRounds, hillClimb, judgedGate } from './climb.js';
 import { protectedHere } from './branch.js';
 import { activeProbes } from '../probes/run.js';
 import { loggedDefects } from '../probes/command.js';
+import { opensPages } from '../probes/learn.js';
 
 /**
  * What the gate's learned probes check, one line each, for the builder to build toward. Only where the
@@ -29,10 +30,8 @@ import { loggedDefects } from '../probes/command.js';
  * @param {import('../../core/types.js').Ctx} ctx @param {string} goal
  */
 export const probeLines = (ctx, goal) => {
-  const steps = allSteps(ctx);
-  const pages = steps.some((s) => s.app?.url && s.app.probes !== false && !/canvas/.test(s.app.expect ?? ''));
-  const newWeb = !steps.some((s) => s.app) && /\b(web ?page|web app|website|html|browser|static page)\b/i.test(goal);
-  return pages || newWeb ? activeProbes(ctx.root).map((p) => `${p.title}: ${p.body}`) : [];
+  const newWeb = !allSteps(ctx).some((s) => s.app) && /\b(web ?page|web app|website|html|browser|static page)\b/i.test(goal);
+  return opensPages(ctx) || newWeb ? activeProbes(ctx.root).map((p) => `${p.title}: ${p.body}`) : [];
 };
 
 const board = Object.fromEntries(boardCommands.map((c) => [c.name, c]));

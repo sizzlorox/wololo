@@ -9,7 +9,7 @@ import { selfTest } from '../src/features/probes/selftest.js';
 import { builderPrompt, verifierPrompt } from '../src/features/autopilot/prompts.js';
 import { findBrowser } from '../src/features/verify/app/web.js';
 import { probeLines } from '../src/features/autopilot/loop.js';
-import { probeWriterPrompt } from '../src/features/probes/learn.js';
+import { learnProbe, opensPages, probeWriterPrompt } from '../src/features/probes/learn.js';
 
 const probe = /** @type {any} */ ({ id: 'p', title: 'p', kind: 'probe', status: 'trial' });
 const run = (/** @type {string} */ project, /** @type {string} */ tree, /** @type {boolean} */ ok) => ({ project, tree, ok, at: '' });
@@ -66,4 +66,18 @@ test('every seed probe tells its bug from its fix, and a probe that cannot is re
   assert.match(r.why, /passes the page that has the bug/);
   writeFileSync(join(dir, 'probe.mjs'), 'export default async () => ({ skip: "nothing here" });\n');
   assert.match((await selfTest(dir)).why, /skipped its own fixtures/, 'a probe that skips its own fixtures is not trusted either');
+});
+
+test('a project whose gate opens no page writes no probe: one would never run where its defect came from', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'wololo-noprobe-'));
+  const { appendFileSync, mkdirSync } = await import('node:fs');
+  const { defectsFile } = await import('../src/features/probes/command.js');
+  mkdirSync(join(defectsFile(root), '..'), { recursive: true });
+  appendFileSync(defectsFile(root), `${JSON.stringify({ title: 'CLI crashed on a proxy reply', reproduce: '', generic: true, rare: false, at: '' })}\n`);
+  const steps = [{ name: 'screen', app: { start: 'python3 check.py', expect: 'OK' } }, { name: 'web', app: { start: 'x', url: 'http://localhost:1/', expect: 'canvas' } }];
+  const ctx = /** @type {any} */ ({ root, config: { bin: 'wololo', verify: { steps }, autopilot: {} } });
+  const logs = /** @type {string[]} */ ([]);
+  await learnProbe(ctx, 'claude', (m) => logs.push(m));
+  assert.deepEqual(logs, [], 'no probe writer for a CLI or a canvas');
+  assert.equal(opensPages({ ...ctx, config: { ...ctx.config, verify: { steps: [{ name: 'p', app: { start: 'x', url: 'http://localhost:1/' } }] } } }), true);
 });

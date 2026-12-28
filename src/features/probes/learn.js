@@ -10,6 +10,10 @@ import { globalLearnedDir, listLearned, saveLearned } from '../learn/store.js';
 import { loggedDefects } from './command.js';
 import { PROBE_MS } from './run.js';
 import { selfTest } from './selftest.js';
+import { allSteps } from '../verify/command.js';
+
+/** Whether the gate opens a page probes run on: a url check, not a canvas. @param {import('../../core/types.js').Ctx} ctx */
+export const opensPages = (ctx) => allSteps(ctx).some((s) => s.app?.url && s.app.probes !== false && !/canvas/.test(s.app.expect ?? ''));
 
 /**
  * The probe writer: one generic defect a verifier fixed (logged with `wololo probes defect --generic`)
@@ -46,7 +50,8 @@ export function probeWriterPrompt(d, dir, known, bin) {
  */
 export async function learnProbe(ctx, agent, log) {
   const { root, config } = ctx;
-  if ((config.autopilot.learn ?? 'auto') !== 'auto') return;
+  // a probe only checks pages, so a project without one cannot show it works on the defect it came from
+  if ((config.autopilot.learn ?? 'auto') !== 'auto' || !opensPages(ctx)) return;
   const seenFile = statePath(root, 'learn.json');
   const seen = readJson(seenFile, /** @type {{ handled: string[], defects?: string[] }} */ ({ handled: [] }));
   const done = new Set(seen.defects ?? []);
