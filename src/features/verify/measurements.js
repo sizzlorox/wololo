@@ -22,7 +22,8 @@ export function measurement(raw) {
   ].filter(Boolean);
   if (wrong.length) throw new Error(`invalid measurement proposal: ${wrong.join('; ')}`);
   const inputs = new Set();
-  const examples = cases.map(c => {
+  /** @type {Example[]} */
+  const examples = /** @type {any[]} */ (cases).map(c => {
     if (!text(c?.input) || !text(c.expected)) throw new Error('invalid measurement case: input and expected must be 1-1000 characters of text');
     if (inputs.has(c.input)) throw new Error(`duplicate measurement case: ${c.input.slice(0, 80)}`);
     inputs.add(c.input);
