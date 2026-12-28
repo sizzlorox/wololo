@@ -140,8 +140,11 @@ test('expansion requires independent labels and a stable mix of working and fail
   await assert.rejects(propose(spec,['!','b']), /disagreed/);
   await assert.rejects(propose({...spec,cases:[spec.cases[0],{input:'a',expected:'A'}]},['!','A']), /passing control/);
   await assert.rejects(propose({...spec,cases:[spec.cases[1],{input:'c',expected:'C'}]},['B','C']), /passing control/);
-  assert.throws(() => measurement({...spec,id:'../overwrite'}));
-  assert.throws(() => measurement({...spec,cases:[spec.cases[0],spec.cases[0]]}));
+  assert.throws(() => measurement({...spec,id:'../overwrite'}), /id must match/);
+  assert.throws(() => measurement({...spec,cases:[spec.cases[0],spec.cases[0]]}), /duplicate measurement case: !/);
+  assert.throws(() => measurement({...spec,hypothesis:'',cases:[spec.cases[0]]}),
+    /hypothesis must be 1-1000 characters of text; cases must be an array of 2 to 8/);
+  assert.throws(() => measurement({...spec,probe:{view:'v'}}), /needs at least 3 cases.*"present" or "absent"/);
   assert.deepEqual(measurement({...spec,run:'exit 1'}), spec);
   assert.equal(saturated([{id:'rate',type:'metric',max:2}], {rate:1}),false);
   writeFileSync(join(repo,'.wololo/probe.mjs'), `

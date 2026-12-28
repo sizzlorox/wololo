@@ -15,18 +15,27 @@ const text = s => typeof s === 'string' && s.length <= 1000 && s.trim().length >
  * @param {any} raw @returns {Measurement} */
 export function measurement(raw) {
   const { id, source, finding, hypothesis, cases, probe } = raw ?? {};
-  if (!text(id) || !/^[a-z][a-z0-9_-]{0,47}$/.test(id) || ![source, finding, hypothesis].every(text)
-    || !Array.isArray(cases) || cases.length < 2 || cases.length > 8) throw new Error('invalid measurement proposal');
+  const wrong = [
+    !(text(id) && /^[a-z][a-z0-9_-]{0,47}$/.test(id)) && 'id must match ^[a-z][a-z0-9_-]{0,47}$',
+    ...Object.entries({ source, finding, hypothesis }).map(([k, v]) => !text(v) && `${k} must be 1-1000 characters of text`),
+    !(Array.isArray(cases) && cases.length >= 2 && cases.length <= 8) && 'cases must be an array of 2 to 8',
+  ].filter(Boolean);
+  if (wrong.length) throw new Error(`invalid measurement proposal: ${wrong.join('; ')}`);
   const inputs = new Set();
   const examples = cases.map(c => {
-    if (!text(c?.input) || !text(c.expected) || inputs.has(c.input)) throw new Error('invalid or duplicate measurement case');
+    if (!text(c?.input) || !text(c.expected)) throw new Error('invalid measurement case: input and expected must be 1-1000 characters of text');
+    if (inputs.has(c.input)) throw new Error(`duplicate measurement case: ${c.input.slice(0, 80)}`);
     inputs.add(c.input);
     return { input: c.input, expected: c.expected };
   });
   const spec = { id, source, finding, hypothesis, cases: examples };
   if (probe === undefined) return spec;
-  if (!text(probe?.view) || Object.keys(probe).length !== 1 || cases.length < 3
-    || !examples.every(c => ['present','absent'].includes(c.expected))) throw new Error('invalid text probe');
+  const wrongProbe = [
+    !(text(probe?.view) && Object.keys(probe).length === 1) && 'probe must be exactly {view: text}',
+    cases.length < 3 && 'a text probe needs at least 3 cases',
+    !examples.every(c => ['present','absent'].includes(c.expected)) && 'a text probe case expects "present" or "absent"',
+  ].filter(Boolean);
+  if (wrongProbe.length) throw new Error(`invalid text probe: ${wrongProbe.join('; ')}`);
   return { ...spec, probe: {view:probe.view} };
 }
 
