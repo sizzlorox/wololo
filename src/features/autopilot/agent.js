@@ -12,7 +12,7 @@ import { turnTaken } from '../verify/app/turn.js';
 import { verifying } from '../verify/running.js';
 import { entriesOf, recorder } from './transcript.js';
 import { ownWololoPath } from './own-bin.js';
-import { accountDown } from './account.js';
+import { accountDown, markAccountDown } from './account.js';
 
 export const DEFAULT_TIMEOUT_MINUTES = 45;
 export const DEFAULT_STALL_MINUTES = 20;
@@ -302,6 +302,9 @@ export async function runAgent(ctx, argv, role, log, meta = {}) {
   const lost = process.env.WOLOLO_WORKER ? reapOrphans(ctx.root) : 0;
   if (lost) log(`${role} left ${lost} orphaned process(es) running in its worktree; stopped them`);
   setStatus(ctx.root, { agent: null });
+  // every role, not just builders: a merger or planner hitting it means the same for the whole run
+  const account = r.code !== 0 ? accountProblem(`${r.stdout}\n${r.stderr}`) : undefined;
+  if (account) markAccountDown(ctx.root, account);
   const failing = serverError ? ` Likely cause: the model server keeps failing: ${serverError}. ${serverHint(serverError)}` : '';
   // back off while the API is down, so the next agents do not each sit out their time limit
   apiPause = apiDown ? Math.min(Math.max(apiPause * 2, API_PAUSE_MS), 60 * 60_000) : 0;
