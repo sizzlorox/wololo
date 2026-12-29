@@ -263,7 +263,9 @@ if (!process.argv[2].includes('You are the builder')) process.exit(0);
   await t.until(/← REPLY[\s\S]*All done here\./, 20000);
   assert.match(t.screen(), /← read .*\.env/, 'arguments beside the tool, not raw JSON');
   assert.match(t.screen(), /→ RESULT read .*chars/);
-  assert.match(t.screen(), /⚠ 1 possible secret\(s\) sent: bearer token abcdefg…/);
+  // the summary heads the run; a long prompt (a long checkout path wraps more) scrolls it off while following
+  t.type('\x1b[H');
+  await t.until(/⚠ 1 possible secret\(s\) sent: bearer token abcdefg…/, 20000);
   writeFileSync(replied, '');
   await new Promise((r) => run.on('close', r));
 
