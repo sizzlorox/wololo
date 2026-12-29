@@ -54,6 +54,18 @@ const ACCOUNT = [/can't use your Claude subscription[^\n]*/i, /credit balance is
 /** The account error in an agent's output, if any. @param {string} output */
 export const accountProblem = (output) => ACCOUNT.map((re) => re.exec(output)?.[0]).find(Boolean)?.trim();
 
+/**
+ * Claude Code's shell limits for an agent: ten minutes by default, and up to the agent's own limit, before
+ * a command is cut off or moved to the background. mechlore: a foreground gate was moved to the background
+ * at its timeout and the builder slept 240 s at a time on its output file. The stall and agent limits still
+ * stop a command that hangs.
+ * @param {number} minutes  autopilot.agentTimeoutMinutes (0: no limit)
+ */
+const shellWait = (minutes) => {
+  const most = String((minutes > 0 ? minutes : 180) * 60_000);
+  return { BASH_DEFAULT_TIMEOUT_MS: '600000', BASH_MAX_TIMEOUT_MS: most, CLAUDE_CODE_AUTO_BACKGROUND_TIMEOUT_MS: most };
+};
+
 /** Processes agents started, by pid and start time (see reaper): what a killed run left behind. */
 export const SPAWNED = 'spawned.json';
 /** API retries in a row, with no work between, before the agent is stopped: the API is down, not slow. */
@@ -289,7 +301,7 @@ export async function runAgent(ctx, argv, role, log, meta = {}) {
   const r = await run(argv, {
     cwd: at,
     // marks everything the agent runs: it may raise the verification bar, never approve a lower one
-    env: { ...ownWololoPath(ctx.root), ...ctx.config.autopilot.env, WOLOLO_AGENT: '1', TMPDIR: scratchDir(), ...(ctx.stage ? { WOLOLO_STAGE: ctx.stage } : {}), ...meta.env },
+    env: { ...ownWololoPath(ctx.root), ...shellWait(minutes), ...ctx.config.autopilot.env, WOLOLO_AGENT: '1', TMPDIR: scratchDir(), ...(ctx.stage ? { WOLOLO_STAGE: ctx.stage } : {}), ...meta.env },
     timeoutMs: minutes > 0 ? minutes * 60_000 : undefined,
     signal: abort.signal,
     // recorded in the state folder too: if this whole run is killed, the next one stops what is left

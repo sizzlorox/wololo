@@ -66,6 +66,8 @@ test('the gate is run in the foreground: not started in the background, not wait
     'nohup node bin/wololo.js gate > /tmp/g.log 2>&1 &',
     'sleep 420; cat $TMPDIR/gate.log | tail -30',
     'sleep 295 && tail -20 "$TMPDIR/gate3.log"',
+    // a foreground gate the CLI moved to the background after its timeout, then watched
+    'sleep 240; ls -la /private/tmp/claude-501/x/e4990a0f/tasks/bk4qq70bf.output',
   ];
   for (const c of blocked) assert.match(shellWaitProblem(c) ?? '', /`wololo gate` in the foreground/, c);
   assert.match(shellWaitProblem('wololo gate 2>&1 | tail -25', true) ?? '', /in the foreground/, "Claude's run_in_background");

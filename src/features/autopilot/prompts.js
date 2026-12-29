@@ -25,7 +25,7 @@ const HARNESS_LINES = (bin) => [
 ];
 
 /** mechlore: agents backgrounded the gate and slept 240-420 s before reading its log, 16% of a day's agent time. @param {string} bin */
-const gateLine = (bin) => `Run \`${bin} gate\` in the foreground with the shell's longest timeout (10 minutes): it returns when its checks do. Never start it in the background and sleep until its log looks done.`;
+const gateLine = (bin) => `Run \`${bin} gate\` in the foreground with the shell's longest timeout: it returns when its checks do. Never start it in the background and sleep until its log looks done.`;
 
 /** mechlore: agents left full-size screenshots in /tmp that nothing removed; $TMPDIR is the run's own folder, swept after it */
 const SCRATCH_LINE = 'Scratch files you make (screenshots, captures, probe scripts) go in $TMPDIR, never in /tmp or the repo: it is this run\'s own folder and is deleted after the run.';

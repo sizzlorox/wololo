@@ -129,6 +129,20 @@ test('autopilot.env reaches every agent process (a compressing proxy, a gateway)
   assert.equal(readFileSync(out, 'utf8'), 'http://127.0.0.1:8787 1');
 });
 
+test("an agent's shell waits as long as a gate takes, instead of moving it to the background", async () => {
+  // mechlore: Claude Code moved a foreground `wololo gate` to the background after its timeout, and the
+  // builder then slept 240 s at a time on its output file
+  const { runAgent } = await import('../src/features/autopilot/agent.js');
+  const root = mkdtempSync(join(tmpdir(), 'wololo-shell-wait-'));
+  const { spawnSync } = await import('node:child_process');
+  spawnSync('git', ['init', '-q'], { cwd: root });
+  const out = join(root, 'env.txt');
+  const config = defaultConfig(root);
+  config.autopilot.agentTimeoutMinutes = 180;
+  await runAgent(/** @type {any} */ ({ root, config }), [process.execPath, '-e', `const e = process.env; require('fs').writeFileSync(${JSON.stringify(out)}, [e.BASH_DEFAULT_TIMEOUT_MS, e.BASH_MAX_TIMEOUT_MS, e.CLAUDE_CODE_AUTO_BACKGROUND_TIMEOUT_MS].join(' '))`], 'builder', () => {});
+  assert.equal(readFileSync(out, 'utf8'), '600000 10800000 10800000', 'ten minutes by default; up to the agent limit, never moved to the background before it');
+});
+
 test('a lean agent reads a private copy of the code graph, indexed for it first, and the copy is gone after it', async () => {
   const { runAgent } = await import('../src/features/autopilot/agent.js');
   const { readRuns } = await import('../src/features/autopilot/usage.js');
