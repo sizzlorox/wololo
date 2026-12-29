@@ -71,7 +71,7 @@ test('the gate is run in the foreground: not started in the background, not wait
   ];
   for (const c of blocked) assert.match(shellWaitProblem(c) ?? '', /`wololo gate` in the foreground/, c);
   assert.match(shellWaitProblem('wololo gate 2>&1 | tail -25', true) ?? '', /in the foreground/, "Claude's run_in_background");
-  for (const c of ['wololo gate 2>&1 | tail -25', 'timeout 590 wololo gate', 'sleep 5; curl -sf localhost:5173', 'cat $TMPDIR/gate.log | tail -30']) {
+  for (const c of ['wololo gate 2>&1 | tail -25', 'timeout 590 wololo gate', 'sleep 5; curl -sf localhost:5173', 'cat $TMPDIR/gate.log | tail -30', 'sleep 30; git log --oneline | grep -v skill']) {
     assert.equal(shellWaitProblem(c), undefined, c);
   }
 });

@@ -27,7 +27,7 @@ export function shellWaitProblem(command, background = false) {
   const detached = background || /(?:^|[^&])&\s*(?:$|\n|;)|\bnohup\b|\bstart\s+\/b\b|Start-Process/i.test(command);
   // (or a foreground gate the CLI moved to the background after its timeout, then watched through its output file)
   const sleepThenRead = /\bsleep\s+(?:[3-9]\d|\d{3,})\b[\s\S]*?(?:;|&&)[\s\S]*\b(?:cat|tail|grep|head|ls|wc|stat)\b/.test(command);
-  if ((gate && detached) || (sleepThenRead && /\blog\b|\.log\b|\.output\b|\/tasks\//.test(command)))
+  if ((gate && detached) || (sleepThenRead && /\.log\b|\.output\b|\/tasks\//.test(command)))
     return 'Run `wololo gate` in the foreground and give the shell call its longest timeout: it returns when its checks do. Started in the background and waited on with sleep, a gate that finishes early still waits out the sleep, and one that hangs never says why.';
   // the poll needs a test run in the background first: stop that, whatever the loop looks like later
   const tests = /\b(?:vitest|jest|mocha|pytest|cargo\s+test|go\s+test|npm\s+(?:run\s+)?test|npx\s+playwright)\b/.test(command);
