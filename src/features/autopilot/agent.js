@@ -12,6 +12,7 @@ import { turnTaken } from '../verify/app/turn.js';
 import { verifying } from '../verify/running.js';
 import { entriesOf, recorder } from './transcript.js';
 import { ownWololoPath } from './own-bin.js';
+import { accountDown } from './account.js';
 
 export const DEFAULT_TIMEOUT_MINUTES = 45;
 export const DEFAULT_STALL_MINUTES = 20;
@@ -103,6 +104,9 @@ async function underBudget(ctx, role, log) {
  * @returns {Promise<import('../../core/exec.js').ExecResult & { unfinished?: string, raw: string, cutoff?: number, waitingOn?: string }>}  `unfinished` says why the agent did not end on its own; `raw` is stdout before streamed JSON became the answer; `cutoff` is the most output tokens a cut-off reply had
  */
 export async function runAgent(ctx, argv, role, log, meta = {}) {
+  // the error is the CLI's own words, so callers read it as they would from the CLI
+  const down = accountDown(ctx.root);
+  if (down) return { code: 1, stdout: '', stderr: down, ms: 0, timedOut: false, raw: '', unfinished: `exited 1` };
   await underBudget(ctx, role, log);
   if (apiPause) {
     log(`${role} waits ${Math.round(apiPause / 60_000) || '<1'}m: the model API was not answering`);

@@ -18,6 +18,7 @@ import { commands as boardCommands } from '../board/command.js';
 import { post } from '../board/inbox.js';
 import { readTask, readTasks, unlock } from '../board/store.js';
 import { runAgent } from './agent.js';
+import { accountDown } from './account.js';
 import { agentArgv } from './argv.js';
 import { clip, failureBudget } from './budget.js';
 import { gateFailures, log, runLoop } from './loop.js';
@@ -340,6 +341,10 @@ export async function runParallel(ctx, group, opts) {
       await runLoop(wctx, { agent: opts.agent, focuses: [], max: opts.max, judgeGoal: [t.title, t.body].filter(Boolean).join('\n\n') });
     }
     recordEvent(root, { type: 'merge', ok: false, task: id });
+    if (accountDown(root)) {
+      log(`${t.title} not merged: the agents' account cannot be used; it stays on ${branch} and merges when the group resumes`);
+      return false;
+    }
     await board['task block'].run({ id, on: 'human', reason: `autopilot: could not merge into ${main}${last ? `: ${last}` : ''}. Tried ${MERGE_ATTEMPTS + 1} times, a merger agent in between. The work is kept on ${branch} (worktree ${dir}): merge it by hand, or press r to build the step again` }, ctx);
     log(`could not merge ${t.title}; blocked on a human`);
     return false;
@@ -351,6 +356,11 @@ export async function runParallel(ctx, group, opts) {
   if (seam) log(`${seam.touches?.[0]} is changed by most remaining steps, so they would run one at a time; added "${seam.title}" first`);
   for (let pass = 0; ; pass++) {
     scaffoldIfUnverifiable(ctx, group, all(), pass === 0);
+    const account = broken ? '' : accountDown(root);
+    if (account) {
+      broken = `the agents' account cannot be used (${account}). No more steps start; fix the account, release the step it stopped, then resume the group`;
+      log(`stopping: ${broken}`);
+    }
     if (!broken) for (const t of pickReady(all(), { running: [...running.keys()], unmerged, workers })) start(t);
     publish();
     if (unmerged.length) {
