@@ -63,14 +63,22 @@ test('a one-worker step in the main checkout runs only its blast radius, from th
     { name: 'docs', run: FAIL, paths: ['docs/**'] },
   ];
   const ctx = withSteps(p.ctx(), steps);
-  markStepBase(p.root, began);
+  // the mark is the run's, read by its agents' gates (other processes); the parent is this test's parent here
+  const run = process.ppid;
+  markStepBase(p.root, began, run);
   const r = await runVerify(ctx, { stage: 'merge', record: false });
   assert.deepEqual(r.skipped.map((s) => s.name), ['ui'], 'nothing under src/ changed since the step began');
   assert.deepEqual((await runVerify(ctx, { stage: 'pr', record: false })).skipped, [], 'the PR gate still runs everything');
+  markStepBase(p.root, began);
+  assert.deepEqual((await runVerify(ctx, { stage: 'merge', record: false })).skipped, [], "the run's own gate, the one that lands the step, runs in full");
   clearStepBase(p.root);
   assert.deepEqual((await runVerify(ctx, { stage: 'merge', record: false })).skipped, [], 'no step running: in full');
   markStepBase(p.root, began, 2 ** 22 + 999);
   assert.deepEqual((await runVerify(ctx, { stage: 'merge', record: false })).skipped, [], 'a step whose run is gone (a crash left the mark) narrows nothing');
+  for (const bad of ['HEAD', 'deadbeef'.repeat(5), `${began}; rm -rf /`]) {
+    markStepBase(p.root, bad, run);
+    assert.deepEqual((await runVerify(ctx, { stage: 'merge', record: false })).skipped, [], `a base that is not a commit behind HEAD (${bad.slice(0, 12)}) narrows nothing`);
+  }
   rmSync(p.root, { recursive: true, force: true });
 });
 

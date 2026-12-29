@@ -2,8 +2,8 @@ import { rmSync } from 'node:fs';
 import { matchesGlob } from 'node:path';
 import { alive } from '../watch/view.js';
 import { readJson, writeJson } from '../../core/files.js';
-import { gitOut, workingTree } from '../../core/git.js';
-import { parseBase } from '../../core/repos.js';
+import { git, workingTree } from '../../core/git.js';
+import { parseBase, repoDir } from '../../core/repos.js';
 import { statePath } from '../../core/state.js';
 import { shortHash } from '../../core/text.js';
 import { forkPoint, trialBase } from '../guard/lock.js';
@@ -25,8 +25,9 @@ const stepFile = (root) => statePath(root, 'step-base.json');
 
 /**
  * A one-worker step builds in the main checkout, where there is no fork point: it records where it
- * began so its gates (its agents' too) run only its blast radius. Keyed by the run's pid, so a mark a
- * crash left behind narrows nothing.
+ * began so its agents' gates run only its blast radius. The run's own gate, the one that lands the
+ * step, still runs in full: agents can write this file, and the step may begin on work no gate passed.
+ * Keyed by the run's pid, so a mark a crash left behind narrows nothing.
  * @param {string} root @param {string} base  heads() format @param {number} [pid]
  */
 export const markStepBase = (root, base, pid = process.pid) => writeJson(stepFile(root), { base, pid });
@@ -38,7 +39,12 @@ export const clearStepBase = (root) => rmSync(stepFile(root), { force: true });
 function stepBase(root) {
   /** @type {{ base?: string, pid?: number }} */
   const mark = readJson(stepFile(root), {});
-  return mark.base && mark.pid && alive(mark.pid) ? mark.base : undefined;
+  if (typeof mark.base !== 'string' || !mark.pid || mark.pid === process.pid || !alive(mark.pid)) return undefined;
+  /** @type {[string, string][]} */
+  const shas = Object.entries(parseBase(mark.base));
+  /** @param {[string, string]} entry */
+  const behind = ([repo, sha]) => /^[0-9a-f]{40,64}$/.test(sha) && git(repoDir(root, repo), ['merge-base', '--is-ancestor', sha, 'HEAD']).status === 0;
+  return shas.length && shas.every(behind) ? mark.base : undefined;
 }
 
 /**
@@ -46,15 +52,17 @@ function stepBase(root) {
  * @param {string} cwd @param {string} base
  */
 export function changedFiles(cwd, base) {
-  const lines = (/** @type {string[]} */ args) => gitOut(cwd, args).split('\n').filter(Boolean);
-  return [...new Set([...lines(['diff', '--name-only', base]), ...lines(['ls-files', '--others', '--exclude-standard'])])];
+  const runs = [git(cwd, ['diff', '--name-only', base]), git(cwd, ['ls-files', '--others', '--exclude-standard'])];
+  // a diff git could not take (a base that is not a commit here) is unknown, never "nothing changed"
+  if (runs.some((r) => r.status !== 0)) return undefined;
+  return [...new Set(runs.flatMap((r) => (r.stdout ?? '').split('\n').filter(Boolean)))];
 }
 
 /**
  * The step's blast radius misses this change: it lists paths (globs) and no changed file matches one.
- * @param {string[] | undefined} paths @param {string[]} files
+ * @param {string[] | undefined} paths @param {string[] | undefined} files  undefined: not known, so the step runs
  */
-export const outsideRadius = (paths, files) => !!paths?.length && !files.some((f) => paths.some((p) => matchesGlob(f, p)));
+export const outsideRadius = (paths, files) => !!paths?.length && !!files && !files.some((f) => paths.some((p) => matchesGlob(f, p)));
 
 /** Steps that passed, keyed by passKey(). @param {string} root */
 const passFile = (root) => statePath(root, 'verify-passed.json');
