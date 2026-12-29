@@ -1,7 +1,18 @@
 // Keeps a run's core cap on everything under it, from a process of its own: the run blocks on
 // synchronous checks, and a timer in it could not fire while a Playwright GPU process used 10 cores.
 // node keeper.js <pid> <cpus> <ms> [dir...]  — exits when <pid> is gone.
+// node keeper.js --launch …  starts the keeper and exits at once, printing its pid: the keeper then has no
+// living parent, so stopping the run with taskkill /T (which walks parent links) cannot take it down too.
+import { fileURLToPath } from 'node:url';
+import { spawn } from './proc.js';
 import { enforce, sweep } from './throttle.js';
+
+if (process.argv[2] === '--launch') {
+  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), ...process.argv.slice(3)], { stdio: 'ignore', detached: true, windowsHide: true });
+  child.unref();
+  process.stdout.write(String(child.pid));
+  process.exit(0);
+}
 
 const [pid, cpus, ms, ...dirs] = process.argv.slice(2);
 /** every process seen as the run's: pid -> start time. When the run is gone, what is still alive is killed. */

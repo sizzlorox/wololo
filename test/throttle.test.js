@@ -170,7 +170,7 @@ test('the cap keeper runs on its own (the run blocks on checks) and stops when t
   const run = spawn(process.execPath, ['-e', "require('child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'});setInterval(()=>{},1000)"], { stdio: 'ignore' });
   await new Promise((r) => setTimeout(r, 1500));
   const child = Number(ps(`(Get-CimInstance Win32_Process -Filter "ParentProcessId=${run.pid}").ProcessId`));
-  /** @type {import('node:child_process').ChildProcess | undefined} */
+  /** @type {number | undefined} */
   let keeper;
   const { mkdtempSync, rmSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
@@ -189,15 +189,47 @@ test('the cap keeper runs on its own (the run blocks on checks) and stops when t
     for (const end = Date.now() + 60_000; mask() !== 0x3 && Date.now() < end; ) spawnSync(process.execPath, ['-e', 'setTimeout(()=>{},1000)']);
     assert.equal(mask(), 0x3, 'capped again');
     spawnSync('taskkill', ['/PID', String(run.pid), '/T', '/F']);
-    const k = keeper;
+    assert.ok(keeper, 'the keeper started');
+    const k = /** @type {number} */ (keeper);
+    const up = () => { try { process.kill(k, 0); return true; } catch { return false; } };
     // the keeper may be mid-listing when the run dies, then lists once more to sweep before it exits
-    const gone = await new Promise((r) => { k.once('exit', () => r(true)); setTimeout(() => r(false), 60_000); });
-    assert.ok(gone, 'the keeper exits once the run is gone');
+    for (const end = Date.now() + 60_000; up() && Date.now() < end; ) await new Promise((r) => setTimeout(r, 250));
+    assert.equal(up(), false, 'the keeper exits once the run is gone');
   } finally {
     process.chdir(here);
-    keeper?.kill();
+    if (keeper) try { process.kill(keeper); } catch { /* gone */ }
     spawnSync('taskkill', ['/PID', String(run.pid), '/T', '/F']);
   }
+});
+
+test("stopping a run with taskkill /T still sweeps what its agents left: the keeper is not in the run's tree", { skip: process.platform !== 'win32', timeout: 180_000 }, async () => {
+  // v-sim-v2 runs 53 and 54: a verifier's background gate outlived its shell (its parent chain broke),
+  // so taskkill /T on the run missed it, and killed the keeper too, so nothing swept it
+  const { mkdtempSync, readFileSync, existsSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'wololo-sweep-'));
+  const pidFile = join(dir, 'left.pid');
+  const throttle = new URL('../src/core/throttle.js', import.meta.url).href;
+  // the run: starts its keeper, then an agent shell that starts a long job and exits, orphaning it
+  const runScript = `
+    import { startKeeper } from ${JSON.stringify(throttle)};
+    import { spawn } from 'node:child_process';
+    startKeeper(process.pid, undefined, [], 1000);
+    spawn(process.execPath, ['-e', ${JSON.stringify(`const c = require('child_process').spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { stdio: 'ignore', detached: true }); require('fs').writeFileSync(${JSON.stringify(pidFile)}, String(c.pid)); setTimeout(() => process.exit(0), 5000);`)}], { stdio: 'ignore' });
+    setInterval(() => {}, 1000);
+  `;
+  const run = spawn(process.execPath, ['--input-type=module', '-e', runScript], { stdio: 'ignore' });
+  for (let i = 0; i < 100 && !existsSync(pidFile); i++) await new Promise((r) => setTimeout(r, 100));
+  const left = Number(readFileSync(pidFile, 'utf8'));
+  await new Promise((r) => setTimeout(r, 7000)); // the shell has exited; the keeper has seen the job
+  const alive = () => { try { process.kill(left, 0); return true; } catch { return false; } };
+  assert.ok(alive(), 'the orphaned job is running');
+  spawnSync('taskkill', ['/PID', String(run.pid), '/T', '/F']);
+  for (const end = Date.now() + 60_000; alive() && Date.now() < end; ) await new Promise((r) => setTimeout(r, 500));
+  const survived = alive();
+  if (survived) process.kill(left);
+  assert.equal(survived, false, 'the keeper swept the orphan after the run was killed');
 });
 
 test('a throttled process runs below normal, and what it starts after inherits that', { timeout: 120_000 }, async () => {

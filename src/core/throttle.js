@@ -1,7 +1,7 @@
 import { availableParallelism, constants, setPriority } from 'node:os';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawn, spawnSync } from './proc.js';
+import { spawnSync } from './proc.js';
 import { leftovers, memoryKills, runTree } from './run-tree.js';
 
 /**
@@ -120,6 +120,7 @@ export function parseSnapshot(text) {
 /**
  * Start the cap keeper (keeper.js) for the run `pid`: it re-applies the cap every `ms` from its own
  * process and exits when the run is gone. Windows only (elsewhere children keep the inherited set).
+ * Returns the keeper's pid: it runs outside the run's process tree.
  * @param {number} pid @param {number | undefined} cpus @param {string[]} dirs @param {number} [ms]
  * @param {{ maxMB?: number, minFreeMB?: number, log?: string }} [limit]  memory ceilings (see enforce)
  */
@@ -129,9 +130,8 @@ export function startKeeper(pid, cpus, dirs, ms = 10_000, limit = {}) {
   // not in the run's folder: it outlives the run by up to `ms`, and a folder a process sits in cannot be
   // deleted on Windows (a bench run's temp folder failed with EPERM); a deleted one breaks its spawns
   const env = { ...process.env, ...(limit.maxMB ? { WOLOLO_KEEPER_MAX_MB: String(limit.maxMB) } : {}), ...(limit.minFreeMB ? { WOLOLO_KEEPER_MIN_FREE_MB: String(limit.minFreeMB) } : {}), ...(limit.log ? { WOLOLO_KEEPER_LOG: limit.log } : {}) };
-  const child = spawn(process.execPath, [file, String(pid), String(n ?? ''), String(ms), ...dirs], { stdio: 'ignore', detached: true, cwd: dirname(file), env });
-  child.unref();
-  return child;
+  const r = spawnSync(process.execPath, [file, '--launch', String(pid), String(n ?? ''), String(ms), ...dirs], { encoding: 'utf8', windowsHide: true, cwd: dirname(file), env });
+  return Number(r.stdout?.trim()) || undefined;
 }
 
 /**
