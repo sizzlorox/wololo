@@ -63,14 +63,27 @@ test('a one-worker step in the main checkout runs only its blast radius, from th
     { name: 'docs', run: FAIL, paths: ['docs/**'] },
   ];
   const ctx = withSteps(p.ctx(), steps);
-  // the mark is the run's, read by its agents' gates (other processes); the parent is this test's parent here
+  // the mark is the run's, read only by its agents' gates (WOLOLO_AGENT); the parent is this test's parent here
   const run = process.ppid;
   markStepBase(p.root, began, run);
+  const was = process.env.WOLOLO_AGENT;
+  process.env.WOLOLO_AGENT = '1';
   const r = await runVerify(ctx, { stage: 'merge', record: false });
   assert.deepEqual(r.skipped.map((s) => s.name), ['ui'], 'nothing under src/ changed since the step began');
   assert.deepEqual((await runVerify(ctx, { stage: 'pr', record: false })).skipped, [], 'the PR gate still runs everything');
-  markStepBase(p.root, began);
-  assert.deepEqual((await runVerify(ctx, { stage: 'merge', record: false })).skipped, [], "the run's own gate, the one that lands the step, runs in full");
+  delete process.env.WOLOLO_AGENT;
+  assert.deepEqual((await runVerify(ctx, { stage: 'merge', record: false })).skipped, [], "the run's own gate, the one that lands the step, runs in full whatever pid the file names");
+  process.env.WOLOLO_AGENT = '1';
+  mkdirSync(join(p.root, 'src'), { recursive: true });
+  writeFileSync(join(p.root, 'src', 'moved.js'), 'export const x = 1;\n'.repeat(20));
+  g(['add', '-A']);
+  g(['commit', '-qm', 'add src file']);
+  const moved = g(['rev-parse', 'HEAD']);
+  g(['mv', 'src/moved.js', 'docs/moved.js']);
+  g(['commit', '-qm', 'move it out of src']);
+  markStepBase(p.root, moved, run);
+  assert.ok(!(await runVerify(ctx, { stage: 'merge', record: false })).skipped.some((s) => s.name === 'ui'), 'a file moved out of src/ still runs the src/ check');
+  markStepBase(p.root, began, run);
   clearStepBase(p.root);
   assert.deepEqual((await runVerify(ctx, { stage: 'merge', record: false })).skipped, [], 'no step running: in full');
   markStepBase(p.root, began, 2 ** 22 + 999);
@@ -79,6 +92,8 @@ test('a one-worker step in the main checkout runs only its blast radius, from th
     markStepBase(p.root, bad, run);
     assert.deepEqual((await runVerify(ctx, { stage: 'merge', record: false })).skipped, [], `a base that is not a commit behind HEAD (${bad.slice(0, 12)}) narrows nothing`);
   }
+  if (was === undefined) delete process.env.WOLOLO_AGENT;
+  else process.env.WOLOLO_AGENT = was;
   rmSync(p.root, { recursive: true, force: true });
 });
 

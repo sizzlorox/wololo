@@ -39,7 +39,9 @@ export const clearStepBase = (root) => rmSync(stepFile(root), { force: true });
 function stepBase(root) {
   /** @type {{ base?: string, pid?: number }} */
   const mark = readJson(stepFile(root), {});
-  if (typeof mark.base !== 'string' || !mark.pid || mark.pid === process.pid || !alive(mark.pid)) return undefined;
+  // only an agent's gate narrows (WOLOLO_AGENT, which autopilot sets for its agents and never has itself):
+  // the file can be written by anyone, so nothing in it may decide that the landing gate narrows
+  if (!process.env.WOLOLO_AGENT || typeof mark.base !== 'string' || !mark.pid || !alive(mark.pid)) return undefined;
   /** @type {[string, string][]} */
   const shas = Object.entries(parseBase(mark.base));
   /** @param {[string, string]} entry */
@@ -52,10 +54,11 @@ function stepBase(root) {
  * @param {string} cwd @param {string} base
  */
 export function changedFiles(cwd, base) {
-  const runs = [git(cwd, ['diff', '--name-only', base]), git(cwd, ['ls-files', '--others', '--exclude-standard'])];
+  // no renames: a move out of a step's paths is a delete there, not only an add elsewhere; -z: paths unquoted
+  const runs = [git(cwd, ['diff', '--name-only', '--no-renames', '-z', base, '--']), git(cwd, ['ls-files', '--others', '--exclude-standard', '-z'])];
   // a diff git could not take (a base that is not a commit here) is unknown, never "nothing changed"
   if (runs.some((r) => r.status !== 0)) return undefined;
-  return [...new Set(runs.flatMap((r) => (r.stdout ?? '').split('\n').filter(Boolean)))];
+  return [...new Set(runs.flatMap((r) => (r.stdout ?? '').split('\0').filter(Boolean)))];
 }
 
 /**
