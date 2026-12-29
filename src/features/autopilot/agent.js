@@ -46,6 +46,12 @@ export function serverHint(error) {
 /** How to raise the output cap itself. */
 export const OUTPUT_CAP_FIX = 'raise the output limit: omp sends the model\'s maxTokens (~/.omp/agent/models.yml, e.g. modelOverrides maxTokens: 16384), and the server has its own (llama.cpp -n / n_predict, LM Studio max tokens).';
 export const OUTPUT_CAP_HINT = `Lower the thinking level (autopilot.thinking: "minimal" or "off"; small windows default to "low") and make sure the model honours it (omp models.yml thinkingFormat, e.g. qwen-chat-template), or ${OUTPUT_CAP_FIX}`;
+/** What agent CLIs print when the account itself cannot be used (billing, login, key): the same for every agent until a person fixes it. */
+const ACCOUNT = [/can't use your Claude subscription[^\n]*/i, /credit balance is too low[^\n]*/i, /invalid api key[^\n]*/i, /please run \/login[^\n]*/i, /oauth token has expired[^\n]*/i];
+
+/** The account error in an agent's output, if any. @param {string} output */
+export const accountProblem = (output) => ACCOUNT.map((re) => re.exec(output)?.[0]).find(Boolean)?.trim();
+
 /** Processes agents started, by pid and start time (see reaper): what a killed run left behind. */
 export const SPAWNED = 'spawned.json';
 /** API retries in a row, with no work between, before the agent is stopped: the API is down, not slow. */

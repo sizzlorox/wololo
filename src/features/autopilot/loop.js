@@ -14,7 +14,7 @@ import { coresRule } from '../../core/throttle.js';
 import { count, noteEverywhere, setStatus } from './status.js';
 import { answers, builderPrompt, fixerPrompt, verifierPrompt } from './prompts.js';
 import { configProblem, refreshConfig } from './adopt.js';
-import { CONTEXT_LOOP, OUTPUT_CAP, OUTPUT_CAP_FIX, runAgent } from './agent.js';
+import { accountProblem, CONTEXT_LOOP, OUTPUT_CAP, OUTPUT_CAP_FIX, runAgent } from './agent.js';
 import { agentArgv } from './argv.js';
 import { learnedFor } from '../learn/store.js';
 import { climbRounds, hillClimb, judgedGate } from './climb.js';
@@ -169,6 +169,9 @@ export async function runLoop(ctx, opts) {
     const overflow = overflowHint(output, config.autopilot);
     log(`${argv[0]} exited ${r.code}\n${output}${overflow ? `\n${overflow}` : ''}`);
     // A non-interactive CLI can return success even when every tool call was denied.
+    // an account the CLI cannot use fails every agent alike: a person fixes it, retries and splits only add steps
+    const account = r.code !== 0 ? accountProblem(output) : undefined;
+    if (account) return { ...r, unfinished: undefined, blocked: `the agent CLI cannot use its account: ${account}` };
     const blocked = r.stdout.match(/^WOLOLO_BLOCKED:[ \t]*(.*)$/m)?.[1] ||
       (r.stderr.includes('helper_unknown_error: setup refresh had errors') &&
        /blocked|unable|could not|cannot|no changes made/i.test(r.stdout) ? 'sandbox setup failed' : undefined);
