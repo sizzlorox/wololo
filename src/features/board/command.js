@@ -121,6 +121,11 @@ export const commands = [
     args: [{ name: 'id', description: 'Task id', required: true }],
     options: { note: { type: 'string', description: 'Outcome / link to commit or PR' } },
     async run(input, ctx) {
+      // a step autopilot holds lands through its gate, verifiers and tool check: closing it from its own
+      // agent skips them, and a restarted run passes the step by with its verifier's work left behind
+      if (process.env.WOLOLO_AGENT && readTask(ctx.root, input.id)?.agent?.startsWith('autopilot:')) {
+        return { ok: false, summary: `${input.id} is autopilot's step: autopilot closes it once the gate and its verifiers pass. Finish your work, commit it and exit.`, exitCode: 1 };
+      }
       unlock(ctx.root, input.id);
       const r = update(ctx, input.id, (t) => {
         t.status = 'done';

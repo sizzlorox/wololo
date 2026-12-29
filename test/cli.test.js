@@ -13,10 +13,11 @@ let home;
 
 /**
  * @param {string[]} args
- * @param {{ input?: string }} [opts]
+ * @param {{ input?: string, env?: Record<string, string> }} [opts]
  */
 function wololo(args, opts = {}) {
-  const r = spawnSync(process.execPath, [BIN, ...args], { cwd: repo, input: opts.input ?? '', encoding: 'utf8', env: { ...process.env, WOLOLO_HOME: home, WOLOLO_TRANSCRIPTS: join(home, 'none') } });
+  const { WOLOLO_AGENT, ...env } = process.env;
+  const r = spawnSync(process.execPath, [BIN, ...args], { cwd: repo, input: opts.input ?? '', encoding: 'utf8', env: { ...env, WOLOLO_HOME: home, WOLOLO_TRANSCRIPTS: join(home, 'none'), ...opts.env } });
   return { code: r.status, out: r.stdout, err: r.stderr, json: () => JSON.parse(r.stdout) };
 }
 
@@ -134,6 +135,17 @@ test('queue clusters repeated findings and the board refuses double claims', () 
   assert.notEqual(wololo(['task', 'add', 'Fix the login flow', '--group', 'auth']).code, 0, 'near-duplicate refused');
   assert.equal(wololo(['task', 'claim', id, '--agent', 'a']).code, 0);
   assert.notEqual(wololo(['task', 'claim', id, '--agent', 'b']).code, 0);
+
+  // a step autopilot holds lands through autopilot (gate, verifiers, tool check), not its own agent
+  const step = wololo(['task', 'add', 'Add the jump clip', '--group', 'mech', '--json']).json().data;
+  const stepId = step.id ?? step.task?.id;
+  assert.equal(wololo(['task', 'claim', stepId, '--agent', 'autopilot:claude']).code, 0);
+  const agentDone = wololo(['task', 'done', stepId], { env: { WOLOLO_AGENT: '1' } });
+  assert.notEqual(agentDone.code, 0, "autopilot's agent cannot close the step it is building");
+  assert.match(agentDone.out + agentDone.err, /autopilot/);
+  assert.notEqual(wololo(['task', 'claim', stepId, '--agent', 'b']).code, 0, 'the refused close leaves autopilot holding it');
+  assert.equal(wololo(['task', 'done', id], { env: { WOLOLO_AGENT: '1' } }).code, 0, 'a task autopilot does not hold closes as before');
+  assert.equal(wololo(['task', 'done', stepId]).code, 0, 'a person (or autopilot itself) still can');
 });
 
 test('gate passes on a clean repo, review samples commits, autopilot dry-runs', () => {
