@@ -205,29 +205,41 @@ test('the cap keeper runs on its own (the run blocks on checks) and stops when t
 test("stopping a run with taskkill /T still sweeps what its agents left: the keeper is not in the run's tree", { skip: process.platform !== 'win32', timeout: 180_000 }, async () => {
   // v-sim-v2 runs 53 and 54: a verifier's background gate outlived its shell (its parent chain broke),
   // so taskkill /T on the run missed it, and killed the keeper too, so nothing swept it
-  const { mkdtempSync, readFileSync, existsSync } = await import('node:fs');
+  const { mkdtempSync, readFileSync, existsSync, writeFileSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
   const dir = mkdtempSync(join(tmpdir(), 'wololo-sweep-'));
-  const pidFile = join(dir, 'left.pid');
+  const pidFile = join(dir, 'pids');
+  const go = join(dir, 'go');
   const throttle = new URL('../src/core/throttle.js', import.meta.url).href;
-  // the run: starts its keeper, then an agent shell that starts a long job and exits, orphaning it
+  const ps = (/** @type {string} */ cmd) => spawnSync('powershell', ['-NoProfile', '-Command', cmd], { encoding: 'utf8' }).stdout.trim();
+  // the run: starts its keeper (capped to one core, so what it has seen shows), then an agent shell that
+  // starts a long job and exits when told, orphaning it
+  const shell = `const c = require('child_process').spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { stdio: 'ignore', detached: true });
+require('fs').writeFileSync(${JSON.stringify(pidFile)}, process.pid + ' ' + c.pid);
+setInterval(() => require('fs').existsSync(${JSON.stringify(go)}) && process.exit(0), 100);`;
   const runScript = `
     import { startKeeper } from ${JSON.stringify(throttle)};
     import { spawn } from 'node:child_process';
-    startKeeper(process.pid, undefined, [], 1000);
-    spawn(process.execPath, ['-e', ${JSON.stringify(`const c = require('child_process').spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { stdio: 'ignore', detached: true }); require('fs').writeFileSync(${JSON.stringify(pidFile)}, String(c.pid)); setTimeout(() => process.exit(0), 5000);`)}], { stdio: 'ignore' });
+    startKeeper(process.pid, 1, [], 1000);
+    spawn(process.execPath, ['-e', ${JSON.stringify(shell)}], { stdio: 'ignore' });
     setInterval(() => {}, 1000);
   `;
   const run = spawn(process.execPath, ['--input-type=module', '-e', runScript], { stdio: 'ignore' });
-  for (let i = 0; i < 100 && !existsSync(pidFile); i++) await new Promise((r) => setTimeout(r, 100));
-  const left = Number(readFileSync(pidFile, 'utf8'));
-  await new Promise((r) => setTimeout(r, 7000)); // the shell has exited; the keeper has seen the job
-  const alive = () => { try { process.kill(left, 0); return true; } catch { return false; } };
-  assert.ok(alive(), 'the orphaned job is running');
+  const until = async (/** @type {() => boolean} */ ok, /** @type {string} */ what) => {
+    for (const end = Date.now() + 60_000; !ok() && Date.now() < end; ) await new Promise((r) => setTimeout(r, 250));
+    assert.ok(ok(), what);
+  };
+  await until(() => existsSync(pidFile), 'the agent shell started its job');
+  const [shellPid, left] = readFileSync(pidFile, 'utf8').split(' ').map(Number);
+  const alive = (/** @type {number} */ p) => { try { process.kill(p, 0); return true; } catch { return false; } };
+  await until(() => Number(ps(`(Get-Process -Id ${left}).ProcessorAffinity.ToInt64()`)) === 1, 'the keeper has seen the job (it capped it)');
+  writeFileSync(go, '');
+  await until(() => !alive(shellPid), 'the agent shell exited, orphaning the job');
+  assert.ok(alive(left), 'the orphaned job is running');
   spawnSync('taskkill', ['/PID', String(run.pid), '/T', '/F']);
-  for (const end = Date.now() + 60_000; alive() && Date.now() < end; ) await new Promise((r) => setTimeout(r, 500));
-  const survived = alive();
+  for (const end = Date.now() + 60_000; alive(left) && Date.now() < end; ) await new Promise((r) => setTimeout(r, 500));
+  const survived = alive(left);
   if (survived) process.kill(left);
   assert.equal(survived, false, 'the keeper swept the orphan after the run was killed');
 });
