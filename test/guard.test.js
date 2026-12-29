@@ -333,6 +333,15 @@ test('tools: unquoted MCP names lose trailing periods before deduplication', asy
   assert.deepEqual(stepTools({ title: 'Use MCP server Design.V2.' }, ['design.v2']), ['design.v2']);
 });
 
+test('tools: an MCP client, or another or each MCP server, is prose about clients and servers, not a server the step needs', async () => {
+  // mechlore: "written when another MCP client disconnects mid-run" stopped a step for "the another MCP server"
+  const { mcpMentions } = await import('../src/features/guard/tools.js');
+  assert.deepEqual(mcpMentions("fail on 'socket_send_failure' written when another MCP client disconnects mid-run"), []);
+  assert.deepEqual(mcpMentions('a second MCP client lists unreal-mcp tools during the run'), []);
+  assert.deepEqual(mcpMentions('each MCP server, every MCP tool, some MCP servers, other MCP calls'), []);
+  assert.deepEqual(mcpMentions('the unreal-mcp MCP server, while another MCP client connects'), ['unreal-mcp'], 'a real name next to it still counts');
+});
+
 test('tools: backticks distinguish MCP server names from prose', async () => {
   const { mcpMentions } = await import('../src/features/guard/tools.js');
   assert.deepEqual(mcpMentions('Use the `local` MCP for workspace search'), ['local']);

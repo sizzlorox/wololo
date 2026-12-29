@@ -11,7 +11,7 @@ import { agentMcpServers, whereToAdd } from '../../core/mcp-servers.js';
  */
 
 /** Words that sit next to "MCP" / "MCP server" in prose but are not a server's name. */
-const NOT_NAMES = new Set(['the', 'a', 'an', 'this', 'that', 'your', 'our', 'its', 'any', 'via', 'with', 'use', 'using', 'own', 'same', 'remote', 'local', 'http', 'stdio', 'wololo', 'is', 'are', 'was', 'be', 'to', 'for', 'and', 'or', 'of', 'in', 'on', 'it', 'if', 'as', 'by', 'from', 'config', 'configured', 'tools', 'tool', 'servers', 'server', 'calls', 'call']);
+const NOT_NAMES = new Set(['the', 'a', 'an', 'this', 'that', 'your', 'our', 'its', 'any', 'via', 'with', 'use', 'using', 'own', 'same', 'remote', 'local', 'http', 'stdio', 'wololo', 'is', 'are', 'was', 'be', 'to', 'for', 'and', 'or', 'of', 'in', 'on', 'it', 'if', 'as', 'by', 'from', 'config', 'configured', 'tools', 'tool', 'servers', 'server', 'calls', 'call', 'another', 'other', 'each', 'every', 'some', 'all', 'both', 'no', 'one', 'second', 'new', 'which', 'what']);
 
 const norm = (/** @type {string} */ s) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 
@@ -32,6 +32,8 @@ export function mcpMentions(text) {
     // Filter the original token first so an explicit "MCP server Local." stays required.
     const quoted = m[1] !== undefined;
     if (!quoted && NOT_NAMES.has(name)) continue;
+    // "<x> MCP client" is about a client of a server (mechlore: "when another MCP client disconnects"), not one to need
+    if (!quoted && /^\s+clients?\b/i.test(text.slice(m.index + m[0].length))) continue;
     found.add(quoted ? name : name.replace(/\.+$/, ''));
   }
   return [...found];
