@@ -75,6 +75,9 @@ test('a one-worker step in the main checkout runs only its blast radius, from th
   assert.deepEqual((await runVerify(ctx, { stage: 'merge', record: false })).skipped, [], 'a run started under an agent (WOLOLO_AGENT inherited) still lands its own step in full');
   writeFileSync(join(p.root, '.wololo', 'state', 'step-base.json'), JSON.stringify({ base: began, pid: run }));
   assert.deepEqual((await runVerify(ctx, { stage: 'merge', record: false })).skipped, [], 'and an agent rewriting the mark with another live pid does not narrow it');
+  writeFileSync(join(p.root, '.wololo', 'state', 'trial-merge.json'), JSON.stringify({ '.': began }));
+  assert.deepEqual((await runVerify(ctx, { stage: 'merge', record: false })).skipped, [], 'nor a forged trial-merge marker');
+  rmSync(join(p.root, '.wololo', 'state', 'trial-merge.json'));
   clearStepBase(p.root);
   markStepBase(p.root, began, run);
   delete process.env.WOLOLO_AGENT;

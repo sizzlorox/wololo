@@ -16,7 +16,8 @@ import { forkPoint, trialBase } from '../guard/lock.js';
  * @returns {Record<string, string>}
  */
 export function changeBase(root, stage) {
-  if (stage === 'pr') return {};
+  // a run that owns its step lands it: decided in memory, before any file an agent can write is read
+  if (stage === 'pr' || ownsStep) return {};
   return parseBase(forkPoint(root) ?? trialBase(root) ?? stepBase(root) ?? '');
 }
 
