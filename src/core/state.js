@@ -1,3 +1,4 @@
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { appendJsonl, readJsonl } from './files.js';
 
@@ -15,6 +16,14 @@ export const wololoPath = (root, ...parts) => join(root, WOLOLO_DIR, ...parts);
  * @param {string} root @param {...string} parts
  */
 export const statePath = (root, ...parts) => join(process.env.WOLOLO_STATE || join(root, WOLOLO_DIR, 'state'), ...parts);
+
+/**
+ * One autopilot process's scratch folder, its agents' TMPDIR. Named by pid so `clean` can tell a live
+ * run's from a killed one's; in the system temp folder, not the repo, to keep socket paths short.
+ * @param {number} [pid]
+ */
+export const scratchDir = (pid = process.pid) => join(tmpdir(), `${SCRATCH}${pid}`);
+export const SCRATCH = 'wololo-scratch-';
 
 /**
  * @typedef {object} WololoEvent

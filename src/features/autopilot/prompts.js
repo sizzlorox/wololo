@@ -20,7 +20,11 @@ const USER_HABITS = [
  */
 const HARNESS_LINES = (bin) => [
   `The harness is set up already: you do not need to read .wololo/, wololo.config.json, the CI workflow or \`${bin} --help\`. What you need: \`${bin} gate\` is the bar; \`${bin} verify add <name> "<command>"\` (or \`--app-start\` and \`--app-url\` for a page to open) adds a check the gate runs from then on; \`${bin} recall "<topic>"\` finds earlier sessions on this project when you need history.`,
+  SCRATCH_LINE,
 ];
+
+/** mechlore: agents left full-size screenshots in /tmp that nothing removed; $TMPDIR is the run's own folder, swept after it */
+const SCRATCH_LINE = 'Scratch files you make (screenshots, captures, probe scripts) go in $TMPDIR, never in /tmp or the repo: it is this run\'s own folder and is deleted after the run.';
 
 export const VERIFIER_FOCUS = [
   'edge cases and invalid input',
@@ -42,6 +46,7 @@ export function fixerPrompt(bin, failures, opts = {}) {
     'Follow the `verify` skill (.wololo/skills/verify/SKILL.md). Fix root causes, not symptoms; never weaken a test, rule or rubric to go green.',
     'If a failure is caused by the environment (missing rule, flaky step, unclear convention), fix the environment and say so in the commit message.',
     `When \`${bin} gate\` passes, commit with a message that explains why, then stop.`,
+    SCRATCH_LINE,
     ...(opts.rules ?? []),
     '',
     'Gate output:',
@@ -79,6 +84,7 @@ export function verifierPrompt(bin, focus, base, opts = {}) {
     // feeds the probe writer (features/probes/learn.js): a generic defect becomes a check every project's gate runs
     `Log each defect you fixed: \`${bin} probes defect "<what a user saw>" --reproduce "<the steps>" --generic yes|no --rare yes|no\`. Generic: yes when any app with this kind of page (a form, a list, an editor) could have it, the usual case for interaction, focus, input and layout bugs; no only when it comes from this codebase's own logic. Rare: yes when most users would never hit it (a platform you cannot run here, a timing race, an unusual setting); no when an ordinary user doing an ordinary thing hits it. Be honest about rare: a round whose finds are all rare ends the hunt.`,
     `If you find nothing real, change nothing. Do not add tautological tests or cosmetic edits: a changed tree means you found something.`,
+    SCRATCH_LINE,
     `Gate command: ${bin} gate`,
     ...largeLine(bin, opts.large),
   ].join('\n');

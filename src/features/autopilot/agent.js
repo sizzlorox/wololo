@@ -3,7 +3,7 @@ import { appendFileSync, writeFileSync } from 'node:fs';
 import { busyTime, reapOrphans, run } from '../../core/exec.js';
 import { ensureDir } from '../../core/files.js';
 import { rotate } from '../../core/rotate.js';
-import { statePath } from '../../core/state.js';
+import { scratchDir, statePath } from '../../core/state.js';
 import { parseLine } from './activity.js';
 import { addActivity, count, setStatus } from './status.js';
 import { budgetWait, meter, readRuns, saveRun } from './usage.js';
@@ -104,6 +104,7 @@ export async function runAgent(ctx, argv, role, log, meta = {}) {
   }
   const minutes = ctx.config.autopilot.agentTimeoutMinutes ?? DEFAULT_TIMEOUT_MINUTES;
   ensureDir(statePath(ctx.root));
+  ensureDir(scratchDir());
   const file = statePath(ctx.root, 'autopilot.log');
   const raw = statePath(ctx.root, 'agent-stream.log');
   // ponytail: 5MB per log, 3 generations; make it a setting if someone needs more history
@@ -271,7 +272,7 @@ export async function runAgent(ctx, argv, role, log, meta = {}) {
   const r = await run(argv, {
     cwd: ctx.root,
     // marks everything the agent runs: it may raise the verification bar, never approve a lower one
-    env: { ...ownWololoPath(ctx.root), ...ctx.config.autopilot.env, WOLOLO_AGENT: '1', ...(ctx.stage ? { WOLOLO_STAGE: ctx.stage } : {}) },
+    env: { ...ownWololoPath(ctx.root), ...ctx.config.autopilot.env, WOLOLO_AGENT: '1', TMPDIR: scratchDir(), ...(ctx.stage ? { WOLOLO_STAGE: ctx.stage } : {}) },
     timeoutMs: minutes > 0 ? minutes * 60_000 : undefined,
     signal: abort.signal,
     // recorded in the state folder too: if this whole run is killed, the next one stops what is left

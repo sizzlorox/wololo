@@ -4,7 +4,8 @@ import { git, gitOut } from '../../core/git.js';
 import { listRepos, repoDir } from '../../core/repos.js';
 import { removeWorktree } from '../../core/worktree.js';
 import { rotate } from '../../core/rotate.js';
-import { statePath } from '../../core/state.js';
+import { SCRATCH, statePath } from '../../core/state.js';
+import { alive } from '../watch/view.js';
 import { readTasks } from '../board/store.js';
 import { BROWSER_PROFILE } from '../verify/app/web.js';
 import { tmpdir } from 'node:os';
@@ -68,6 +69,12 @@ export function clean(root, opts = {}) {
     }
   }
   if (profiles) actions.push(`${dryRun ? 'would remove' : 'removed'} ${profiles} old browser profile(s) from ${tmpdir()}`);
+
+  // agents' scratch folders (screenshots, probe scripts) of runs that are gone; a running one keeps its own
+  for (const name of ls(tmpdir()).filter((n) => n.startsWith(SCRATCH))) {
+    if (alive(Number(name.slice(SCRATCH.length)))) continue;
+    remove(join(tmpdir(), name), 'scratch of a run that ended');
+  }
 
   // transcripts: newest first, until the size cap
   const runsDir = join(state, 'runs');

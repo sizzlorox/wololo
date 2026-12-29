@@ -129,6 +129,18 @@ test('autopilot.env reaches every agent process (a compressing proxy, a gateway)
   assert.equal(readFileSync(out, 'utf8'), 'http://127.0.0.1:8787 1');
 });
 
+test("every agent's scratch files go to this run's own folder, which exists before it starts", async () => {
+  // mechlore: agents left 1280x800 and 2744x1818 screenshots in /tmp, and nothing ever removed them
+  const { runAgent } = await import('../src/features/autopilot/agent.js');
+  const { scratchDir } = await import('../src/core/state.js');
+  const root = mkdtempSync(join(tmpdir(), 'wololo-scratch-'));
+  const { spawnSync } = await import('node:child_process');
+  spawnSync('git', ['init', '-q'], { cwd: root });
+  const out = join(root, 'tmp.txt');
+  await runAgent(/** @type {any} */ ({ root, config: defaultConfig(root) }), [process.execPath, '-e', `const fs = require('fs'); fs.writeFileSync(${JSON.stringify(out)}, process.env.TMPDIR + ' ' + fs.existsSync(process.env.TMPDIR))`], 'builder', () => {});
+  assert.equal(readFileSync(out, 'utf8'), `${scratchDir()} true`);
+});
+
 test('the schema lists exactly the roles autopilot starts, and a misspelled role is a config error', async () => {
   const { readFileSync, writeFileSync, mkdtempSync } = await import('node:fs');
   const { loadConfig } = await import('../src/core/config.js');

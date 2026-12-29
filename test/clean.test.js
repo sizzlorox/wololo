@@ -121,3 +121,18 @@ test('old browser profiles left in the system temp folder are swept; a recent on
   assert.deepEqual(readdirSync(tmp).filter((n) => /browser|someone/.test(n)).sort(), ['someone-else-old', 'wololo-browser-new'], 'only old wololo profiles go');
   assert.ok(r.actions.some((a) => /removed 1 old browser profile/.test(a)), r.actions.join('\n'));
 });
+
+test("a scratch folder whose run is gone is swept; a live run's stays", () => {
+  setup({});
+  const tmp = tmpdir();
+  const dead = join(tmp, `wololo-scratch-${2 ** 22 + 4321}`);
+  const live = join(tmp, `wololo-scratch-${process.pid}`);
+  for (const d of [dead, live]) {
+    mkdirSync(d, { recursive: true });
+    writeFileSync(join(d, 'shot.png'), Buffer.alloc(1024));
+  }
+  const r = clean(repo);
+  assert.ok(!existsSync(dead), "a killed run's screenshots go");
+  assert.ok(existsSync(join(live, 'shot.png')), 'a running agent keeps its files');
+  assert.ok(r.actions.some((a) => /scratch/.test(a)), r.actions.join('\n'));
+});
