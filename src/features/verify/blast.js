@@ -1,4 +1,6 @@
+import { rmSync } from 'node:fs';
 import { matchesGlob } from 'node:path';
+import { alive } from '../watch/view.js';
 import { readJson, writeJson } from '../../core/files.js';
 import { gitOut, workingTree } from '../../core/git.js';
 import { parseBase } from '../../core/repos.js';
@@ -15,7 +17,28 @@ import { forkPoint, trialBase } from '../guard/lock.js';
  */
 export function changeBase(root, stage) {
   if (stage === 'pr') return {};
-  return parseBase(forkPoint(root) ?? trialBase(root) ?? '');
+  return parseBase(forkPoint(root) ?? trialBase(root) ?? stepBase(root) ?? '');
+}
+
+/** The commit a one-worker step in the main checkout began at, while its run lives. @param {string} root */
+const stepFile = (root) => statePath(root, 'step-base.json');
+
+/**
+ * A one-worker step builds in the main checkout, where there is no fork point: it records where it
+ * began so its gates (its agents' too) run only its blast radius. Keyed by the run's pid, so a mark a
+ * crash left behind narrows nothing.
+ * @param {string} root @param {string} base  heads() format @param {number} [pid]
+ */
+export const markStepBase = (root, base, pid = process.pid) => writeJson(stepFile(root), { base, pid });
+
+/** @param {string} root */
+export const clearStepBase = (root) => rmSync(stepFile(root), { force: true });
+
+/** @param {string} root @returns {string | undefined} */
+function stepBase(root) {
+  /** @type {{ base?: string, pid?: number }} */
+  const mark = readJson(stepFile(root), {});
+  return mark.base && mark.pid && alive(mark.pid) ? mark.base : undefined;
 }
 
 /**

@@ -9,6 +9,7 @@ import { shortHash, tail } from '../../core/text.js';
 import { commands as boardCommands } from '../board/command.js';
 import { readTask } from '../board/store.js';
 import { allSteps, largeSteps } from '../verify/command.js';
+import { clearStepBase, markStepBase } from '../verify/blast.js';
 import { clip, contextRules, failureBudget, overflowHint } from './budget.js';
 import { coresRule } from '../../core/throttle.js';
 import { count, noteEverywhere, setStatus } from './status.js';
@@ -151,6 +152,15 @@ export const gateFailures = (gate) => gate.parts.filter((p) => !p.ok).flatMap((p
  * @returns {Promise<import('../../core/types.js').Result>}
  */
 export async function runLoop(ctx, opts) {
+  try {
+    return await stepLoop(ctx, opts);
+  } finally {
+    if (!process.env.WOLOLO_WORKER) clearStepBase(ctx.root);
+  }
+}
+
+/** @param {import('../../core/types.js').Ctx} ctx @param {LoopOpts} opts @returns {Promise<import('../../core/types.js').Result>} */
+async function stepLoop(ctx, opts) {
   const { root } = ctx;
   let { config } = ctx;
   const { task } = opts;
@@ -194,6 +204,9 @@ export async function runLoop(ctx, opts) {
   // a step's branch already holding work (a block, then a release: the builder runs again and may change
   // nothing) is still the change; v-sim-v2: verifiers got an empty diff from HEAD and blocked the step
   const base = ahead ? forkPoints(root) : heads(root);
+  // one worker builds in the main checkout, which has no fork point: say where the step began so every
+  // gate in it runs only its blast radius (workers share the state folder, so only a lone run marks it)
+  if (!process.env.WOLOLO_WORKER && (config.autopilot.workers ?? 1) === 1) markStepBase(root, base);
   const started = Date.now();
   if (task) {
     const claimed = await board['task claim'].run({ id: task.id, agent: `autopilot:${opts.agent}` }, ctx);

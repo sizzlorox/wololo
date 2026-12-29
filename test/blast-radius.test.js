@@ -48,6 +48,32 @@ test('a worker runs only its blast radius: paths skip a check the change cannot 
   w.done();
 });
 
+test('a one-worker step in the main checkout runs only its blast radius, from the commit the step began at', async () => {
+  // mechlore: one worker, no worktree, so no base was known and all 16 Unreal checks ran at every gate (59 gates in a day)
+  const { markStepBase, clearStepBase } = await import('../src/features/verify/blast.js');
+  const p = project();
+  const g = (/** @type {string[]} */ a) => spawnSync('git', a, { cwd: p.root, encoding: 'utf8' }).stdout.trim();
+  const began = g(['rev-parse', 'HEAD']);
+  mkdirSync(join(p.root, 'docs'));
+  writeFileSync(join(p.root, 'docs', 'notes.md'), 'a note\n');
+  g(['add', '-A']);
+  g(['commit', '-qm', 'docs']);
+  const steps = [
+    { name: 'ui', run: FAIL, paths: ['src/**'] },
+    { name: 'docs', run: FAIL, paths: ['docs/**'] },
+  ];
+  const ctx = withSteps(p.ctx(), steps);
+  markStepBase(p.root, began);
+  const r = await runVerify(ctx, { stage: 'merge', record: false });
+  assert.deepEqual(r.skipped.map((s) => s.name), ['ui'], 'nothing under src/ changed since the step began');
+  assert.deepEqual((await runVerify(ctx, { stage: 'pr', record: false })).skipped, [], 'the PR gate still runs everything');
+  clearStepBase(p.root);
+  assert.deepEqual((await runVerify(ctx, { stage: 'merge', record: false })).skipped, [], 'no step running: in full');
+  markStepBase(p.root, began, 2 ** 22 + 999);
+  assert.deepEqual((await runVerify(ctx, { stage: 'merge', record: false })).skipped, [], 'a step whose run is gone (a crash left the mark) narrows nothing');
+  rmSync(p.root, { recursive: true, force: true });
+});
+
 test('a check that passed on a tree is not run again on that tree; a change or naming it runs it', async () => {
   const p = project();
   const count = join(mkdtempSync(join(tmpdir(), 'wololo-count-')), 'n');
