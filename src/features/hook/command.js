@@ -2,7 +2,9 @@ import { existsSync } from 'node:fs';
 import { isAbsolute, join, relative } from 'node:path';
 import { toPosix } from '../../core/files.js';
 import { recordEvent } from '../../core/state.js';
+import { readStatus } from '../autopilot/status.js';
 import { readTasks } from '../board/store.js';
+import { alive } from '../watch/view.js';
 import { formatViolation, runCheck } from '../check/engine.js';
 import { readQueue } from '../queue/store.js';
 import { generatedPaths } from '../sync/manifest.js';
@@ -134,6 +136,13 @@ export const commands = [
       }
 
       if (event === 'stop') {
+        // the tree's red checks are a running autopilot's work in progress: another session that stops
+        // here would be told to fix files autopilot's agent is in the middle of changing
+        const run = process.env.WOLOLO_AGENT ? null : readStatus(ctx.root);
+        if (run?.state === 'running' && alive(run.pid)) {
+          recordEvent(ctx.root, { type: 'hook', ok: true, harness, event, skipped: 'autopilot running' });
+          return { ok: true, summary: '', stdout: '', exitCode: 0 };
+        }
         const check = runCheck(ctx, { changed: true, record: false });
         const verify = ctx.config.verify.steps.some((s) => s.fast) ? await runVerify(ctx, { fast: true, bail: true }) : { ok: true, results: [] };
         recordEvent(ctx.root, { type: 'hook', ok: check.ok && verify.ok, harness, event });
