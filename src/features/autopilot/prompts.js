@@ -21,7 +21,11 @@ const USER_HABITS = [
 const HARNESS_LINES = (bin) => [
   `The harness is set up already: you do not need to read .wololo/, wololo.config.json, the CI workflow or \`${bin} --help\`. What you need: \`${bin} gate\` is the bar; \`${bin} verify add <name> "<command>"\` (or \`--app-start\` and \`--app-url\` for a page to open) adds a check the gate runs from then on; \`${bin} recall "<topic>"\` finds earlier sessions on this project when you need history.`,
   SCRATCH_LINE,
+  gateLine(bin),
 ];
+
+/** mechlore: agents backgrounded the gate and slept 240-420 s before reading its log, 16% of a day's agent time. @param {string} bin */
+const gateLine = (bin) => `Run \`${bin} gate\` in the foreground with the shell's longest timeout (10 minutes): it returns when its checks do. Never start it in the background and sleep until its log looks done.`;
 
 /** mechlore: agents left full-size screenshots in /tmp that nothing removed; $TMPDIR is the run's own folder, swept after it */
 const SCRATCH_LINE = 'Scratch files you make (screenshots, captures, probe scripts) go in $TMPDIR, never in /tmp or the repo: it is this run\'s own folder and is deleted after the run.';
@@ -47,6 +51,7 @@ export function fixerPrompt(bin, failures, opts = {}) {
     'If a failure is caused by the environment (missing rule, flaky step, unclear convention), fix the environment and say so in the commit message.',
     `When \`${bin} gate\` passes, commit with a message that explains why, then stop.`,
     SCRATCH_LINE,
+    gateLine(bin),
     ...(opts.rules ?? []),
     '',
     'Gate output:',
@@ -92,6 +97,7 @@ export function verifierPrompt(bin, focus, base, opts = {}) {
     defectLine(bin),
     `If you find nothing real, change nothing. Do not add tautological tests or cosmetic edits: a changed tree means you found something.`,
     SCRATCH_LINE,
+    gateLine(bin),
     `Gate command: ${bin} gate`,
     ...largeLine(bin, opts.large),
   ].join('\n');
@@ -141,6 +147,7 @@ export function huntFixerPrompt(bin, findings, o) {
     `After each fix, run only the tests that cover what you changed. Run the full \`${bin} gate\` once, after the last fix, then commit (one commit per finding is fine) and stop.`,
     defectLine(bin),
     SCRATCH_LINE,
+    gateLine(bin),
     ...largeLine(bin, o.large),
     ...(o.rules ?? []),
   ].join('\n');

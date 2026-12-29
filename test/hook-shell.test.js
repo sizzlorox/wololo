@@ -58,6 +58,22 @@ test('polling a background run is stopped; waiting for a server to come up is no
   for (const c of allowed) assert.equal(shellWaitProblem(c), undefined, c);
 });
 
+// mechlore: builders started the gate in the background and slept 240-420 s before reading its log, often
+// again and again: 16% of a day's agent time, and a gate done in 4 minutes still waited out the sleep
+test('the gate is run in the foreground: not started in the background, not waited on with a sleep', () => {
+  const blocked = [
+    'wololo gate > "$TMPDIR/gate.log" 2>&1 &',
+    'nohup node bin/wololo.js gate > /tmp/g.log 2>&1 &',
+    'sleep 420; cat $TMPDIR/gate.log | tail -30',
+    'sleep 295 && tail -20 "$TMPDIR/gate3.log"',
+  ];
+  for (const c of blocked) assert.match(shellWaitProblem(c) ?? '', /`wololo gate` in the foreground/, c);
+  assert.match(shellWaitProblem('wololo gate 2>&1 | tail -25', true) ?? '', /in the foreground/, "Claude's run_in_background");
+  for (const c of ['wololo gate 2>&1 | tail -25', 'timeout 590 wololo gate', 'sleep 5; curl -sf localhost:5173', 'cat $TMPDIR/gate.log | tail -30']) {
+    assert.equal(shellWaitProblem(c), undefined, c);
+  }
+});
+
 // The commands that lost escapes in one real session, and the ones that must keep working.
 test('editing code through the shell is stopped; running things and scratch files are not', () => {
   const blocked = [

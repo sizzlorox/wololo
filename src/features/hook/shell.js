@@ -22,6 +22,12 @@ const SCRATCH_ARGS = new RegExp(`\\S*(?:${SCRATCH.source})\\S*`, 'gi');
 export function shellWaitProblem(command, background = false) {
   // a commit message describing a test run is not one
   command = command.replace(/(?:\s-[a-zA-Z]*m|--message)[\s=]+(?:"(?:[^"\\]|\\.)*"|'[^']*')/g, '');
+  // mechlore: the gate started in the background, then `sleep 420; tail gate.log`, again and again
+  const gate = /\bwololo(?:\.js)?\s+(?:gate|verify)\b/.test(command);
+  const detached = background || /(?:^|[^&])&\s*(?:$|\n|;)|\bnohup\b|\bstart\s+\/b\b|Start-Process/i.test(command);
+  const sleepThenRead = /\bsleep\s+(?:[3-9]\d|\d{3,})\b[\s\S]*?(?:;|&&)[\s\S]*\b(?:cat|tail|grep|head)\b/.test(command);
+  if ((gate && detached) || (sleepThenRead && /\blog\b|\.log\b/.test(command)))
+    return 'Run `wololo gate` in the foreground and give the shell call its longest timeout (10 minutes): it returns when its checks do. Started in the background and waited on with sleep, a gate that finishes early still waits out the sleep, and one that hangs never says why.';
   // the poll needs a test run in the background first: stop that, whatever the loop looks like later
   const tests = /\b(?:vitest|jest|mocha|pytest|cargo\s+test|go\s+test|npm\s+(?:run\s+)?test|npx\s+playwright)\b/.test(command);
   if (tests && (background || /(?:^|[^&])&\s*(?:$|\n|;)|\bnohup\b|\bstart\s+\/b\b|Start-Process/i.test(command)))

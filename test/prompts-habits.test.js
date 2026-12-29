@@ -13,6 +13,13 @@ test('a verifier hunts the whole change before fixing, and tries what people rea
   assert.match(v, /After each fix, run only the tests that cover what you changed\. Run the full `wololo gate` once, after the last fix/);
 });
 
+test('builders, fixers and verifiers are told to run the gate in the foreground, not to background it and sleep', async () => {
+  const { fixerPrompt } = await import('../src/features/autopilot/prompts.js');
+  for (const p of [builderPrompt('wololo', 'Add a todo app'), verifierPrompt('wololo', 'edge cases and invalid input', 'abc'), fixerPrompt('wololo', 'test failed')]) {
+    assert.match(p, /Run `wololo gate` in the foreground with the shell's longest timeout/);
+  }
+});
+
 test('builders, fixers and verifiers put scratch files in $TMPDIR, not /tmp or the repo', async () => {
   const { fixerPrompt } = await import('../src/features/autopilot/prompts.js');
   for (const p of [builderPrompt('wololo', 'Add a todo app'), verifierPrompt('wololo', 'edge cases and invalid input', 'abc'), fixerPrompt('wololo', 'test failed')]) {
