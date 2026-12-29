@@ -32,8 +32,10 @@ export function latestCommit(name, fresh = false) {
 /** [installed, latest] when an installed companion's main has moved past it, else undefined. @param {string} name @param {boolean} [fresh] */
 export function updateAvailable(name, fresh = false) {
   if (!COMPANIONS[name].installed()) return undefined;
-  const latest = latestCommit(name, fresh);
   const have = installedCommit(name);
+  let latest = latestCommit(name, fresh);
+  // a cached answer that differs may only be stale (the companion was built from a newer main by hand): ask again
+  if (latest && latest !== have && !fresh) latest = latestCommit(name, true);
   return latest && latest !== have ? /** @type {const} */ ([have, latest]) : undefined;
 }
 

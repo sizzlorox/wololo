@@ -69,6 +69,18 @@ test("when a companion's main moves, autopilot asks: no keeps it, yes updates it
   f.done();
 });
 
+test('a companion installed past the cached latest is not offered an "update" back to it: the cache is asked again', () => {
+  // commissar built from its main by hand (fe8e0e6) while wololo's day-old cache still named the commit
+  // before it (49b139b): the run said "commissar has an update (fe8e0e6 → 49b139b)", a downgrade
+  const f = fake();
+  installLatest('fake');
+  assert.equal(updateAvailable('fake'), undefined, 'the cache now names the installed commit');
+  const second = f.commit('v2');
+  COMPANIONS.fake.builtFrom = () => second;
+  assert.equal(updateAvailable('fake'), undefined, 'installed is main: no update, though the cache still had the old one');
+  f.done();
+});
+
 test("a companion whose main was rewritten (force-pushed) still updates: wololo's own copy is reset, not pulled", () => {
   // commissar squashed its history to one commit; a cached checkout cannot fast-forward past that
   const f = fake();
