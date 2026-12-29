@@ -261,6 +261,8 @@ async function stepLoop(ctx, opts) {
   let skipVerifiers;
   /** the last verifier round fixed only rare cases: the next green gate lands without another round */
   let rareOnly = false;
+  /** verifier rounds that fixed something: autopilot.verifierRounds caps them, apart from the fixers' --max */
+  let rounds = 0;
   /** @param {number} i @param {string} [caveat] */
   const land = async (i, caveat) => {
     // The gate verified the working tree, not HEAD: commit it, or the next builder inherits a dirty tree it has to re-read.
@@ -327,8 +329,10 @@ async function stepLoop(ctx, opts) {
     // the todo example: rounds 2-5 cost more than the builder and round 1 together and found rarer and rarer
     // cases; a round whose every finding was rare means the common ones are done
     if (rareOnly && !skipVerifiers) log(`iteration ${i}: gate green; the last verifier round fixed only rare cases, so no further round`);
+    const enough = rounds >= (config.autopilot.verifierRounds ?? Infinity);
+    if (enough && !rareOnly && !skipVerifiers) log(`iteration ${i}: gate green after ${rounds} verifier round(s) (autopilot.verifierRounds), so no further round`);
     const logged = loggedDefects(root).length;
-    for (const focus of skipVerifiers || rareOnly ? [] : opts.focuses) {
+    for (const focus of skipVerifiers || rareOnly || enough ? [] : opts.focuses) {
       const before = fingerprint(root);
       log(`iteration ${i}: gate green → verifier (${focus})`);
       const verdict = await spawnAgent(`verifier (${focus})`, verifierPrompt(config.bin, focus, base, { large: largeSteps(ctx), ...(untouched ? { unchanged: opts.goal ?? '' } : {}) }));
@@ -341,6 +345,7 @@ async function stepLoop(ctx, opts) {
       findings++;
     }
     if (changed) {
+      rounds++;
       const fresh = loggedDefects(root).slice(logged);
       rareOnly = fresh.length > 0 && fresh.every((d) => d.rare);
       continue;

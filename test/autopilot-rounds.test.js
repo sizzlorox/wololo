@@ -74,6 +74,23 @@ test('a verifier round that fixed only rare cases ends the hunt; common finds ge
   assert.ok(verifiers() >= 3, `common finds keep the hunt going (${verifiers()} rounds)`);
 });
 
+// The builder leaves the gate red; the fixer turns it green; every verifier round fixes a common defect.
+const RED_FIRST = `${ROUNDS(false)}
+if (p.includes('You are the builder')) fs.writeFileSync('alpha.js', 'debug' + 'ger;\\n');
+if (p.includes('You are the fixer')) fs.writeFileSync('alpha.js', 'export const alpha = 1;\\n');`;
+
+test('autopilot.verifierRounds caps the hunt without taking the fixer its try', () => {
+  const verifiers = () => prompts().filter((p) => p.includes('You are a verifier')).length;
+  process.env.WOLOLO_BIN = join(process.cwd(), 'bin', 'wololo.js');
+  writeFileSync(join(scratch, 'agent.cjs'), RED_FIRST);
+  setup({ verifiers: 1, verifierRounds: 1 });
+  const r = wololo(['autopilot', '--goal', 'Add alpha', '--verifiers', '1', '--max', '5']);
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.match(r.err, /gate red .*fixer/, 'the first gate was red');
+  assert.match(r.err, /after 1 verifier round\(s\) \(autopilot\.verifierRounds\)/);
+  assert.equal(verifiers(), 1, 'one round, though its find was common');
+});
+
 test('a defect is logged only with both judgments: generic and rare', () => {
   setup({});
   assert.equal(wololo(['probes', 'defect', 'x', '--generic', 'yes']).code, 2, 'rare missing');

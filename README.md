@@ -103,7 +103,7 @@ Headless agents run with full permissions (e.g. Claude `bypassPermissions`). Use
 
 ### Example: a todo app from one goal
 
-[examples/todo](examples/todo) holds one goal built by wololo's autopilot and by a plain Claude Code run. The [project page](https://sizzlorox.github.io/wololo/) lets you try both apps and compares cost, time, the tests each left behind, and the bugs each finished app still has. In short: wololo took 62 minutes and $8.32 against 2.5 minutes and $0.68; its app kept 70 tests in the repo and has none of the eight bugs the plain app still has. Most of that came in the first 26 minutes (builder plus one verifier round, $3.40), so for small apps lower `maxIterations` or give verifiers a cheaper model (`roles.verifier.models`, below).
+[examples/todo](examples/todo) holds one goal built by wololo's autopilot and by a plain Claude Code run. The [project page](https://sizzlorox.github.io/wololo/) lets you try both apps and compares cost, time, the tests each left behind, and the bugs each finished app still has. In short: wololo took 62 minutes and $8.32 against 2.5 minutes and $0.68; its app kept 70 tests in the repo and has none of the eight bugs the plain app still has. Most of that came in the first 26 minutes (builder plus one verifier round, $3.40), so for small apps set `verifierRounds` to 1 or give verifiers a cheaper model (`roles.verifier.models`, below).
 
 ## Hillclimb · continuous improvement
 
@@ -239,6 +239,7 @@ The Transcript tab shows what is sent: prompts, tool results (including file con
 | `repos` | – | Workspace mode, per repo: `base` (required when ambiguous, as above) and `verify` (its checks) |
 | `contextWindow` | detected (omp on LM Studio / llama.cpp) | Model context in tokens |
 | `maxIterations` | 5 | Fix/verify rounds per step |
+| `verifierRounds` | – | Most verifier rounds that fix something, per step; then a green gate lands it. For small apps set 1, not a low `maxIterations`: a red first gate uses up that one round and the step lands with no verifier |
 | `verifiers` | 1 | Verifier passes per green gate |
 | `gapRounds` | 3 | Gap reviews after a plan lands |
 | `agentTimeoutMinutes` / `stallMinutes` | 45 / 20 | Kill limits |
