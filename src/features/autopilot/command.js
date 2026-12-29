@@ -34,7 +34,7 @@ import { offerUpdates } from '../companions/update.js';
 import { clean } from '../clean/clean.js';
 import { ensureBranch, rememberBranch, repoBases } from './branch.js';
 import { buildGroup } from './review.js';
-import { builderPrompt, fixerPrompt, plannerPrompt, VERIFIER_FOCUS, verifierPrompt } from './prompts.js';
+import { builderPrompt, fixerPrompt, plannerPrompt, VERIFIER_FOCUS, hunterPrompt, verifierPrompt } from './prompts.js';
 
 export { agentArgv };
 
@@ -88,7 +88,7 @@ export const commands = [
 
       if (input.dryRun) {
         const gate = await runGate(ctx, { judge: judgedScores(root) });
-        const loop = gate.ok ? opts.focuses.map((f) => agentArgv(config, agent, verifierPrompt(config.bin, f))) : [agentArgv(config, agent, fixerPrompt(config.bin, gateFailures(gate)))];
+        const loop = gate.ok ? (config.autopilot.hunters && opts.focuses.length ? VERIFIER_FOCUS.slice(0, config.autopilot.hunters).map((f) => hunterPrompt(config.bin, f, { base: '', goal: goal ?? '', file: '<findings.json>' })) : opts.focuses.map((f) => verifierPrompt(config.bin, f))).map((p) => agentArgv(config, agent, p)) : [agentArgv(config, agent, fixerPrompt(config.bin, gateFailures(gate)))];
         const first = input.plan
           ? [agentArgv(config, agent, plannerPrompt(config.bin, goal, '.wololo/state/plan.json', { window: windowLabel(window), maxTasks: 30 }))]
           : goal

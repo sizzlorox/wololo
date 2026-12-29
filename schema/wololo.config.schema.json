@@ -75,6 +75,7 @@
         "agent": { "type": "string" },
         "command": { "type": "array", "items": { "type": "string" }, "description": "Custom headless agent argv; \"{prompt}\" is replaced." },
         "verifiers": { "type": "number" },
+        "hunters": { "type": "integer", "minimum": 0, "maximum": 5, "description": "Verifiers that look for defects at once in each round, every one with its own focus and its own throwaway worktree. They only report; one fixer then fixes everything they found. Replaces the passes in a row that verifiers sets (verifiers 0 still means none). Unset or 0: verifiers find and fix one after another. They share autopilot.cpus." },
         "maxIterations": { "type": "number" },
         "verifierRounds": { "type": "integer", "minimum": 1, "description": "Most verifier rounds per step that fix something before a green gate lands it. Unset: only maxIterations and a round of rare finds end the hunt. Unlike a low maxIterations, it leaves the fixers their tries." },
         "models": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Model per harness for autopilot runs, e.g. {\"claude\": \"opus\", \"omp\": \"local-gpu/nemotron-super\"}. Unset: the harness's own default. Change it mid-run with m on the TUI's Autopilot tab; the next agent uses it." },

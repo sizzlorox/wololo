@@ -2,7 +2,7 @@ import { statSync } from 'node:fs';
 import { raise } from '../guard/lock.js';
 import { listShots } from '../verify/app/run.js';
 import { goalText, mcpMentions, missingServers, stepTools, unusedServers } from '../guard/tools.js';
-import { aheadOfMainHeads, changedSince, commitAll, commitsSince as since, dirty, forkPoints, heads, snapshot } from '../../core/repos.js';
+import { aheadOfMainHeads, changedSince, commitAll, commitsSince as since, dirty, forkPoints, heads, listRepos, repoDir, snapshot } from '../../core/repos.js';
 import { sh } from '../../core/exec.js';
 import { CONFIG_FILE, recordEvent } from '../../core/state.js';
 import { shortHash, tail } from '../../core/text.js';
@@ -13,7 +13,9 @@ import { clearStepBase, markStepBase } from '../verify/blast.js';
 import { clip, contextRules, failureBudget, overflowHint } from './budget.js';
 import { coresRule } from '../../core/throttle.js';
 import { count, noteEverywhere, setStatus } from './status.js';
-import { answers, builderPrompt, fixerPrompt, verifierPrompt } from './prompts.js';
+import { answers, builderPrompt, fixerPrompt, VERIFIER_FOCUS, verifierPrompt } from './prompts.js';
+import { fixFindings, hunt } from './hunt.js';
+import { workingTree } from '../../core/git.js';
 import { configProblem, refreshConfig } from './adopt.js';
 import { accountProblem, CONTEXT_LOOP, OUTPUT_CAP, OUTPUT_CAP_FIX, runAgent } from './agent.js';
 import { agentArgv } from './argv.js';
@@ -60,11 +62,16 @@ export const log = (msg) => {
 };
 
 /**
- * Content fingerprint: the committed tree plus uncommitted changes. Commits that restore an
- * earlier state hash the same, which is how verifier ping-pong is caught.
+ * Content fingerprint: the tree the checkout holds, committed or not. Commits that restore an
+ * earlier state hash the same, which is how verifier ping-pong is caught. (Not snapshot(): it knows an
+ * untracked file by name only, so a fix to a file the builder left uncommitted read as "nothing changed"
+ * and landed without another gate.)
  * @param {string} root
  */
-const fingerprint = snapshot;
+const fingerprint = (root) => {
+  const trees = listRepos(root).map((r) => workingTree(repoDir(root, r)));
+  return trees.every(Boolean) ? trees.join(' ') : snapshot(root);
+};
 
 /** Same failure modulo timings, counts and line numbers. @param {string} failures */
 const failureKey = (failures) => shortHash(failures.replace(/\d+(\.\d+)?/g, 'N'));
@@ -169,12 +176,12 @@ async function stepLoop(ctx, opts) {
   const rules = [...contextRules(window), ...coresRule(config.autopilot.cpus)];
   const stuckAfter = config.autopilot.stuckAfter ?? 2;
 
-  /** @param {string} role @param {string} prompt */
-  const spawnAgent = async (role, prompt) => {
+  /** @param {string} role @param {string} prompt @param {{ cwd: string, env: Record<string, string> }} [at]  a checkout of its own to work in */
+  const spawnAgent = async (role, prompt, at) => {
     const t = opts.task;
     const learned = learnedFor(root, { role, touches: t?.touches ?? [], text: t ? `${t.title}\n${t.body}` : (opts.goal ?? '') });
-    const argv = agentArgv(config, opts.agent, prompt + learned.text, { root, role });
-    const r = await runAgent(ctx, argv, role, log, { task: t?.id, learned: learned.ids });
+    const argv = agentArgv(config, opts.agent, prompt + learned.text, { root: at?.cwd ?? root, role });
+    const r = await runAgent(ctx, argv, role, log, { task: t?.id, learned: learned.ids, ...at });
     const output = tail(`${r.stdout}\n${r.stderr}`, 15);
     const overflow = overflowHint(output, config.autopilot);
     log(`${argv[0]} exited ${r.code}\n${output}${overflow ? `\n${overflow}` : ''}`);
@@ -332,7 +339,31 @@ async function stepLoop(ctx, opts) {
     const enough = rounds >= (config.autopilot.verifierRounds ?? Infinity);
     if (enough && !rareOnly && !skipVerifiers) log(`iteration ${i}: gate green after ${rounds} verifier round(s) (autopilot.verifierRounds), so no further round`);
     const logged = loggedDefects(root).length;
-    for (const focus of skipVerifiers || rareOnly || enough ? [] : opts.focuses) {
+    const focuses = skipVerifiers || rareOnly || enough ? [] : opts.focuses;
+    // (an unchanged step has no diff to hunt in: one verifier checks it against its task, and does it if it must)
+    const hunters = focuses.length && !untouched ? Math.min(config.autopilot.hunters ?? 0, VERIFIER_FOCUS.length) : 0;
+    if (hunters) {
+      const before = fingerprint(root);
+      // each round takes up the focuses where the last one stopped
+      const turn = Array.from({ length: hunters }, (_, n) => VERIFIER_FOCUS[(rounds * hunters + n) % VERIFIER_FOCUS.length]);
+      log(`iteration ${i}: gate green → ${hunters} verifier(s) at once (${turn.join('; ')})`);
+      const large = largeSteps(ctx);
+      const found = await hunt(root, { bin: config.bin, base, goal: opts.goal ?? '', focuses: turn, large, spawn: spawnAgent, log });
+      if (found.failed) return fail(`verifier blocked: ${found.failed}`, { iterations: i, findings });
+      if (found.findings.length) {
+        log(`iteration ${i}: ${found.findings.length} finding(s) → fixer`);
+        const unfixed = await fixFindings({ bin: config.bin, base, findings: found.findings, tries: stuckAfter, rules, large, spawn: spawnAgent });
+        if (unfixed) return fail(`the fixer did not finish the verifiers' findings: ${unfixed}`, { iterations: i, findings });
+      }
+      const now = fingerprint(root);
+      if (now !== before) {
+        if (seen.has(now)) return fail('stuck: verifiers returned the code to a state already seen (ping-pong)', { iterations: i, findings });
+        seen.add(now);
+        changed = true;
+        findings += found.findings.length;
+      } else if (found.findings.length) log(`iteration ${i}: the fixer changed nothing: it judged none of the findings real`);
+    }
+    for (const focus of hunters ? [] : focuses) {
       const before = fingerprint(root);
       log(`iteration ${i}: gate green → verifier (${focus})`);
       const verdict = await spawnAgent(`verifier (${focus})`, verifierPrompt(config.bin, focus, base, { large: largeSteps(ctx), ...(untouched ? { unchanged: opts.goal ?? '' } : {}) }));

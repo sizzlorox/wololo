@@ -54,6 +54,13 @@ export function fixerPrompt(bin, failures, opts = {}) {
   ].join('\n');
 }
 
+/** What counts as a defect, for whoever looks for one. */
+const REAL_DEFECT = 'A real defect is one a user, the running program or real data can hit. Hand-picked extreme values (1e38, denormals, NaN) fed to internal code are not findings unless such input actually reaches it.';
+
+/** @param {string} bin */
+const defectLine = (bin) =>
+  `Log each defect you fixed: \`${bin} probes defect "<what a user saw>" --reproduce "<the steps>" --generic yes|no --rare yes|no\`. Generic: yes when any app with this kind of page (a form, a list, an editor) could have it, the usual case for interaction, focus, input and layout bugs; no only when it comes from this codebase's own logic. Rare: yes when most users would never hit it (a platform you cannot run here, a timing race, an unusual setting); no when an ordinary user doing an ordinary thing hits it. Be honest about rare: a round whose finds are all rare ends the hunt.`;
+
 /**
  * @param {string} bin @param {string} focus @param {string} [base]  commit the task started from
  * @param {{ large?: { name: string, why: string }[], unchanged?: string }} [opts]  large: checks the merge gate runs, not the agent;
@@ -73,7 +80,7 @@ export function verifierPrompt(bin, focus, base, opts = {}) {
         ]
       : base ? [`The change is the whole task: ${diffHint(base)} (its commits plus the working tree), not just the latest commit.`] : []),
     'Follow the `verify` and `tdd` skills. Actually run and use what was built (hands and eyes), do not just read the diff.',
-    'A real defect is one a user, the running program or real data can hit. Hand-picked extreme values (1e38, denormals, NaN) fed to internal code are not findings unless such input actually reaches it.',
+    REAL_DEFECT,
     ...USER_HABITS,
     // the todo example: four rounds each found one bug and stopped, and each next verifier re-read the whole
     // project to find the next one (~40k tokens and ~5 minutes a round)
@@ -82,11 +89,60 @@ export function verifierPrompt(bin, focus, base, opts = {}) {
     // risks a later fix breaking an earlier test, which then costs a fresh fixer agent, so: targeted, then once
     `After each fix, run only the tests that cover what you changed. Run the full \`${bin} gate\` once, after the last fix, then commit (one commit per finding is fine).`,
     // feeds the probe writer (features/probes/learn.js): a generic defect becomes a check every project's gate runs
-    `Log each defect you fixed: \`${bin} probes defect "<what a user saw>" --reproduce "<the steps>" --generic yes|no --rare yes|no\`. Generic: yes when any app with this kind of page (a form, a list, an editor) could have it, the usual case for interaction, focus, input and layout bugs; no only when it comes from this codebase's own logic. Rare: yes when most users would never hit it (a platform you cannot run here, a timing race, an unusual setting); no when an ordinary user doing an ordinary thing hits it. Be honest about rare: a round whose finds are all rare ends the hunt.`,
+    defectLine(bin),
     `If you find nothing real, change nothing. Do not add tautological tests or cosmetic edits: a changed tree means you found something.`,
     SCRATCH_LINE,
     `Gate command: ${bin} gate`,
     ...largeLine(bin, opts.large),
+  ].join('\n');
+}
+
+/**
+ * One of several verifiers looking at once (autopilot.hunters): it reports, one fixer then fixes.
+ * @param {string} bin @param {string} focus
+ * @param {{ base: string, goal: string, file: string, large?: { name: string, why: string }[] }} o  file: where its findings go
+ */
+export function hunterPrompt(bin, focus, o) {
+  return [
+    `You are a verifier agent that hunts and reports. Fuzz the current change with a focus on: ${focus}.`,
+    'If unable to perform verification, start your final answer with WOLOLO_BLOCKED: followed by the reason.',
+    ...(o.goal ? ['The task it must do:', o.goal] : []),
+    ...(o.base ? [`The change is the whole task: ${diffHint(o.base)}, not just the latest commit.`] : []),
+    'Actually run and use what was built (hands and eyes), do not just read the diff.',
+    REAL_DEFECT,
+    ...USER_HABITS,
+    'Do not fix anything: another agent fixes everything found. This folder is a copy that is thrown away when you stop, so nothing you change here is kept.',
+    `The gate (\`${bin} gate\`) just passed on this code: do not run it or the whole test suite again. Spend your time on what the tests do not cover.`,
+    'Other verifiers are looking at the same time, in their own copies, with other focuses. Start any server on a free port you picked, never the project\'s usual one: theirs may be on it, and you would be testing their copy.',
+    `Write what you find to ${o.file} as JSON, again after each find so nothing is lost if you are cut off: {"findings": [{"title": "what a user sees go wrong", "reproduce": "the exact steps or command, what happened and what should have", "where": "file:line when you know it", "generic": false, "rare": false}]}`,
+    'Reproduce each one before you report it. generic: any app with this kind of page or command could have it. rare: most users would never hit it.',
+    'Report every real defect you find, not only the first. Found none: write {"findings": []}. A hunt with no file counts as one that did not happen.',
+    SCRATCH_LINE,
+    ...largeLine(bin, o.large),
+  ].join('\n');
+}
+
+/**
+ * @param {string} bin @param {import('./hunt.js').Finding[]} findings
+ * @param {{ base: string, resumed?: string, rules?: string[], large?: { name: string, why: string }[] }} o  resumed: why the fixer before this one stopped
+ */
+export function huntFixerPrompt(bin, findings, o) {
+  return [
+    'You are the fixer in an autopilot loop. The merge gate is green; verifiers then tried to break the change and reported the defects below.',
+    'If unable to fix them, start your final answer with WOLOLO_BLOCKED: followed by the reason.',
+    ...(o.base ? [`The change they looked at: ${diffHint(o.base)}.`] : []),
+    ...(o.resumed ? [`A fixer before you was cut off (${o.resumed}). See git log and git status for what it already fixed, and go on from there.`] : []),
+    'Follow the `verify` and `tdd` skills. Read all of them first: they were found separately, so some may be the same defect or share a cause. For each: reproduce it with a failing test, then fix the root cause.',
+    'One that does not reproduce, or that no user, running program or real data can hit, is not a defect: leave the code alone and say why in your final answer.',
+    '',
+    'Findings:',
+    ...findings.map((f, n) => [`${n + 1}. ${f.title}`, ...(f.reproduce ? [`   reproduce: ${f.reproduce}`] : []), ...(f.where ? [`   where: ${f.where}`] : []), `   the verifier says: generic ${f.generic ? 'yes' : 'no'}, rare ${f.rare ? 'yes' : 'no'}`].join('\n')),
+    '',
+    `After each fix, run only the tests that cover what you changed. Run the full \`${bin} gate\` once, after the last fix, then commit (one commit per finding is fine) and stop.`,
+    defectLine(bin),
+    SCRATCH_LINE,
+    ...largeLine(bin, o.large),
+    ...(o.rules ?? []),
   ].join('\n');
 }
 

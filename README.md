@@ -241,6 +241,7 @@ The Transcript tab shows what is sent: prompts, tool results (including file con
 | `maxIterations` | 5 | Fix/verify rounds per step |
 | `verifierRounds` | – | Most verifier rounds that fix something, per step; then a green gate lands it. For small apps set 1, not a low `maxIterations`: a red first gate uses up that one round and the step lands with no verifier |
 | `verifiers` | 1 | Verifier passes per green gate |
+| `hunters` | 0 | Verifiers that look at once instead (up to 5), each with its own focus in its own throwaway worktree; one fixer then fixes everything they found. Less waiting per round, more tokens. They run `roles.verifier`, the fixer `roles.fixer` |
 | `gapRounds` | 3 | Gap reviews after a plan lands |
 | `agentTimeoutMinutes` / `stallMinutes` | 45 / 20 | Kill limits |
 | `budget` | – | Tokens for all agents together, e.g. `{"tokens": 3000000, "hours": 5}`: a new agent waits until the last 5h spent less. Cache reads count a tenth; a running agent is never cut off |

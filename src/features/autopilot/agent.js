@@ -60,6 +60,8 @@ const API_RETRIES = 3;
 /** First wait before the next agent after the API went down; doubles each time it is still down, up to an hour. */
 const API_PAUSE_MS = Number(process.env.WOLOLO_API_PAUSE_MS) || 5 * 60_000;
 let apiPause = 0;
+/** Agents this process is running, oldest first. The status has room for one: the oldest, then the next. @type {import('./status.js').AgentRun[]} */
+const onScreen = [];
 const HEARTBEAT_MS =Number(process.env.WOLOLO_HEARTBEAT_MS) || 5 * 60_000;
 /** Echo each activity line to the console as it happens (WOLOLO_QUIET=1 for heartbeats only). */
 const STREAM = !process.env.WOLOLO_QUIET;
@@ -100,10 +102,12 @@ async function underBudget(ctx, role, log) {
  * @param {string[]} argv
  * @param {string} role
  * @param {(msg: string) => void} log
- * @param {{ task?: string, learned?: string[] }} [meta]  recorded with the run's usage: its step, and the learned skills it was given
+ * @param {{ task?: string, learned?: string[], cwd?: string, env?: Record<string, string> }} [meta]  recorded with the run's usage: its step, and the learned skills it was given;
+ *   cwd: the checkout it works in, when that is not ctx.root (whose state it is still recorded in); env: added to its environment
  * @returns {Promise<import('../../core/exec.js').ExecResult & { unfinished?: string, raw: string, cutoff?: number, waitingOn?: string }>}  `unfinished` says why the agent did not end on its own; `raw` is stdout before streamed JSON became the answer; `cutoff` is the most output tokens a cut-off reply had
  */
 export async function runAgent(ctx, argv, role, log, meta = {}) {
+  const at = meta.cwd ?? ctx.root;
   // the error is the CLI's own words, so callers read it as they would from the CLI
   const down = accountDown(ctx.root);
   if (down) return { code: 1, stdout: '', stderr: down, ms: 0, timedOut: false, raw: '', unfinished: `exited 1` };
@@ -120,7 +124,7 @@ export async function runAgent(ctx, argv, role, log, meta = {}) {
   rotate(file, 5 * 1024 * 1024);
   rotate(raw, 5 * 1024 * 1024);
   appendFileSync(file, `\n===== ${new Date().toISOString()} ${role}: ${argv[0]} =====\n`);
-  writeFileSync(raw, '');
+  if (!onScreen.length) writeFileSync(raw, '');
   let last = '';
   let text = '';
   let pending = '';
@@ -139,7 +143,7 @@ export async function runAgent(ctx, argv, role, log, meta = {}) {
   let serverError = '';
   const started = Date.now();
   saveRun(ctx.root, usageRecord());
-  const base = heads(ctx.root);
+  const base = heads(at);
   const stallMinutes = ctx.config.autopilot.stallMinutes ?? DEFAULT_STALL_MINUTES;
   const stallMs = stallMinutes * 60_000;
   const abort = new AbortController();
@@ -162,7 +166,7 @@ export async function runAgent(ctx, argv, role, log, meta = {}) {
   let waits = 0;
   let lastProgress = started;
   /** HEAD plus the working tree: changes here are progress even when the agent prints nothing. */
-  const tree = () => snapshot(ctx.root);
+  const tree = () => snapshot(at);
   let lastTree = tree();
   const tick = Math.min(60_000, Math.max(100, stallMs / 4));
   /** CPU seconds its processes had used when the stall limit last came up. @type {number | undefined} */
@@ -183,7 +187,7 @@ export async function runAgent(ctx, argv, role, log, meta = {}) {
           if (after !== lastTree) {
             lastTree = after;
             lastProgress = Date.now();
-          } else if (lastBusy === undefined || busy - lastBusy > tick / 4000 || busy < lastBusy || turnTaken(statePath(ctx.root)) || verifying(statePath(ctx.root), ctx.root)) { // a quarter of a core since the last look, a busy process of its ended (the run it waited on finished), its gate queues for the browser another check holds, or a verify of its tree is running
+          } else if (lastBusy === undefined || busy - lastBusy > tick / 4000 || busy < lastBusy || turnTaken(statePath(ctx.root)) || verifying(statePath(ctx.root), at)) { // a quarter of a core since the last look, a busy process of its ended (the run it waited on finished), its gate queues for the browser another check holds, or a verify of its tree is running
             lastBusy = busy;
             lastProgress = Date.now() - stallMs + tick;
           } else {
@@ -198,8 +202,9 @@ export async function runAgent(ctx, argv, role, log, meta = {}) {
   /** @param {Partial<import('./status.js').AgentRun>} patch */
   const show = (patch) => {
     Object.assign(shown, patch);
-    setStatus(ctx.root, { agent: { ...shown } });
+    if (onScreen[0] === shown) setStatus(ctx.root, { agent: { ...shown } });
   };
+  onScreen.push(shown);
   show({});
   count(ctx.root, role.split(' (')[0]);
   /** @param {string} line */
@@ -277,11 +282,11 @@ export async function runAgent(ctx, argv, role, log, meta = {}) {
     addActivity(ctx.root, a.say);
     if (STREAM) process.stderr.write(`  ${role} · ${a.say}\n`);
   };
-  const beat = setInterval(() => log(`${role} still running (${Math.round((Date.now() - started) / 60_000)}m): ${progress(ctx.root, base)}${last ? `; last: ${last}` : ''}`), HEARTBEAT_MS);
+  const beat = setInterval(() => log(`${role} still running (${Math.round((Date.now() - started) / 60_000)}m): ${progress(at, base)}${last ? `; last: ${last}` : ''}`), HEARTBEAT_MS);
   const r = await run(argv, {
-    cwd: ctx.root,
+    cwd: at,
     // marks everything the agent runs: it may raise the verification bar, never approve a lower one
-    env: { ...ownWololoPath(ctx.root), ...ctx.config.autopilot.env, WOLOLO_AGENT: '1', TMPDIR: scratchDir(), ...(ctx.stage ? { WOLOLO_STAGE: ctx.stage } : {}) },
+    env: { ...ownWololoPath(ctx.root), ...ctx.config.autopilot.env, WOLOLO_AGENT: '1', TMPDIR: scratchDir(), ...(ctx.stage ? { WOLOLO_STAGE: ctx.stage } : {}), ...meta.env },
     timeoutMs: minutes > 0 ? minutes * 60_000 : undefined,
     signal: abort.signal,
     // recorded in the state folder too: if this whole run is killed, the next one stops what is left
@@ -299,9 +304,10 @@ export async function runAgent(ctx, argv, role, log, meta = {}) {
   if (r.reaped) log(`${role} left ${r.reaped} process(es) running (a background test run or server); stopped them`);
   // the reaper only sees what stayed in its tree; a step's worktree is wololo's, so anything left running
   // from it with no parent is too (v-sim-v2: a vitest started through Git Bash, its chain broken)
-  const lost = process.env.WOLOLO_WORKER ? reapOrphans(ctx.root) : 0;
+  const lost = process.env.WOLOLO_WORKER ? reapOrphans(at) : 0;
   if (lost) log(`${role} left ${lost} orphaned process(es) running in its worktree; stopped them`);
-  setStatus(ctx.root, { agent: null });
+  onScreen.splice(onScreen.indexOf(shown), 1);
+  setStatus(ctx.root, { agent: onScreen[0] ? { ...onScreen[0] } : null });
   // every role, not just builders: a merger or planner hitting it means the same for the whole run
   const account = r.code !== 0 ? accountProblem(`${r.stdout}\n${r.stderr}`) : undefined;
   if (account) markAccountDown(ctx.root, account);
@@ -309,27 +315,27 @@ export async function runAgent(ctx, argv, role, log, meta = {}) {
   // back off while the API is down, so the next agents do not each sit out their time limit
   apiPause = apiDown ? Math.min(Math.max(apiPause * 2, API_PAUSE_MS), 60 * 60_000) : 0;
   if (apiDown) {
-    const msg = `${role}: the model API is not answering (${apiDown}). Stopped (${progress(ctx.root, base)}); the next agent starts in ${Math.round(apiPause / 60_000) || '<1'}m.`;
+    const msg = `${role}: the model API is not answering (${apiDown}). Stopped (${progress(at, base)}); the next agent starts in ${Math.round(apiPause / 60_000) || '<1'}m.`;
     appendFileSync(file, `\n[wololo] ${msg}\n`);
     log(msg);
   } else if (circling) {
-    const msg = `${role} is going in circles: ${circling}. With a small context it forgets what it read and reads it again. Killed (${progress(ctx.root, base)}); a fresh agent continues from the files on disk.`;
+    const msg = `${role} is going in circles: ${circling}. With a small context it forgets what it read and reads it again. Killed (${progress(at, base)}); a fresh agent continues from the files on disk.`;
     appendFileSync(file, `\n[wololo] ${msg}\n`);
     log(msg);
   } else if (looping) {
     const why = capped >= compactions
       ? `its replies keep hitting the model's output-token limit before it acts (omp: "compacting context (incomplete)"${cutoff ? `, cut off at ${cutoff} output tokens` : ''}), usually because it thinks too long. ${OUTPUT_CAP_HINT}`
       : `its context no longer fits the window even after compacting. If this repeats, split the task or give the model a bigger context.`;
-    const msg = `${role} is stuck in a compaction loop: ${compactions} compactions with no work in between: ${why} Killed (${progress(ctx.root, base)}); a fresh context starts over from the files on disk.`;
+    const msg = `${role} is stuck in a compaction loop: ${compactions} compactions with no work in between: ${why} Killed (${progress(at, base)}); a fresh context starts over from the files on disk.`;
     appendFileSync(file, `\n[wololo] ${msg}\n`);
     log(msg);
   } else if (stalled) {
-    const msg = `${role} stalled: no progress for ${stallMinutes}m (no output, no file changes) and was killed (${progress(ctx.root, base)}${last ? `; last: ${last}` : ''}).${failing} Raise autopilot.stallMinutes if agents legitimately go quiet that long (0 = off).`;
+    const msg = `${role} stalled: no progress for ${stallMinutes}m (no output, no file changes) and was killed (${progress(at, base)}${last ? `; last: ${last}` : ''}).${failing} Raise autopilot.stallMinutes if agents legitimately go quiet that long (0 = off).`;
     appendFileSync(file, `\n[wololo] ${msg}\n`);
     log(msg);
   }
   if (r.timedOut) {
-    const msg = `${role} timed out after ${minutes}m and was killed (${progress(ctx.root, base)}${last ? `; last: ${last}` : ''}).${failing} The task goes on: the gate decides what happens next. Full output: ${file}; raise autopilot.agentTimeoutMinutes if agents need longer`;
+    const msg = `${role} timed out after ${minutes}m and was killed (${progress(at, base)}${last ? `; last: ${last}` : ''}).${failing} The task goes on: the gate decides what happens next. Full output: ${file}; raise autopilot.agentTimeoutMinutes if agents need longer`;
     appendFileSync(file, `\n[wololo] ${msg}\n`);
     log(msg);
   }
