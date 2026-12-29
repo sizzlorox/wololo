@@ -24,10 +24,18 @@ export function writeLock(root, contract, by) {
 }
 
 /**
- * Agents run with WOLOLO_AGENT set: they may raise the bar, never lower it.
+ * Is an agent calling? Autopilot's agents run with WOLOLO_AGENT set, and any call over MCP is an
+ * agent's, since some agent CLIs start the MCP server without the parent's environment.
+ * @param {{ agent?: boolean }} ctx
+ */
+export const isAgent = (ctx) => !!(ctx.agent || process.env.WOLOLO_AGENT);
+
+/**
+ * Agents may raise the bar, never lower it.
+ * @param {{ agent?: boolean }} ctx
  * @returns {string | undefined} why the caller may not approve a weakening
  */
-export const notHuman = () => (process.env.WOLOLO_AGENT ? 'agents cannot approve a weaker gate; a human runs `wololo verify approve`' : undefined);
+export const notHuman = (ctx) => (isAgent(ctx) ? 'agents cannot approve a weaker gate; a human runs `wololo verify approve`' : undefined);
 
 /**
  * Check the working tree against the lock. With no lock yet, today's contract becomes the lock.

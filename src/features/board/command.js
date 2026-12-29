@@ -1,5 +1,6 @@
 import { age, jaccard, shortHash, slugify, tokenize, truncate } from '../../core/text.js';
 import { readQueue, writeQueue } from '../queue/store.js';
+import { isAgent } from '../guard/lock.js';
 import { post } from './inbox.js';
 import { lock, readTask, readTasks, removeTask, unlock, writeTask } from './store.js';
 
@@ -25,11 +26,11 @@ function update(ctx, id, mutate) {
 /**
  * A step autopilot holds lands through its gate, verifiers and tool check. An agent that closes,
  * releases or removes it skips them, and a restarted run passes the step by with its verifier's work
- * left behind. An agent is autopilot's (WOLOLO_AGENT) or any caller over MCP.
+ * left behind; claiming it (once blocked or unlocked) is the way to close it after.
  * @param {import('../../core/types.js').Ctx} ctx @param {string} id
  */
 function autopilotHolds(ctx, id) {
-  if (!ctx.agent && !process.env.WOLOLO_AGENT) return undefined;
+  if (!isAgent(ctx)) return undefined;
   if (!readTask(ctx.root, id)?.agent?.startsWith('autopilot:')) return undefined;
   return { ok: false, summary: `${id} is autopilot's step: autopilot closes it once the gate and its verifiers pass. Finish your work, commit it and exit.`, exitCode: 1 };
 }
@@ -94,6 +95,8 @@ export const commands = [
     options: { agent: { type: 'string', description: 'Agent name', default: 'agent' } },
     async run(input, ctx) {
       if (!readTask(ctx.root, input.id)) return { ok: false, summary: `no task ${input.id}` };
+      const held = autopilotHolds(ctx, input.id);
+      if (held) return held;
       if (!lock(ctx.root, input.id)) return { ok: false, summary: `${input.id} is already claimed (${readTask(ctx.root, input.id)?.agent ?? 'unknown'})` };
       return update(ctx, input.id, (t) => {
         t.status = 'claimed';

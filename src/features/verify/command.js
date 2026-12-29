@@ -238,8 +238,9 @@ commands.push({
   name: 'verify approve',
   summary: 'Accept the current verification as the new bar, after a change that weakened it (a step removed or changed, a gate script edited, tests deleted or thinned). Lists what it would accept; --yes accepts it. Humans only.',
   options: { yes: { type: 'boolean', description: 'Accept every weakening listed (run without it first to read them)' } },
+  mcp: false,
   async run(input, ctx) {
-    const no = notHuman();
+    const no = notHuman(ctx);
     if (no) return { ok: false, summary: no, exitCode: 2 };
     // from a step's worktree: only that step's own changes (see approvable)
     const { weakened, added, accept } = approvable(ctx);
