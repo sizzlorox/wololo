@@ -10,6 +10,7 @@ import { loadSchema, validate } from '../../core/schema.js';
 import { runAppCheck } from './app/index.js';
 import { browserTurn } from './app/turn.js';
 import { markVerifying } from './running.js';
+import { remoteCommand } from './remote.js';
 import { repoSteps } from './steps.js';
 import { approvable, notHuman } from '../guard/lock.js';
 import { adoptMissing } from '../guard/coverage.js';
@@ -125,7 +126,7 @@ export async function runVerify(ctx, opts) {
       else {
         const cmd = narrows && base && step.related ? step.related.replaceAll('{{base}}', base) : step.run;
         const locked = /^pytest(?:\s|$)/.test(cmd) && existsSync(join(step.cwd, 'uv.lock'));
-        const run = locked ? `uv run --locked ${cmd}` : cmd;
+        const run = remoteCommand(step, locked ? `uv run --locked ${cmd}` : cmd);
         // a script that opens its own browser (Playwright) takes the run's browser turn like an app check:
         // v-sim-v2's check-panels drew beside an app check, two browsers on ~13 cores while the person gamed
         const handOn = step.browser ? await browserTurn(statePath(root)) : undefined;
