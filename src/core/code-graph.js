@@ -192,6 +192,14 @@ export function withGraph(argv, g) {
   return [...out, '--disallowedTools', WRITE_TOOLS.map((t) => `mcp__${GRAPH_SERVER}__${t}`).join(',')];
 }
 
-/** For every agent's prompt: whose code to ask for. @param {string | undefined} project */
-export const projectLine = (project) =>
-  project ? `\n\nThis code is indexed in codebase-memory-mcp as project "${project}": pass exactly that name to its tools. Other projects it lists, also ones with the same files, are other checkouts and not the code you are working on. Your own last edits can take half a minute to show: read those files directly.` : '';
+/**
+ * For every agent's prompt: when to use the graph, how to load its tools, and whose code to ask for.
+ * mechlore: told only the project's name, 0 of 8 builder and verifier runs ever called it, though the
+ * server connected for each; Claude Code defers MCP tools until ToolSearch loads them.
+ * @param {string | undefined} project
+ */
+export const projectLine = (project) => {
+  if (!project) return '';
+  const tools = ['search_graph', 'trace_path', 'get_code_snippet'].map((t) => `mcp__${GRAPH_SERVER}__${t}`).join(',');
+  return `\n\nThis code is indexed in a code graph (the ${GRAPH_SERVER} tools) as project "${project}". Before you read or grep source files to find code, ask the graph: search_graph finds a function, class or symbol by name, trace_path shows what calls it and what it calls, get_code_snippet reads just that code. Load its tools first with ToolSearch, query "select:${tools}". Pass exactly "${project}" as the project. Other projects it lists, also ones with the same files, are other checkouts. Your own last edits are not in it yet: read those files directly.`;
+};

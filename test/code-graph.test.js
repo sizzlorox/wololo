@@ -94,6 +94,10 @@ test('an agent gets the graph from a private copy, with read tools only, told it
   const denied = out[out.indexOf('--disallowedTools') + 1].split(',');
   for (const t of WRITE_TOOLS) assert.ok(denied.includes(`mcp__codebase-memory-mcp__${t}`), `${t} is not an agent's to call`);
   assert.match(out[out.indexOf('-p') + 1], /^Build it[\s\S]*project "my-proj"/);
+  // mechlore: the server connected for every agent, and 0 of 8 builder and verifier runs ever called it
+  const told = out[out.indexOf('-p') + 1];
+  assert.match(told, /Before you read or grep source files to find code, ask the graph/, 'it says when to use it');
+  assert.match(told, /ToolSearch.*select:mcp__codebase-memory-mcp__search_graph,mcp__codebase-memory-mcp__trace_path,mcp__codebase-memory-mcp__get_code_snippet/, 'and how to load its tools, which Claude Code defers');
   const renamed = ['claude', '-p', 'x', '--strict-mcp-config', '--mcp-config', JSON.stringify({ mcpServers: { graph: { command: 'npx', args: ['codebase-memory-mcp'] }, cbm: { command: '/usr/bin/codebase-memory-mcp' } } }), '--tools', 'Bash'];
   const graphed = withGraph(renamed, { cli: ['/opt/cbm'], project: 'p', copy: '/c' });
   const only = JSON.parse(graphed[graphed.indexOf('--mcp-config') + 1]).mcpServers;
