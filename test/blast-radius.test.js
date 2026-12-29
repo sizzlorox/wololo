@@ -73,6 +73,9 @@ test('a one-worker step in the main checkout runs only its blast radius, from th
   assert.deepEqual((await runVerify(ctx, { stage: 'pr', record: false })).skipped, [], 'the PR gate still runs everything');
   markStepBase(p.root, began);
   assert.deepEqual((await runVerify(ctx, { stage: 'merge', record: false })).skipped, [], 'a run started under an agent (WOLOLO_AGENT inherited) still lands its own step in full');
+  writeFileSync(join(p.root, '.wololo', 'state', 'step-base.json'), JSON.stringify({ base: began, pid: run }));
+  assert.deepEqual((await runVerify(ctx, { stage: 'merge', record: false })).skipped, [], 'and an agent rewriting the mark with another live pid does not narrow it');
+  clearStepBase(p.root);
   markStepBase(p.root, began, run);
   delete process.env.WOLOLO_AGENT;
   assert.deepEqual((await runVerify(ctx, { stage: 'merge', record: false })).skipped, [], "the run's own gate, the one that lands the step, runs in full whatever pid the file names");

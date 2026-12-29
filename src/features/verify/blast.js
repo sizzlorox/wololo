@@ -23,6 +23,9 @@ export function changeBase(root, stage) {
 /** The commit a one-worker step in the main checkout began at, while its run lives. @param {string} root */
 const stepFile = (root) => statePath(root, 'step-base.json');
 
+/** This process marked a step it is running: its gates land that step, so they never narrow, whatever the file now says. */
+let ownsStep = false;
+
 /**
  * A one-worker step builds in the main checkout, where there is no fork point: it records where it
  * began so its agents' gates run only its blast radius. The run's own gate, the one that lands the
@@ -30,10 +33,16 @@ const stepFile = (root) => statePath(root, 'step-base.json');
  * Keyed by the run's pid, so a mark a crash left behind narrows nothing.
  * @param {string} root @param {string} base  heads() format @param {number} [pid]
  */
-export const markStepBase = (root, base, pid = process.pid) => writeJson(stepFile(root), { base, pid });
+export function markStepBase(root, base, pid = process.pid) {
+  ownsStep = pid === process.pid;
+  writeJson(stepFile(root), { base, pid });
+}
 
 /** @param {string} root */
-export const clearStepBase = (root) => rmSync(stepFile(root), { force: true });
+export function clearStepBase(root) {
+  ownsStep = false;
+  rmSync(stepFile(root), { force: true });
+}
 
 /** @param {string} root @returns {string | undefined} */
 function stepBase(root) {
@@ -41,7 +50,7 @@ function stepBase(root) {
   const mark = readJson(stepFile(root), {});
   // only an agent's gate narrows (WOLOLO_AGENT, which autopilot sets for its agents), and never the run
   // that wrote the mark (it may itself run under an agent's environment): that gate lands the step
-  if (!process.env.WOLOLO_AGENT || typeof mark.base !== 'string' || !mark.pid || mark.pid === process.pid || !alive(mark.pid)) return undefined;
+  if (ownsStep || !process.env.WOLOLO_AGENT || typeof mark.base !== 'string' || !mark.pid || mark.pid === process.pid || !alive(mark.pid)) return undefined;
   /** @type {[string, string][]} */
   const shas = Object.entries(parseBase(mark.base));
   /** @param {[string, string]} entry */
