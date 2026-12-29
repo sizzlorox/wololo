@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -125,14 +125,21 @@ test('old browser profiles left in the system temp folder are swept; a recent on
 test("a scratch folder whose run is gone is swept; a live run's stays", () => {
   setup({});
   const tmp = tmpdir();
-  const dead = join(tmp, `wololo-scratch-${2 ** 22 + 4321}`);
-  const live = join(tmp, `wololo-scratch-${process.pid}`);
+  const dead = join(tmp, `wololo-scratch-${2 ** 22 + 4321}-a1B2c3`);
+  const live = join(tmp, `wololo-scratch-${process.pid}-d4E5f6`);
   for (const d of [dead, live]) {
     mkdirSync(d, { recursive: true });
     writeFileSync(join(d, 'shot.png'), Buffer.alloc(1024));
   }
+  const keep = join(tmp, 'keep-me');
+  mkdirSync(keep);
+  const link = join(tmp, `wololo-scratch-${2 ** 22 + 4322}-g7H8i9`);
+  symlinkSync(keep, link);
+  writeFileSync(join(tmp, `wololo-scratch-${2 ** 22 + 4323}-j0K1l2`), 'a file, not a folder');
   const r = clean(repo);
   assert.ok(!existsSync(dead), "a killed run's screenshots go");
   assert.ok(existsSync(join(live, 'shot.png')), 'a running agent keeps its files');
+  assert.ok(existsSync(keep) && lstatSync(link).isSymbolicLink(), 'a link with the name is not followed or removed');
+  assert.ok(existsSync(join(tmp, `wololo-scratch-${2 ** 22 + 4323}-j0K1l2`)), 'a file with the name stays');
   assert.ok(r.actions.some((a) => /scratch/.test(a)), r.actions.join('\n'));
 });

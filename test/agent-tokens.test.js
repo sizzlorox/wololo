@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -139,6 +139,8 @@ test("every agent's scratch files go to this run's own folder, which exists befo
   const out = join(root, 'tmp.txt');
   await runAgent(/** @type {any} */ ({ root, config: defaultConfig(root) }), [process.execPath, '-e', `const fs = require('fs'); fs.writeFileSync(${JSON.stringify(out)}, process.env.TMPDIR + ' ' + fs.existsSync(process.env.TMPDIR))`], 'builder', () => {});
   assert.equal(readFileSync(out, 'utf8'), `${scratchDir()} true`);
+  assert.match(scratchDir(), new RegExp(`wololo-scratch-${process.pid}-[A-Za-z0-9]{6}$`), 'unguessable, so no one can make it first');
+  assert.equal(statSync(scratchDir()).mode & 0o077, 0, 'private to this user');
 });
 
 test('the schema lists exactly the roles autopilot starts, and a misspelled role is a config error', async () => {

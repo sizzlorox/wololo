@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { git, gitOut } from '../../core/git.js';
 import { listRepos, repoDir } from '../../core/repos.js';
@@ -71,9 +71,17 @@ export function clean(root, opts = {}) {
   if (profiles) actions.push(`${dryRun ? 'would remove' : 'removed'} ${profiles} old browser profile(s) from ${tmpdir()}`);
 
   // agents' scratch folders (screenshots, probe scripts) of runs that are gone; a running one keeps its own
-  for (const name of ls(tmpdir()).filter((n) => n.startsWith(SCRATCH))) {
-    if (alive(Number(name.slice(SCRATCH.length)))) continue;
-    remove(join(tmpdir(), name), 'scratch of a run that ended');
+  // (the temp folder is shared: only our own real folders of the exact shape, never a link or a file)
+  for (const name of ls(tmpdir())) {
+    const pid = new RegExp(`^${SCRATCH}(\\d+)-[A-Za-z0-9]{6}$`).exec(name)?.[1];
+    const dir = join(tmpdir(), name);
+    try {
+      const s = pid ? lstatSync(dir) : undefined;
+      if (!s?.isDirectory() || (process.getuid && s.uid !== process.getuid()) || alive(Number(pid))) continue;
+      remove(dir, 'scratch of a run that ended');
+    } catch {
+      // gone already, or not ours to remove
+    }
   }
 
   // transcripts: newest first, until the size cap

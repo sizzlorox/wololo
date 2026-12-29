@@ -104,7 +104,6 @@ export async function runAgent(ctx, argv, role, log, meta = {}) {
   }
   const minutes = ctx.config.autopilot.agentTimeoutMinutes ?? DEFAULT_TIMEOUT_MINUTES;
   ensureDir(statePath(ctx.root));
-  ensureDir(scratchDir());
   const file = statePath(ctx.root, 'autopilot.log');
   const raw = statePath(ctx.root, 'agent-stream.log');
   // ponytail: 5MB per log, 3 generations; make it a setting if someone needs more history

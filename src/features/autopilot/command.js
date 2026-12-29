@@ -10,9 +10,9 @@ import { launch } from '../watch/actions.js';
 import { readTask } from '../board/store.js';
 import { checkMcpFiles } from '../doctor/mcp.js';
 import { goalBlocker } from '../guard/tools.js';
-import { cpSync, existsSync, rmSync } from 'node:fs';
+import { cpSync, existsSync } from 'node:fs';
 import { templatePath } from '../../core/templates.js';
-import { scratchDir, statePath, wololoPath } from '../../core/state.js';
+import { dropScratch, statePath, wololoPath } from '../../core/state.js';
 import { runGate } from '../gate/command.js';
 import { judgedScores } from './climb.js';
 import { agentArgv } from './argv.js';
@@ -182,7 +182,7 @@ export const commands = [
         return single;
       })();
       setStatus(root, { state: r.ok ? 'landed' : 'stopped', summary: r.summary.split('\n')[0], agent: null });
-      rmSync(scratchDir(), { recursive: true, force: true });
+      dropScratch();
       return r;
     },
   },
