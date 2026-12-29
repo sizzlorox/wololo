@@ -1,4 +1,7 @@
 // The one way to run git (rule: one-way-helpers).
+import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { spawnSync } from './proc.js';
 
 /**
@@ -24,3 +27,24 @@ export function ownRepo(env) {
 
 /** git's output, trimmed; '' when it fails. @param {string} cwd @param {string[]} args */
 export const gitOut = (cwd, args) => (git(cwd, args).stdout ?? '').trim();
+
+/**
+ * The tree the working copy would commit as (`git add -A` then commit), uncommitted and untracked work
+ * included, without touching the real index; '' when it cannot be read.
+ * @param {string} cwd
+ */
+export function workingTree(cwd) {
+  const index = gitOut(cwd, ['rev-parse', '--path-format=absolute', '--git-path', 'index']);
+  if (!index) return '';
+  const dir = mkdtempSync(join(tmpdir(), 'wololo-index-'));
+  const env = { ...ownRepo(process.env), GIT_INDEX_FILE: join(dir, 'index') };
+  try {
+    if (existsSync(index)) copyFileSync(index, env.GIT_INDEX_FILE);
+    const run = (/** @type {string[]} */ args) => spawnSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, env });
+    if (run(['add', '-A']).status !== 0) return '';
+    const r = run(['write-tree']);
+    return r.status === 0 ? (r.stdout ?? '').trim() : '';
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}

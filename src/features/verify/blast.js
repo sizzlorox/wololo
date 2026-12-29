@@ -1,6 +1,6 @@
 import { matchesGlob } from 'node:path';
 import { readJson, writeJson } from '../../core/files.js';
-import { gitOut } from '../../core/git.js';
+import { gitOut, workingTree } from '../../core/git.js';
 import { parseBase } from '../../core/repos.js';
 import { statePath } from '../../core/state.js';
 import { shortHash } from '../../core/text.js';
@@ -40,13 +40,12 @@ const KEEP = 1000;
 
 /**
  * The key a pass is remembered under: the step as configured, the base it was measured from, and the
- * committed tree. undefined when the tree has uncommitted or untracked files (their content is not in
- * the tree hash, so a pass there proves nothing about the next run).
+ * tree the working copy holds, uncommitted and untracked work included: a pass on work an agent left
+ * uncommitted still counts once that work is committed as it was.
  * @param {object} step @param {string} cwd @param {string | undefined} base
  */
 export function passKey(step, cwd, base) {
-  if (gitOut(cwd, ['status', '--porcelain'])) return undefined;
-  const tree = gitOut(cwd, ['rev-parse', 'HEAD^{tree}']);
+  const tree = workingTree(cwd);
   return tree ? shortHash(`${JSON.stringify(step)}\n${base ?? ''}\n${tree}`) : undefined;
 }
 

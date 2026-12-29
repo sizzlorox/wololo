@@ -63,12 +63,36 @@ test('a check that passed on a tree is not run again on that tree; a change or n
   p.w('verify.mjs', 'process.exit(0);\n');
   await runVerify(ctx, { record: false });
   assert.equal(runs(), 3, 'uncommitted changes: run');
-  spawnSync('git', ['commit', '-qam', 'change'], { cwd: p.root });
+  p.w('new.txt', 'untracked\n');
   await runVerify(ctx, { record: false });
-  assert.equal(runs(), 4, 'a new tree: run');
+  assert.equal(runs(), 4, 'a new untracked file is a change too');
+  await runVerify(ctx, { record: false });
+  assert.equal(runs(), 4, 'the same uncommitted work: not run again');
+  spawnSync('git', ['add', '-A'], { cwd: p.root });
+  spawnSync('git', ['commit', '-qm', 'change'], { cwd: p.root });
+  await runVerify(ctx, { record: false });
+  assert.equal(runs(), 4, 'committing the work it passed on: not run again (the autopilot commits what agents leave)');
+  p.w('verify.mjs', 'process.exit(0); // again\n');
+  spawnSync('git', ['commit', '-qam', 'change again'], { cwd: p.root });
+  await runVerify(ctx, { record: false });
+  assert.equal(runs(), 5, 'a new tree: run');
   const failing = withSteps(p.ctx(), [{ name: 'red', run: FAIL }]);
   await runVerify(failing, { record: false });
   assert.equal((await runVerify(failing, { record: false })).results[0].cached, undefined, 'a failure is never remembered');
+  rmSync(p.root, { recursive: true, force: true });
+});
+
+test('the gate records how long it took and which checks it reused, so a repeated gate can be told from a slow one', async () => {
+  const { runGate } = await import('../src/features/gate/command.js');
+  const p = project();
+  const ctx = withSteps(p.ctx(), [{ name: 'quick', run: 'node -e "0"' }]);
+  await runGate(ctx);
+  await runGate(ctx);
+  const gates = readFileSync(join(p.root, '.wololo', 'state', 'events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((e) => e.type === 'gate');
+  assert.equal(gates.length, 2);
+  assert.ok(gates.every((g) => typeof g.ms === 'number'), 'each gate says how long it took');
+  assert.equal(typeof gates[0].steps.quick, 'number', 'the first run timed the check');
+  assert.equal(gates[1].steps.quick, 'cached', 'the second reused it');
   rmSync(p.root, { recursive: true, force: true });
 });
 

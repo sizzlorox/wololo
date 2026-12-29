@@ -20,6 +20,7 @@ export function constraintPart(ctx) {
  * @param {{ judge?: Record<string, number> | (() => Promise<Record<string, number>>), base?: string, pr?: boolean, visual?: boolean, strictMetrics?: boolean, onScore?: (score: Awaited<ReturnType<typeof runScore>>) => void }} [opts]  A judge callback sees the screenshots from this verification run.
  */
 export async function runGate(ctx, opts = {}) {
+  const started = Date.now();
   /** @type {{ name: string, ok: boolean, detail: string[], failed?: string[] }[]} */
   const parts = [];
 
@@ -83,7 +84,9 @@ export async function runGate(ctx, opts = {}) {
   const ok = parts.every((p) => p.ok);
   // which tests and lines failed, not just which part: a flaky test seen once is otherwise unfindable
   const failures = Object.fromEntries(parts.filter((p) => !p.ok).map((p) => [p.name, failureLines(p.detail)]));
-  recordEvent(ctx.root, { type: 'gate', ok, failed: parts.filter((p) => !p.ok).map((p) => p.name), failures });
+  // how long each check took and which were reused: what tells a slow gate from a repeated one
+  const steps = Object.fromEntries(verify.results.map((r) => [r.name, r.cached ? 'cached' : r.ms]));
+  recordEvent(ctx.root, { type: 'gate', ok, failed: parts.filter((p) => !p.ok).map((p) => p.name), failures, ms: Date.now() - started, stage: process.env.WOLOLO_STAGE, steps });
   return { ok, parts };
 }
 
