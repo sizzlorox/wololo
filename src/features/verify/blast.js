@@ -39,9 +39,9 @@ export const clearStepBase = (root) => rmSync(stepFile(root), { force: true });
 function stepBase(root) {
   /** @type {{ base?: string, pid?: number }} */
   const mark = readJson(stepFile(root), {});
-  // only an agent's gate narrows (WOLOLO_AGENT, which autopilot sets for its agents and never has itself):
-  // the file can be written by anyone, so nothing in it may decide that the landing gate narrows
-  if (!process.env.WOLOLO_AGENT || typeof mark.base !== 'string' || !mark.pid || !alive(mark.pid)) return undefined;
+  // only an agent's gate narrows (WOLOLO_AGENT, which autopilot sets for its agents), and never the run
+  // that wrote the mark (it may itself run under an agent's environment): that gate lands the step
+  if (!process.env.WOLOLO_AGENT || typeof mark.base !== 'string' || !mark.pid || mark.pid === process.pid || !alive(mark.pid)) return undefined;
   /** @type {[string, string][]} */
   const shas = Object.entries(parseBase(mark.base));
   /** @param {[string, string]} entry */
