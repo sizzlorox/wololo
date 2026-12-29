@@ -419,5 +419,24 @@ test('tools: what a goal and its steps need, what is configured, and whether a s
   run('t2', 'mcp__pixellab__create_character');
   assert.deepEqual(unusedServers(p.root, ['pixellab'], { task: 't1', since }), ['pixellab'], "another step's call does not count");
   assert.deepEqual(unusedServers(p.root, ['pixellab'], { task: 't2', since }), []);
+
+  // a project script that talks to an HTTP server, through a sibling it imports, is a use of it
+  writeFileSync(join(p.root, '.mcp.json'), JSON.stringify({ mcpServers: { 'unreal-mcp': { type: 'http', url: 'http://127.0.0.1:8000/mcp' } } }));
+  mkdirSync(join(p.root, 'Tools'), { recursive: true });
+  writeFileSync(join(p.root, 'Tools', 'client.py'), "URL = 'http://127.0.0.1:8000/mcp'\n");
+  writeFileSync(join(p.root, 'Tools', 'check.py'), 'from client import URL\nprint(URL)\n');
+  writeFileSync(join(p.root, 'Tools', 'offline.py'), "print('no server')\n");
+  const shell = (/** @type {string} */ task, /** @type {string} */ tool, /** @type {string} */ command) => {
+    const rec = recorder(p.root, 'builder', 'go');
+    rec.add({ kind: 'call', tool, text: JSON.stringify({ command }) });
+    saveRun(p.root, /** @type {any} */ ({ type: 'agent', id: rec.id, transcript: rec.id, role: 'builder', ts: new Date().toISOString(), task }));
+  };
+  const scope = (/** @type {string} */ task) => ({ task, since, agent: 'claude', lean: true });
+  shell('t3', 'Bash', 'python3 Tools/offline.py');
+  assert.deepEqual(unusedServers(p.root, ['unreal-mcp'], scope('t3')), ['unreal-mcp'], 'a script that never reaches the server does not count');
+  shell('t4', 'Write', 'python3 Tools/check.py');
+  assert.deepEqual(unusedServers(p.root, ['unreal-mcp'], scope('t4')), ['unreal-mcp'], 'naming the script in a file write is not running it');
+  shell('t5', 'Bash', 'python3 Tools/check.py --strict');
+  assert.deepEqual(unusedServers(p.root, ['unreal-mcp'], scope('t5')), [], 'a script that reaches it through an import counts');
   rmSync(p.root, { recursive: true, force: true });
 });

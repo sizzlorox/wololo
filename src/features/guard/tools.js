@@ -1,5 +1,5 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { basename, dirname, extname, join, resolve } from 'node:path';
 import { readRuns } from '../autopilot/usage.js';
 import { readRun } from '../autopilot/transcript.js';
 import { agentMcpServers, whereToAdd } from '../../core/mcp-servers.js';
@@ -79,12 +79,47 @@ export function goalBlocker(root, goal, agent, lean) {
   return `not started: the goal needs the ${absent.join(', ')} MCP server${absent.length > 1 ? 's' : ''}, but ${agent} does not have ${them} for this project. Add ${them} to ${where}, then start the goal again. (A server set up for another CLI or another project does not count.)`;
 }
 
+const SHELL_TOOL = /bash|shell|exec|command|terminal/i;
+const SCRIPT = /[\w./-]+\.(?:py|js|mjs|cjs|ts|sh|rb)\b/g;
+
 /**
- * Servers no agent of this step called, judged from the transcripts of its runs.
- * @param {string} root @param {string[]} servers @param {{ task?: string, since: number }} scope
+ * Does a shell command run a repo script that talks to this HTTP server, itself or through a script
+ * beside it that it names (`from client import URL`)? A project's own client of the server uses it
+ * as much as the agent's mcp__ call does. Sibling names stand in for import resolution, so a client
+ * reached only through a package import elsewhere is not seen.
+ * @param {string} root @param {string} command @param {string} url
+ */
+export function reachesServer(root, command, url) {
+  const { port } = new URL(url);
+  const marks = [new URL(url).host, `localhost:${port}`, `127.0.0.1:${port}`];
+  const queue = [...new Set(command.match(SCRIPT) ?? [])].map((f) => resolve(root, f));
+  const seen = new Set();
+  while (queue.length) {
+    const file = /** @type {string} */ (queue.shift());
+    if (seen.has(file) || !existsSync(file) || !statSync(file).isFile()) continue;
+    seen.add(file);
+    const text = readFileSync(file, 'utf8');
+    if (marks.some((m) => text.includes(m))) return true;
+    const words = new Set(text.match(/\b[A-Za-z_][\w-]*\b/g));
+    const ext = extname(file);
+    queue.push(...readdirSync(dirname(file)).filter((f) => extname(f) === ext && words.has(basename(f, ext))).map((f) => join(dirname(file), f)));
+  }
+  return false;
+}
+
+/**
+ * Servers no agent of this step called, judged from the transcripts of its runs: an mcp__ call, or a
+ * shell command that runs a repo script reaching the server's URL.
+ * @param {string} root @param {string[]} servers @param {{ task?: string, since: number, agent?: string, lean?: boolean }} scope
  */
 export function unusedServers(root, servers, scope) {
   const runs = readRuns(root).map((r) => /** @type {any} */ (r)).filter((r) => (scope.task ? r.task === scope.task : true) && Date.parse(String(r.ts)) >= scope.since - 1000);
-  const called = runs.flatMap((r) => readRun(root, String(r.transcript ?? r.id)).filter((e) => e.kind === 'call').map((e) => norm(e.tool ?? '')));
-  return servers.filter((s) => !called.some((t) => t.includes(norm(s))));
+  const calls = runs.flatMap((r) => readRun(root, String(r.transcript ?? r.id)).filter((e) => e.kind === 'call'));
+  const configs = Object.entries(scope.agent ? agentMcpServers(root, scope.agent, { lean: scope.lean }) : {});
+  const urlOf = (/** @type {string} */ s) => configs.find(([name]) => norm(name) === norm(s))?.[1]?.url;
+  return servers.filter((s) => {
+    if (calls.some((e) => norm(e.tool ?? '').includes(norm(s)))) return false;
+    const url = urlOf(s);
+    return !(typeof url === 'string' && calls.some((e) => SHELL_TOOL.test(e.tool ?? '') && reachesServer(root, e.text ?? '', url)));
+  });
 }
