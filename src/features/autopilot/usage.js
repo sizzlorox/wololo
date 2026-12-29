@@ -103,7 +103,7 @@ export function summarize(events) {
 /**
  * One file per agent run in .wololo/state/usage/, written when the agent starts and after every
  * turn, so a run that crashes or is killed still counts. `live` stays true until the run ends.
- * @typedef {AgentEvent & { id: string, model?: string, live: boolean, killed?: string }} RunRecord
+ * @typedef {AgentEvent & { id: string, model?: string, live: boolean, killed?: string, graph?: boolean }} RunRecord  graph: offered the code graph
  */
 
 /** @param {string} root */

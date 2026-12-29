@@ -2,11 +2,13 @@
 // checkout path in a cache of its own, and every query names the project it asks. So a parallel step's
 // agent has no index until someone makes one, picks the main checkout's from the list and reads code that
 // is not its own; and the index of a removed worktree stays in the cache for good.
-import { existsSync, realpathSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { run } from './exec.js';
 import { git, gitOut } from './git.js';
 import { agentMcpServers } from './mcp-servers.js';
+import { statePath } from './state.js';
 
 /** The export a repo may commit. Where it exists, every index rewrites it. */
 const ARTIFACT = '.codebase-memory';
@@ -24,15 +26,57 @@ export function codeGraph(root, agent, lean = true) {
     const argv = [s?.command, s?.args].flat().filter((a) => typeof a === 'string');
     if (argv.length && /codebase-memory/.test(`${name} ${argv.join(' ')}`)) return argv;
   }
-  return undefined;
+  // installed but set up for every project only (its installer's way), which lean agents leave out
+  const found = spawnSync(process.platform === 'win32' ? 'where' : 'which', [GRAPH_SERVER], { encoding: 'utf8' });
+  const bin = found.status === 0 ? found.stdout.split(/\r?\n/)[0].trim() : '';
+  return bin ? [bin] : undefined;
 }
+
+let copies = 0;
+
+/**
+ * Give one agent run the graph: index the checkout, copy the index into `scratch`, and return its argv
+ * with the graph on, plus what removes the copy. A verifier hunting in a throwaway copy of the checkout
+ * reads the checkout's index: the copy holds the same files. Without a server, or for an argv that takes
+ * no per-run MCP config, the argv comes back as it was.
+ * @param {string} root  the checkout (a step's worktree in a parallel run) @param {string[]} argv @param {string} scratch
+ * @returns {Promise<{ argv: string[], offered: boolean, drop: () => void }>}
+ */
+export async function attachGraph(root, argv, scratch) {
+  const none = { argv, offered: false, drop: () => {} };
+  if (!argv.includes('--mcp-config') || argv[argv.indexOf('--tools') + 1] === '') return none;
+  const cli = codeGraph(root, 'claude');
+  if (!cli) return none;
+  const cache = graphCache(root);
+  const project = await indexCheckout(cli, root, { cache, worktree: Boolean(process.env.WOLOLO_WORKER) });
+  if (!project || !existsSync(cache)) return none;
+  const copy = join(scratch, `graph-${++copies}`);
+  try {
+    cpSync(cache, copy, { recursive: true });
+  } catch {
+    rmSync(copy, { recursive: true, force: true });
+    return none;
+  }
+  return { argv: withGraph(argv, { cli, project, copy }), offered: true, drop: () => rmSync(copy, { recursive: true, force: true }) };
+}
+
+export const GRAPH_SERVER = 'codebase-memory-mcp';
+/** Tools no agent gets: wololo indexes (once, before each agent), and the rest write outside the index's copy. */
+export const WRITE_TOOLS = ['index_repository', 'delete_project', 'manage_adr', 'ingest_traces'];
+
+/**
+ * wololo's own index, apart from the person's ~/.cache: agents read private copies of it, so what one
+ * run does to its copy never reaches the index the next role (a verifier, a judge) reads.
+ * @param {string} root
+ */
+export const graphCache = (root) => statePath(root, 'codegraph');
 
 /**
  * One tool call. undefined when it failed: the graph is a help, never a reason to stop a step.
- * @param {string[]} cli @param {string} cwd @param {string[]} args @param {number} [timeoutMs]
+ * @param {string[]} cli @param {string} cwd @param {string[]} args @param {number} [timeoutMs] @param {string} [cache]  CBM_CACHE_DIR
  */
-async function call(cli, cwd, args, timeoutMs = 30_000) {
-  const r = await run([...cli, 'cli', '--quiet', '--json', ...args], { cwd, timeoutMs });
+async function call(cli, cwd, args, timeoutMs = 30_000, cache) {
+  const r = await run([...cli, 'cli', '--quiet', '--json', ...args], { cwd, timeoutMs, env: cache ? { CBM_CACHE_DIR: cache } : {} });
   try {
     const answer = JSON.parse(r.stdout);
     return answer.isError ? undefined : JSON.parse(answer.content[0].text);
@@ -52,9 +96,9 @@ const real = (p) => {
   return process.platform === 'win32' ? s.toLowerCase() : s;
 };
 
-/** @param {string[]} cli @param {string} cwd @returns {Promise<{ name: string, root_path: string }[]>} */
-const projects = async (cli, cwd) => {
-  const listed = (await call(cli, cwd, ['list_projects', '--format', 'json', '--limit', '1000']))?.projects;
+/** @param {string[]} cli @param {string} cwd @param {string} [cache] @returns {Promise<{ name: string, root_path: string }[]>} */
+const projects = async (cli, cwd, cache) => {
+  const listed = (await call(cli, cwd, ['list_projects', '--format', 'json', '--limit', '1000'], 30_000, cache))?.projects;
   return Array.isArray(listed) ? listed.filter((p) => typeof p?.name === 'string' && typeof p.root_path === 'string') : [];
 };
 
@@ -70,32 +114,62 @@ export function dropArtifact(dir) {
   for (const f of tracked) rmSync(join(dir, f), { force: true });
 }
 
+/** Indexing runs one at a time in this process; a cold index of a big repo is hundreds of MB. */
+let indexing = Promise.resolve();
+
 /**
- * Bring the index of checkout `dir` up to date and return its project name, or undefined without one.
- * A step's worktree gets one; the main checkout's is only refreshed if a person made it, and not where
- * that would rewrite a committed export (the change would count as the step's).
- * @param {string[]} cli @param {string} dir @param {{ worktree?: boolean }} [opts]
+ * Bring the index of checkout `dir` up to date in `cache` and return its project name, or undefined
+ * without one. The server's own auto-indexing goes off first: wololo indexes before each agent, and every
+ * agent's server indexing on start is the spike this avoids. The main checkout is not indexed where that
+ * would rewrite a committed export (the change would count as the step's).
+ * @param {string[]} cli @param {string} dir @param {{ cache?: string, worktree?: boolean }} [opts]
  * @returns {Promise<string | undefined>}
  */
 export async function indexCheckout(cli, dir, opts = {}) {
-  if (!opts.worktree) {
-    const known = (await projects(cli, dir)).find((p) => real(p.root_path) === real(dir))?.name;
-    if (!known || (existsSync(join(dir, ARTIFACT)) && gitOut(dir, ['ls-files', '--', ARTIFACT]))) return known;
-  }
-  // --index-worktree: a person who set ignore_worktrees meant their own checkouts; this one is cleaned up
-  const r = await call(cli, dir, ['index_repository', '--repo-path', dir, '--index-worktree', 'true'], INDEX_MS);
-  return typeof r?.project === 'string' ? r.project : undefined;
+  const done = indexing.then(async () => {
+    if (!opts.worktree && existsSync(join(dir, ARTIFACT)) && gitOut(dir, ['ls-files', '--', ARTIFACT])) {
+      return (await projects(cli, dir, opts.cache)).find((p) => real(p.root_path) === real(dir))?.name;
+    }
+    if (opts.cache) {
+      mkdirSync(opts.cache, { recursive: true });
+      await run([...cli, 'config', 'set', 'auto_index', 'false'], { cwd: dir, timeoutMs: 30_000, env: { CBM_CACHE_DIR: opts.cache } });
+    }
+    // --index-worktree: a person who set ignore_worktrees meant their own checkouts; this one is cleaned up
+    const r = await call(cli, dir, ['index_repository', '--repo-path', dir, '--index-worktree', 'true'], INDEX_MS, opts.cache);
+    return typeof r?.project === 'string' ? r.project : undefined;
+  });
+  indexing = done.catch(() => undefined);
+  return done;
 }
 
 /**
  * Delete the indexes of checkouts under `dir` that are gone.
- * @param {string[]} cli @param {string} cwd @param {string} dir
+ * @param {string[]} cli @param {string} cwd @param {string} dir @param {string} [cache]
  * @returns {Promise<string[]>} their names
  */
-export async function forgetRemoved(cli, cwd, dir) {
-  const gone = (await projects(cli, cwd)).filter((p) => real(p.root_path).startsWith(`${real(dir)}${sep}`) && !existsSync(p.root_path));
-  for (const p of gone) await call(cli, cwd, ['delete_project', '--project', p.name]);
+export async function forgetRemoved(cli, cwd, dir, cache) {
+  const gone = (await projects(cli, cwd, cache)).filter((p) => real(p.root_path).startsWith(`${real(dir)}${sep}`) && !existsSync(p.root_path));
+  for (const p of gone) await call(cli, cwd, ['delete_project', '--project', p.name], 30_000, cache);
   return gone.map((p) => p.name);
+}
+
+/**
+ * The agent's argv with the graph on: its server reads `copy` (CBM_CACHE_DIR), the tools that write
+ * are refused, and the prompt names its project. Only for a harness that takes a per-run MCP config
+ * (lean Claude Code) and a run with tools; any other argv comes back unchanged.
+ * @param {string[]} argv @param {{ cli: string[], project: string, copy: string }} g
+ */
+export function withGraph(argv, g) {
+  const at = argv.indexOf('--mcp-config');
+  const tools = argv.indexOf('--tools');
+  const prompt = argv.indexOf('-p');
+  if (at < 0 || prompt < 0 || (tools >= 0 && argv[tools + 1] === '')) return argv;
+  const config = JSON.parse(argv[at + 1]);
+  const server = { command: g.cli[0], ...(g.cli.length > 1 ? { args: g.cli.slice(1) } : {}), env: { CBM_CACHE_DIR: g.copy } };
+  const out = [...argv];
+  out[at + 1] = JSON.stringify({ ...config, mcpServers: { ...config.mcpServers, [GRAPH_SERVER]: server } });
+  out[prompt + 1] = `${argv[prompt + 1]}${projectLine(g.project)}`;
+  return [...out, '--disallowedTools', WRITE_TOOLS.map((t) => `mcp__${GRAPH_SERVER}__${t}`).join(',')];
 }
 
 /** For every agent's prompt: whose code to ask for. @param {string | undefined} project */

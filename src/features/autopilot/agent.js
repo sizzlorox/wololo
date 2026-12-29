@@ -4,6 +4,7 @@ import { busyTime, reapOrphans, run } from '../../core/exec.js';
 import { ensureDir } from '../../core/files.js';
 import { rotate } from '../../core/rotate.js';
 import { scratchDir, statePath } from '../../core/state.js';
+import { attachGraph } from '../../core/code-graph.js';
 import { parseLine } from './activity.js';
 import { addActivity, count, setStatus } from './status.js';
 import { budgetWait, meter, readRuns, saveRun } from './usage.js';
@@ -116,6 +117,8 @@ export async function runAgent(ctx, argv, role, log, meta = {}) {
     log(`${role} waits ${Math.round(apiPause / 60_000) || '<1'}m: the model API was not answering`);
     await new Promise((r) => setTimeout(r, apiPause));
   }
+  const graph = await attachGraph(ctx.root, argv, scratchDir());
+  argv = graph.argv;
   const minutes = ctx.config.autopilot.agentTimeoutMinutes ?? DEFAULT_TIMEOUT_MINUTES;
   ensureDir(statePath(ctx.root));
   const file = statePath(ctx.root, 'autopilot.log');
@@ -136,7 +139,7 @@ export async function runAgent(ctx, argv, role, log, meta = {}) {
   const label = worker ? `${role} · ${readTask(ctx.root, worker)?.title ?? worker}` : role;
   const transcript = recorder(ctx.root, label, prompt);
   // usage is saved from the first moment, then after every turn: a run that never ends still counts
-  const usageRecord = () => ({ type: /** @type {'agent'} */ ('agent'), id: transcript.id, transcript: transcript.id, role: label, ts: new Date(started).toISOString(), promptChars: prompt.length, model, live: true, task: meta.task ?? worker, learned: meta.learned ?? [], ...spent.summary() });
+  const usageRecord = () => ({ type: /** @type {'agent'} */ ('agent'), id: transcript.id, transcript: transcript.id, role: label, ts: new Date(started).toISOString(), promptChars: prompt.length, model, live: true, task: meta.task ?? worker, learned: meta.learned ?? [], ...(graph.offered ? { graph: true } : {}), ...spent.summary() });
   let liveShown = 0;
   /** @type {string | undefined} */
   let model;
@@ -298,6 +301,7 @@ export async function runAgent(ctx, argv, role, log, meta = {}) {
       lines.forEach(consume);
     },
   });
+  graph.drop();
   if (pending) consume(pending);
   clearInterval(beat);
   clearInterval(watchdog);

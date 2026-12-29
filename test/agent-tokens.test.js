@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -127,6 +127,36 @@ test('autopilot.env reaches every agent process (a compressing proxy, a gateway)
   config.autopilot.env = { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' };
   await runAgent(/** @type {any} */ ({ root, config }), [process.execPath, '-e', `require('fs').writeFileSync(${JSON.stringify(out)}, process.env.ANTHROPIC_BASE_URL + ' ' + process.env.WOLOLO_AGENT)`], 'builder', () => {});
   assert.equal(readFileSync(out, 'utf8'), 'http://127.0.0.1:8787 1');
+});
+
+test('a lean agent reads a private copy of the code graph, indexed for it first, and the copy is gone after it', async () => {
+  const { runAgent } = await import('../src/features/autopilot/agent.js');
+  const { readRuns } = await import('../src/features/autopilot/usage.js');
+  const { spawnSync } = await import('node:child_process');
+  const root = mkdtempSync(join(tmpdir(), 'wololo-graph-agent-'));
+  spawnSync('git', ['init', '-q'], { cwd: root });
+  const cbm = join(root, 'cbm.cjs');
+  writeFileSync(cbm, `const fs = require('fs'); const p = require('path');
+if (process.argv[2] === 'config') process.exit(0);
+fs.mkdirSync(process.env.CBM_CACHE_DIR, { recursive: true });
+fs.writeFileSync(p.join(process.env.CBM_CACHE_DIR, 'index.db'), 'graph');
+console.log(JSON.stringify({ content: [{ type: 'text', text: JSON.stringify({ project: 'the-project' }) }] }));`);
+  writeFileSync(join(root, '.mcp.json'), JSON.stringify({ mcpServers: { 'codebase-memory-mcp': { command: process.execPath, args: [cbm] } } }));
+  const seen = join(root, 'seen.json');
+  const agent = join(root, 'agent.cjs');
+  writeFileSync(agent, `const fs = require('fs'); const a = process.argv;
+const s = JSON.parse(a[a.indexOf('--mcp-config') + 1]).mcpServers['codebase-memory-mcp'];
+const copy = s && s.env.CBM_CACHE_DIR;
+fs.writeFileSync(${JSON.stringify(seen)}, JSON.stringify({ copy, has: !!copy && fs.existsSync(copy + '/index.db'), prompt: a[a.indexOf('-p') + 1], denied: a[a.indexOf('--disallowedTools') + 1] }));`);
+  const argv = [process.execPath, agent, '-p', 'Build it', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--tools', 'Bash'];
+  await runAgent(/** @type {any} */ ({ root, config: defaultConfig(root) }), argv, 'builder', () => {});
+  const s = JSON.parse(readFileSync(seen, 'utf8'));
+  assert.ok(s.has, 'it had the index');
+  assert.ok(!s.copy.startsWith(join(root, '.wololo', 'state', 'codegraph')), "a copy, not wololo's index itself");
+  assert.ok(!existsSync(s.copy), 'the copy went with the run');
+  assert.match(s.prompt, /project "the-project"/);
+  assert.match(s.denied, /index_repository/);
+  assert.equal(readRuns(root).at(-1)?.graph, true, 'the run is recorded as offered the graph');
 });
 
 test("every agent's scratch files go to this run's own folder, which exists before it starts", async () => {

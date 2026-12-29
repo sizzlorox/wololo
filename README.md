@@ -191,7 +191,7 @@ Agents take shortcuts to get a green gate. wololo makes the gate stricter on its
 **Parallel:** set `autopilot.workers` > 1.
 - Steps that don't touch the same files build at once, each in its own git worktree.
 - Branches merge one at a time through the gate. A merger agent resolves conflicts.
-- With [codebase-memory-mcp](https://github.com/DeusData/codebase-memory-mcp) in the project's `.mcp.json` (lean agents skip servers added for every project), each step's worktree gets its own index before its first agent starts, agents are told which project is theirs, and the indexes of removed worktrees are deleted. A committed `.codebase-memory/` export stays as it is on the branch: steps do not rewrite it.
+- With [codebase-memory-mcp](https://github.com/DeusData/codebase-memory-mcp) installed (on PATH, or in the project's `.mcp.json`), every lean Claude Code agent gets the code graph: wololo indexes the checkout into its own cache (`.wololo/state/codegraph`, the server's auto-indexing off) before each agent, the agent reads a private copy that goes when it ends, it gets only the read tools, and its prompt names its project. `wololo doctor` reports which roles use it and fails a role that never does. Indexes of removed worktrees are deleted. A committed `.codebase-memory/` export stays as it is on the branch: steps do not rewrite it.
 - Agents share notes after each tool call and are warned before editing another step's files.
 
 ## Learned skills

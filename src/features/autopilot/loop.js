@@ -15,7 +15,6 @@ import { coresRule } from '../../core/throttle.js';
 import { count, noteEverywhere, setStatus } from './status.js';
 import { answers, builderPrompt, fixerPrompt, VERIFIER_FOCUS, verifierPrompt } from './prompts.js';
 import { fixFindings, hunt } from './hunt.js';
-import { codeGraph, indexCheckout, projectLine } from '../../core/code-graph.js';
 import { workingTree } from '../../core/git.js';
 import { configProblem, refreshConfig } from './adopt.js';
 import { accountProblem, CONTEXT_LOOP, OUTPUT_CAP, OUTPUT_CAP_FIX, runAgent } from './agent.js';
@@ -177,18 +176,11 @@ async function stepLoop(ctx, opts) {
   const rules = [...contextRules(window), ...coresRule(config.autopilot.cpus)];
   const stuckAfter = config.autopilot.stuckAfter ?? 2;
 
-  const graph = codeGraph(root, opts.agent, config.autopilot.lean ?? true);
-  /** this checkout's name in the code graph @type {string | undefined} */
-  let project;
-  const index = async () => {
-    if (graph) project = await indexCheckout(graph, root, { worktree: Boolean(process.env.WOLOLO_WORKER) });
-  };
-
   /** @param {string} role @param {string} prompt @param {{ cwd: string, env: Record<string, string> }} [at]  a checkout of its own to work in */
   const spawnAgent = async (role, prompt, at) => {
     const t = opts.task;
     const learned = learnedFor(root, { role, touches: t?.touches ?? [], text: t ? `${t.title}\n${t.body}` : (opts.goal ?? '') });
-    const argv = agentArgv(config, opts.agent, prompt + projectLine(project) + learned.text, { root: at?.cwd ?? root, role });
+    const argv = agentArgv(config, opts.agent, prompt + learned.text, { root: at?.cwd ?? root, role });
     const r = await runAgent(ctx, argv, role, log, { task: t?.id, learned: learned.ids, ...at });
     const output = tail(`${r.stdout}\n${r.stderr}`, 15);
     const overflow = overflowHint(output, config.autopilot);
@@ -233,7 +225,6 @@ async function stepLoop(ctx, opts) {
   const servers = stepTools(task ?? { title: opts.goal ?? '' }, goalServers);
   const absent = missingServers(servers, root, opts.agent, config.autopilot.lean ?? true);
   if (absent.length) return fail(`this step needs the ${absent.join(', ')} MCP server${absent.length > 1 ? 's' : ''}, which ${opts.agent} does not have here (looked in this repo's MCP files and ${opts.agent}'s own settings for this project). Add it, then retry; if the step does not need it, edit the step so it does not name it`, { iterations: 0, findings: 0 });
-  await index();
   if (resumed && task) log(`${task.title}: its builder already finished (${resumed} commit(s) on the branch); going on to the gate`);
   if (opts.goal && !resumed) {
     log(`builder: ${opts.goal.split('\n')[0]}`);
@@ -357,7 +348,6 @@ async function stepLoop(ctx, opts) {
       const turn = Array.from({ length: hunters }, (_, n) => VERIFIER_FOCUS[(rounds * hunters + n) % VERIFIER_FOCUS.length]);
       log(`iteration ${i}: gate green → ${hunters} verifier(s) at once (${turn.join('; ')})`);
       const large = largeSteps(ctx);
-      await index(); // their copies hold what this checkout does: one index serves them all
       const found = await hunt(root, { bin: config.bin, base, goal: opts.goal ?? '', focuses: turn, large, spawn: spawnAgent, log });
       if (found.failed) return fail(`verifier blocked: ${found.failed}`, { iterations: i, findings });
       if (found.findings.length) {

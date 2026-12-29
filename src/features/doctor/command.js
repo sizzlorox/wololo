@@ -8,6 +8,7 @@ import { loadRules, testRule } from '../check/rules.js';
 import { runSync } from '../sync/command.js';
 import { loadSkills } from '../sync/sources.js';
 import { checkMcpFiles } from './mcp.js';
+import { graphCheck } from './graph.js';
 
 /** @type {import('../../core/types.js').Command[]} */
 export const commands = [
@@ -42,6 +43,8 @@ export const commands = [
       checks.push([mcp.length === 0, mcp.length ? mcp.join('\n  ') : 'MCP server configs look runnable']);
       const repos = listRepos(root);
       checks.push([repos.length > 0, repos[0] === '.' ? 'git repository' : repos.length ? `workspace of ${repos.length} git repos: ${repos.join(', ')}` : 'not a git repo, and holds no repos: review/autopilot need git']);
+      const graph = graphCheck(root);
+      if (graph) checks.push(graph);
       return {
         ok: checks.every(([ok]) => ok),
         summary: checks.every(([ok]) => ok) ? 'kitchen is in order' : `${checks.filter(([ok]) => !ok).length} problem(s)`,

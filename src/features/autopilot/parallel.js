@@ -7,7 +7,7 @@ import { heads, listRepos, repoDir, resetTo } from '../../core/repos.js';
 import { refreshConfig } from './adopt.js';
 import { mirrorWorkspace } from './mirror.js';
 import { removeWorktree, shareDeps } from '../../core/worktree.js';
-import { codeGraph, dropArtifact, forgetRemoved } from '../../core/code-graph.js';
+import { codeGraph, dropArtifact, forgetRemoved, graphCache } from '../../core/code-graph.js';
 import { detach, reattach } from './trial-merge.js';
 import { clearUnfinishedMerge as clearMerge, mergeMainInto, snapshot as commitLocal } from './checkout.js';
 import { closeSync, existsSync, mkdirSync, openSync, writeFileSync } from 'node:fs';
@@ -129,7 +129,7 @@ export async function runParallel(ctx, group, opts) {
   // the code graph keeps an index per checkout until told otherwise: those of removed worktrees go, a killed run's too
   const graph = codeGraph(root, opts.agent, ctx.config.autopilot.lean ?? true);
   const forget = async () => {
-    const gone = graph ? await forgetRemoved(graph, root, trees) : [];
+    const gone = graph ? await forgetRemoved(graph, root, trees, graphCache(root)) : [];
     if (gone.length) log(`deleted ${gone.length} code graph index(es) of removed worktrees`);
   };
   await forget();
