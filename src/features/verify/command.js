@@ -113,7 +113,9 @@ export async function runVerify(ctx, opts) {
       }
       const { cwd: _cwd, ...def } = step; // the same check in a worktree and the main checkout is one check
       // naming a step (--step) always runs it: that is how a person re-runs a check to see it for themselves
-      const key = opts.steps?.length ? undefined : passKey(def, step.cwd, narrows ? base : undefined);
+      // the base is part of the key only where it changes what runs (a related command); a step run in full
+      // passes the same on a tree whatever base it was measured from, so the landing gate reuses an agent's pass
+      const key = opts.steps?.length ? undefined : passKey(def, step.cwd, narrows && step.related ? base : undefined);
       const at = passedAt(root, key);
       if (at) {
         results.push({ name: step.name, ok: true, code: 0, ms: 0, timedOut: false, output: '', cached: at });

@@ -106,6 +106,31 @@ test('a one-worker step in the main checkout runs only its blast radius, from th
   rmSync(p.root, { recursive: true, force: true });
 });
 
+test("a check an agent's narrowed gate ran and passed is reused by the gate that lands the step", async () => {
+  // mechlore: every check had paths, so an agent's pass was remembered under its step base and the landing
+  // gate (no base) ran all of them again: 9 minutes, right after a green gate on the same tree
+  const { markStepBase, clearStepBase } = await import('../src/features/verify/blast.js');
+  const p = project();
+  const g = (/** @type {string[]} */ a) => spawnSync('git', a, { cwd: p.root, encoding: 'utf8' }).stdout.trim();
+  const began = g(['rev-parse', 'HEAD']);
+  mkdirSync(join(p.root, 'src'));
+  writeFileSync(join(p.root, 'src', 'a.js'), 'x\n');
+  const count = join(mkdtempSync(join(tmpdir(), 'wololo-count-')), 'n');
+  writeFileSync(count, '');
+  const ctx = withSteps(p.ctx(), [{ name: 'ui', run: `node -e "require('fs').appendFileSync(process.argv[1], 'x')" "${count}"`, paths: ['src/**'] }]);
+  const was = process.env.WOLOLO_AGENT;
+  process.env.WOLOLO_AGENT = '1';
+  markStepBase(p.root, began, process.ppid);
+  await runVerify(ctx, { record: false });
+  delete process.env.WOLOLO_AGENT;
+  clearStepBase(p.root);
+  const landing = await runVerify(ctx, { record: false });
+  assert.equal(readFileSync(count, 'utf8').length, 1, 'not run a second time on the same tree');
+  assert.ok(landing.results[0].cached, 'the landing gate reports the pass it reused');
+  if (was !== undefined) process.env.WOLOLO_AGENT = was;
+  rmSync(p.root, { recursive: true, force: true });
+});
+
 test('a check that passed on a tree is not run again on that tree; a change or naming it runs it', async () => {
   const p = project();
   const count = join(mkdtempSync(join(tmpdir(), 'wololo-count-')), 'n');
