@@ -53,6 +53,11 @@ test("the CLI is the server the agents have in the project's MCP file, however i
     writeFileSync(join(bin, 'codebase-memory-mcp'), '#!/bin/sh\n', { mode: 0o755 });
     process.env.PATH = `${bin}:/usr/bin:/bin`;
     assert.deepEqual(codeGraph(root, 'claude'), [join(bin, 'codebase-memory-mcp')], 'installed for every project only (its installer): found on PATH');
+    writeFileSync(join(root, 'codebase-memory-mcp'), '#!/bin/sh\n', { mode: 0o755 });
+    mkdirSync(join(root, 'bin'));
+    writeFileSync(join(root, 'bin', 'codebase-memory-mcp'), '#!/bin/sh\n', { mode: 0o755 });
+    process.env.PATH = `.:${join(root, 'bin')}:${bin}`;
+    assert.deepEqual(codeGraph(root, 'claude'), [join(bin, 'codebase-memory-mcp')], 'never a relative PATH entry or one inside the checkout: an agent could have put it there');
   } finally {
     process.env.PATH = was;
   }
@@ -89,6 +94,10 @@ test('an agent gets the graph from a private copy, with read tools only, told it
   const denied = out[out.indexOf('--disallowedTools') + 1].split(',');
   for (const t of WRITE_TOOLS) assert.ok(denied.includes(`mcp__codebase-memory-mcp__${t}`), `${t} is not an agent's to call`);
   assert.match(out[out.indexOf('-p') + 1], /^Build it[\s\S]*project "my-proj"/);
+  const renamed = ['claude', '-p', 'x', '--strict-mcp-config', '--mcp-config', JSON.stringify({ mcpServers: { graph: { command: 'npx', args: ['codebase-memory-mcp'] }, cbm: { command: '/usr/bin/codebase-memory-mcp' } } }), '--tools', 'Bash'];
+  const graphed = withGraph(renamed, { cli: ['/opt/cbm'], project: 'p', copy: '/c' });
+  const only = JSON.parse(graphed[graphed.indexOf('--mcp-config') + 1]).mcpServers;
+  assert.deepEqual(Object.keys(only), ['codebase-memory-mcp'], 'the same server under another name (its own cache, every tool) is taken out');
   const answerOnly = ['claude', '-p', 'x', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--tools', ''];
   assert.deepEqual(withGraph(answerOnly, { cli: ['/opt/cbm'], project: 'p', copy: '/c' }), answerOnly, 'a run with no tools gets no server');
   assert.deepEqual(withGraph(['codex', 'exec', 'x'], { cli: ['/opt/cbm'], project: 'p', copy: '/c' }), ['codex', 'exec', 'x'], 'harnesses without a per-run MCP config are left alone');

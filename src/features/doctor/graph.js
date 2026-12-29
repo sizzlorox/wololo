@@ -17,7 +17,7 @@ const roleName = (role) => role.split(' (')[0].split(' · ')[0];
 export function graphUse(root, since) {
   /** @type {Map<string, { role: string, offered: number, used: number }>} */
   const rows = new Map();
-  for (const r of readRuns(root).map((x) => /** @type {any} */ (x))) {
+  for (const r of readRuns(root)) {
     if (!r.graph || Date.parse(String(r.ts)) < since) continue;
     const role = roleName(String(r.role ?? '?'));
     const row = rows.get(role) ?? { role, offered: 0, used: 0 };

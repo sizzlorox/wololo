@@ -2,9 +2,8 @@
 // checkout path in a cache of its own, and every query names the project it asks. So a parallel step's
 // agent has no index until someone makes one, picks the main checkout's from the list and reads code that
 // is not its own; and the index of a removed worktree stays in the cache for good.
-import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
-import { join, resolve, sep } from 'node:path';
+import { accessSync, constants, cpSync, existsSync, mkdirSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { delimiter, isAbsolute, join, resolve, sep } from 'node:path';
 import { run } from './exec.js';
 import { git, gitOut } from './git.js';
 import { agentMcpServers } from './mcp-servers.js';
@@ -15,6 +14,12 @@ const ARTIFACT = '.codebase-memory';
 /** Indexing Vite (3,000 files) takes 6 s. A step does not wait longer than this for a bigger repo. */
 const INDEX_MS = 3 * 60_000;
 
+/** omp and opencode give the command and its arguments as one list. @param {any} s @returns {string[]} */
+const serverArgv = (s) => [s?.command, s?.args].flat().filter((a) => typeof a === 'string');
+
+/** An MCP server entry that runs codebase-memory-mcp, whatever it is named. @param {string} name @param {any} s */
+const isGraph = (name, s) => serverArgv(s).length > 0 && /codebase-memory/.test(`${name} ${serverArgv(s).join(' ')}`);
+
 /**
  * How to call the server's CLI, from the server the agents have, or undefined when they have none.
  * @param {string} root @param {string} agent @param {boolean} [lean]
@@ -22,15 +27,28 @@ const INDEX_MS = 3 * 60_000;
  */
 export function codeGraph(root, agent, lean = true) {
   for (const [name, s] of Object.entries(agentMcpServers(root, agent, { lean }))) {
-    // omp and opencode give the command and its arguments as one list
-    const argv = [s?.command, s?.args].flat().filter((a) => typeof a === 'string');
-    if (argv.length && /codebase-memory/.test(`${name} ${argv.join(' ')}`)) return argv;
+    if (isGraph(name, s)) return serverArgv(s);
   }
-  // installed but set up for every project only (its installer's way), which lean agents leave out
-  const found = spawnSync(process.platform === 'win32' ? 'where' : 'which', [GRAPH_SERVER], { encoding: 'utf8' });
-  const bin = found.status === 0 ? found.stdout.split(/\r?\n/)[0].trim() : '';
+  // installed but set up for every project only (its installer's way), which lean agents leave out.
+  // From absolute PATH entries outside the checkout only: an agent can write a binary of that name there.
+  const inside = (/** @type {string} */ p) => [root, process.cwd()].some((d) => real(p) === real(d) || real(p).startsWith(`${real(d)}${sep}`));
+  const names = process.platform === 'win32' ? [`${GRAPH_SERVER}.exe`, `${GRAPH_SERVER}.cmd`] : [GRAPH_SERVER];
+  const bin = (process.env.PATH ?? '').split(delimiter)
+    .filter((d) => isAbsolute(d) && !inside(d))
+    .flatMap((d) => names.map((n) => join(d, n)))
+    .find((f) => isExecutable(f) && !inside(f));
   return bin ? [bin] : undefined;
 }
+
+/** @param {string} f */
+const isExecutable = (f) => {
+  try {
+    accessSync(f, constants.X_OK);
+    return statSync(f).isFile();
+  } catch {
+    return false;
+  }
+};
 
 let copies = 0;
 
@@ -166,8 +184,10 @@ export function withGraph(argv, g) {
   if (at < 0 || prompt < 0 || (tools >= 0 && argv[tools + 1] === '')) return argv;
   const config = JSON.parse(argv[at + 1]);
   const server = { command: g.cli[0], ...(g.cli.length > 1 ? { args: g.cli.slice(1) } : {}), env: { CBM_CACHE_DIR: g.copy } };
+  // the same server under another name would read the person's cache and offer every tool: only ours stays
+  const others = Object.fromEntries(Object.entries(config.mcpServers ?? {}).filter(([name, s]) => !isGraph(name, s)));
   const out = [...argv];
-  out[at + 1] = JSON.stringify({ ...config, mcpServers: { ...config.mcpServers, [GRAPH_SERVER]: server } });
+  out[at + 1] = JSON.stringify({ ...config, mcpServers: { ...others, [GRAPH_SERVER]: server } });
   out[prompt + 1] = `${argv[prompt + 1]}${projectLine(g.project)}`;
   return [...out, '--disallowedTools', WRITE_TOOLS.map((t) => `mcp__${GRAPH_SERVER}__${t}`).join(',')];
 }
