@@ -173,10 +173,12 @@ export async function pageSocket(list, attempts = 50) {
  * in-process-gpu (Windows only): renders inside the browser process, which keeps the run's core cap;
  * Brave's separate GPU process ran SwiftShader on 15 cores and Windows refused to cap it (protected).
  * Chromium on macOS crashes with it.
+ * password-store=basic: a throwaway profile needs no OS keyring; on a Linux box where none answers on
+ * D-Bus, Chromium waits on it forever before sending a page request.
  * @param {string} profile @param {string} [platform]
  */
 export const browserArgs = (profile, platform = process.platform) => [
-  '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check',
+  '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--password-store=basic',
   '--use-angle=swiftshader', '--enable-unsafe-swiftshader', ...(platform === 'win32' ? ['--in-process-gpu'] : []), '--window-size=1280,800', 'about:blank',
 ];
 

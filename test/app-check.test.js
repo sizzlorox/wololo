@@ -89,6 +89,12 @@ test('the GPU-in-the-browser-process flag is for Windows only: Chromium on macOS
   assert.ok(browserArgs('/p', 'darwin').includes('--user-data-dir=/p'));
 });
 
+test("the browser keeps its fresh profile's secrets in the profile, never the OS keyring", () => {
+  // the cloud worker (Linux, no keyring answering on D-Bus): Chromium connected to the app's server and
+  // waited on the keyring forever before sending the request, so every web app check timed out
+  for (const os of ['linux', 'darwin', 'win32']) assert.ok(browserArgs('/p', os).includes('--password-store=basic'), os);
+});
+
 test('a browser that dies mid-check fails the check at once, instead of leaving it waiting forever', { skip: !findBrowser() && 'no browser installed', timeout: 60_000 }, async () => {
   // a Mac: the browser crashed and wololo never noticed; calls to a dead browser never answered
   const b = await launch(/** @type {string} */ (findBrowser()));
