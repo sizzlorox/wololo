@@ -1,5 +1,5 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { basename, dirname, extname, join, resolve } from 'node:path';
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { readRuns } from '../autopilot/usage.js';
 import { readRun } from '../autopilot/transcript.js';
 import { agentMcpServers, whereToAdd } from '../../core/mcp-servers.js';
@@ -80,32 +80,65 @@ export function goalBlocker(root, goal, agent, lean) {
 }
 
 const SHELL_TOOL = /bash|shell|exec|command|terminal/i;
-const SCRIPT = /[\w./-]+\.(?:py|js|mjs|cjs|ts|sh|rb)\b/g;
+const SCRIPT = /\.(?:py|js|mjs|cjs|ts|sh|rb)$/;
+const INTERPRETER = /^(?:python[\d.]*|node|bash|sh|zsh|ruby|deno|bun|tsx|ts-node)$/;
+const LOOPBACK = ['localhost', '127.0.0.1', '[::1]'];
+
+/** hostname and effective port of a URL, or undefined when it does not parse @param {string} s */
+const endpoint = (s) => {
+  if (!URL.canParse(s)) return undefined;
+  const u = new URL(s);
+  return { host: u.hostname, port: u.port || (u.protocol === 'https:' ? '443' : '80') };
+};
+
+/** Scripts a command runs: argv[0] of a segment, or an interpreter's first argument. @param {string} command */
+const ranScripts = (command) => command.split(/&&|\|\||[;|\n]/).flatMap((seg) => {
+  const [first, second] = seg.trim().split(/\s+/);
+  if (first && SCRIPT.test(first)) return [first];
+  return first && second && INTERPRETER.test(basename(first)) && SCRIPT.test(second) ? [second] : [];
+});
 
 /**
  * Does a shell command run a repo script that talks to this HTTP server, itself or through a script
  * beside it that it names (`from client import URL`)? A project's own client of the server uses it
- * as much as the agent's mcp__ call does. Sibling names stand in for import resolution, so a client
- * reached only through a package import elsewhere is not seen.
+ * as much as the agent's mcp__ call does. Only URL literals count, so a client that builds its URL
+ * from parts, or is reached through a package import elsewhere, is not seen; script paths resolve
+ * from the repo root, not from a `cd` earlier in the command.
  * @param {string} root @param {string} command @param {string} url
  */
 export function reachesServer(root, command, url) {
-  const { port } = new URL(url);
-  const marks = [new URL(url).host, `localhost:${port}`, `127.0.0.1:${port}`];
-  const queue = [...new Set(command.match(SCRIPT) ?? [])].map((f) => resolve(root, f));
+  const want = endpoint(url);
+  if (!want) return false;
+  const hosts = LOOPBACK.includes(want.host) ? LOOPBACK : [want.host];
+  const real = realpathSync(root);
+  const inRepo = (/** @type {string} */ f) => {
+    const rel = relative(real, realpathSync(f));
+    return !!rel && !rel.startsWith('..') && !isAbsolute(rel);
+  };
+  const queue = [...new Set(ranScripts(command))].map((f) => resolve(root, f));
   const seen = new Set();
   while (queue.length) {
     const file = /** @type {string} */ (queue.shift());
-    if (seen.has(file) || !existsSync(file) || !statSync(file).isFile()) continue;
+    if (seen.has(file) || !existsSync(file) || !statSync(file).isFile() || !inRepo(file)) continue;
     seen.add(file);
     const text = readFileSync(file, 'utf8');
-    if (marks.some((m) => text.includes(m))) return true;
+    const urls = (text.match(/https?:\/\/[^\s'"`)<>]+/g) ?? []).map(endpoint);
+    if (urls.some((u) => u && hosts.includes(u.host) && u.port === want.port)) return true;
     const words = new Set(text.match(/\b[A-Za-z_][\w-]*\b/g));
     const ext = extname(file);
     queue.push(...readdirSync(dirname(file)).filter((f) => extname(f) === ext && words.has(basename(f, ext))).map((f) => join(dirname(file), f)));
   }
   return false;
 }
+
+/** A shell call's command: transcripts keep its input as JSON ({"command": ...}) or as the plain command. @param {string} text */
+const commandOf = (text) => {
+  try {
+    return String(JSON.parse(text).command ?? text);
+  } catch {
+    return text;
+  }
+};
 
 /**
  * Servers no agent of this step called, judged from the transcripts of its runs: an mcp__ call, or a
@@ -120,6 +153,6 @@ export function unusedServers(root, servers, scope) {
   return servers.filter((s) => {
     if (calls.some((e) => norm(e.tool ?? '').includes(norm(s)))) return false;
     const url = urlOf(s);
-    return !(typeof url === 'string' && calls.some((e) => SHELL_TOOL.test(e.tool ?? '') && reachesServer(root, e.text ?? '', url)));
+    return !(typeof url === 'string' && calls.some((e) => SHELL_TOOL.test(e.tool ?? '') && reachesServer(root, commandOf(e.text ?? ''), url)));
   });
 }
