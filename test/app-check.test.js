@@ -266,6 +266,18 @@ test('terminal apps: what they print is the screen; crashes, silence and missing
   assert.match((await runAppCheck({}, where('nothing'))).problems.join(), /nothing to run/);
 });
 
+test('a failed terminal step keeps what it printed: the last lines in the message, the whole screen apart from the next run', { timeout: 60_000 }, async () => {
+  // mechlore: mech-editor printed nothing twice and turn-editor failed once; neither left anything that said why
+  const at = where('cli-kept');
+  const failed = await runAppCheck({ start: 'node -e "console.log(\'loading rig\'); console.log(\'KIT: FAIL part SM_head missing\'); process.exit(1)"', expect: 'KIT: OK' }, at);
+  const said = failed.problems.join('\n');
+  assert.match(said, /last output:[\s\S]*KIT: FAIL part SM_head missing/, 'the reason is in the message the agent and the log see');
+  const kept = /full output: (\S+)/.exec(said)?.[1] ?? '';
+  assert.match(readFileSync(kept, 'utf8'), /loading rig[\s\S]*SM_head missing/);
+  await runAppCheck({ start: 'node -e "console.log(\'KIT: OK\')"', expect: 'KIT: OK' }, at);
+  assert.match(readFileSync(kept, 'utf8'), /SM_head missing/, 'a later run that passes does not overwrite it');
+});
+
 const browser = findBrowser();
 
 test('a page that takes seconds to draw (a dev server compiling, data loading) is waited for, not failed', { skip: !findBrowser() && 'no browser installed', timeout: 180_000 }, async () => {

@@ -26,5 +26,18 @@ export async function runTerminal(check, where) {
   if (crash && !allowed(crash[0])) problems.push(`it crashed: ${screen.slice(crash.index).split('\n').slice(0, 3).join(' | ').slice(0, 300)}`);
   if (!screen.trim()) problems.push('it printed nothing: there is nothing on screen to see');
   else if (check.expect && !screen.includes(check.expect)) problems.push(`its output never shows "${check.expect}"`);
+  if (problems.length) problems.push(keep(where, screen));
   return { ok: problems.length === 0, problems, screenshot: file };
+}
+
+/**
+ * What a failed run printed: its last lines in the message, the whole of it in a file the next run (which
+ * may pass) does not overwrite. mechlore: checks that printed nothing or failed once left nothing saying why.
+ * @param {import('./index.js').Where} where @param {string} screen
+ */
+function keep(where, screen) {
+  const file = shotPath({ ...where, name: `${where.name}.failed-${new Date().toISOString().replace(/[:.]/g, '-')}` }, 'txt');
+  writeFileSync(file, screen);
+  const last = screen.trimEnd().split('\n').slice(-12).join('\n');
+  return `${last ? `last output:\n${last}\n` : ''}full output: ${file}`;
 }
