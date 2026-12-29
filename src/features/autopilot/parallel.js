@@ -7,6 +7,7 @@ import { heads, listRepos, repoDir, resetTo } from '../../core/repos.js';
 import { refreshConfig } from './adopt.js';
 import { mirrorWorkspace } from './mirror.js';
 import { removeWorktree, shareDeps } from '../../core/worktree.js';
+import { codeGraph, dropArtifact, forgetRemoved } from '../../core/code-graph.js';
 import { detach, reattach } from './trial-merge.js';
 import { clearUnfinishedMerge as clearMerge, mergeMainInto, snapshot as commitLocal } from './checkout.js';
 import { closeSync, existsSync, mkdirSync, openSync, writeFileSync } from 'node:fs';
@@ -125,6 +126,13 @@ export async function runParallel(ctx, group, opts) {
   // a run that was killed leaves its agents' work running in the worktrees (tests, dev servers): stop it
   const lost = existsSync(trees) ? reapOrphans(trees) : 0;
   if (lost) log(`stopped ${lost} orphaned process(es) a stopped run left in ${trees}`);
+  // the code graph keeps an index per checkout until told otherwise: those of removed worktrees go, a killed run's too
+  const graph = codeGraph(root, opts.agent, ctx.config.autopilot.lean ?? true);
+  const forget = async () => {
+    const gone = graph ? await forgetRemoved(graph, root, trees) : [];
+    if (gone.length) log(`deleted ${gone.length} code graph index(es) of removed worktrees`);
+  };
+  await forget();
   mkdirSync(statePath(root, 'claims'), { recursive: true });
   mkdirSync(statePath(root, 'workers'), { recursive: true });
 
@@ -156,6 +164,7 @@ export async function runParallel(ctx, group, opts) {
       }
       // Installed dependencies are not in git: share them instead of reinstalling per worktree.
       shareDeps(join(repoDir(root, r), 'node_modules'), w);
+      dropArtifact(w);
     }
     if (repos[0] !== '.') mirrorWorkspace(root, dir, repos);
     if (t.status === 'claimed') unlock(root, t.id);
@@ -383,6 +392,7 @@ export async function runParallel(ctx, group, opts) {
     await Promise.race([...running.values()].map((w) => w.done));
   }
 
+  await forget();
   const tasks = all();
   const blocked = tasks.filter((t) => t.status === 'blocked');
   const done = tasks.filter((t) => t.status === 'done').length;
