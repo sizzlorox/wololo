@@ -22,6 +22,18 @@ function update(ctx, id, mutate) {
   return { ok: true, summary: line(t), data: t };
 }
 
+/**
+ * A step autopilot holds lands through its gate, verifiers and tool check. An agent that closes,
+ * releases or removes it skips them, and a restarted run passes the step by with its verifier's work
+ * left behind. An agent is autopilot's (WOLOLO_AGENT) or any caller over MCP.
+ * @param {import('../../core/types.js').Ctx} ctx @param {string} id
+ */
+function autopilotHolds(ctx, id) {
+  if (!ctx.agent && !process.env.WOLOLO_AGENT) return undefined;
+  if (!readTask(ctx.root, id)?.agent?.startsWith('autopilot:')) return undefined;
+  return { ok: false, summary: `${id} is autopilot's step: autopilot closes it once the gate and its verifiers pass. Finish your work, commit it and exit.`, exitCode: 1 };
+}
+
 /** @type {import('../../core/types.js').Command[]} */
 export const commands = [
   {
@@ -121,11 +133,8 @@ export const commands = [
     args: [{ name: 'id', description: 'Task id', required: true }],
     options: { note: { type: 'string', description: 'Outcome / link to commit or PR' } },
     async run(input, ctx) {
-      // a step autopilot holds lands through its gate, verifiers and tool check: closing it from its own
-      // agent skips them, and a restarted run passes the step by with its verifier's work left behind
-      if (process.env.WOLOLO_AGENT && readTask(ctx.root, input.id)?.agent?.startsWith('autopilot:')) {
-        return { ok: false, summary: `${input.id} is autopilot's step: autopilot closes it once the gate and its verifiers pass. Finish your work, commit it and exit.`, exitCode: 1 };
-      }
+      const held = autopilotHolds(ctx, input.id);
+      if (held) return held;
       unlock(ctx.root, input.id);
       const r = update(ctx, input.id, (t) => {
         t.status = 'done';
@@ -147,6 +156,8 @@ export const commands = [
     summary: 'Give a claimed or blocked task back to the pool.',
     args: [{ name: 'id', description: 'Task id', required: true }],
     async run(input, ctx) {
+      const held = autopilotHolds(ctx, input.id);
+      if (held) return held;
       unlock(ctx.root, input.id);
       return update(ctx, input.id, (t) => {
         t.status = 'todo';
@@ -163,6 +174,8 @@ export const commands = [
     async run(input, ctx) {
       const t = readTask(ctx.root, input.id);
       if (!t) return { ok: false, summary: `no task ${input.id}` };
+      const held = autopilotHolds(ctx, input.id);
+      if (held) return held;
       removeTask(ctx.root, input.id);
       return { ok: true, summary: `removed ${line(t)}`, data: t };
     },

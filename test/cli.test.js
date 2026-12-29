@@ -144,6 +144,16 @@ test('queue clusters repeated findings and the board refuses double claims', () 
   assert.notEqual(agentDone.code, 0, "autopilot's agent cannot close the step it is building");
   assert.match(agentDone.out + agentDone.err, /autopilot/);
   assert.notEqual(wololo(['task', 'claim', stepId, '--agent', 'b']).code, 0, 'the refused close leaves autopilot holding it');
+  assert.notEqual(wololo(['task', 'release', stepId], { env: { WOLOLO_AGENT: '1' } }).code, 0, 'nor release it, to claim and close it itself');
+  assert.notEqual(wololo(['task', 'remove', stepId], { env: { WOLOLO_AGENT: '1' } }).code, 0, 'nor remove it');
+  const mcp = spawnSync(process.execPath, [BIN, 'mcp'], {
+    cwd: repo,
+    encoding: 'utf8',
+    env: (({ WOLOLO_AGENT, ...e }) => ({ ...e, WOLOLO_HOME: home }))(process.env),
+    input: [{ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } }, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'wololo_task_done', arguments: { id: stepId } } }].map((m) => JSON.stringify(m)).join('\n') + '\n',
+  });
+  const viaMcp = mcp.stdout.split('\n').filter(Boolean).map((l) => JSON.parse(l)).find((m) => m.id === 2);
+  assert.equal(viaMcp?.result?.isError, true, 'an agent calling over MCP is an agent even when its CLI drops WOLOLO_AGENT');
   assert.equal(wololo(['task', 'done', id], { env: { WOLOLO_AGENT: '1' } }).code, 0, 'a task autopilot does not hold closes as before');
   assert.equal(wololo(['task', 'done', stepId]).code, 0, 'a person (or autopilot itself) still can');
 });

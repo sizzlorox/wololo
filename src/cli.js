@@ -158,7 +158,7 @@ export async function main(argv, io) {
   }
 
   if (cmd === mcpCommand) {
-    await serve({ commands: COMMANDS, makeCtx: () => makeCtx(io), input: io.stdin, output: io.stdout, version: VERSION, tools: toolsFlag(rest) ?? mcpTools(ctx.config) });
+    await serve({ commands: COMMANDS, makeCtx: () => ({ ...makeCtx(io), agent: true }), input: io.stdin, output: io.stdout, version: VERSION, tools: toolsFlag(rest) ?? mcpTools(ctx.config) });
     return 0;
   }
 
