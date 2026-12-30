@@ -9,6 +9,9 @@ import { gitOut } from '../../core/git.js';
 import { launch } from '../watch/actions.js';
 
 import { readTask } from '../board/store.js';
+import { DEFAULT_GROUP } from '../board/command.js';
+import { heads } from '../../core/repos.js';
+import { afterMerge } from './outer.js';
 import { checkMcpFiles } from '../doctor/mcp.js';
 import { goalBlocker } from '../guard/tools.js';
 import { cpSync, existsSync } from 'node:fs';
@@ -54,7 +57,6 @@ export const commands = [
       agent: { type: 'string', description: 'Harness to drive headlessly (claude, codex, copilot, cursor, gemini, opencode, amp, aider, omp; default autopilot.agent)' },
       verifiers: { type: 'number', description: 'Verifier passes per green gate (tune to cost)' },
       max: { type: 'number', description: 'Max iterations per task' },
-      merge: { type: 'boolean', description: 'Run autopilot.mergeCommand when landed' },
       fixApp: { type: 'boolean', description: 'When an app step already fails, start anyway: with --plan or --group, repairing it is the first step' },
       dryRun: { type: 'boolean', description: 'Show what would run without spawning agents' },
     },
@@ -68,7 +70,7 @@ export const commands = [
       }
       const agent = input.agent ?? config.autopilot.agent;
       const verifiers = Math.min(input.verifiers ?? config.autopilot.verifiers, VERIFIER_FOCUS.length);
-      const opts = { agent, focuses: VERIFIER_FOCUS.slice(0, verifiers), max: input.max ?? config.autopilot.maxIterations, merge: input.merge };
+      const opts = { agent, focuses: VERIFIER_FOCUS.slice(0, verifiers), max: input.max ?? config.autopilot.maxIterations };
       const modes = ['goal', 'task', 'group'].filter((m) => input[m]);
       if (modes.length > 1) return { ok: false, summary: `use one of --goal, --task or --group, not ${modes.map((m) => `--${m}`).join(' and ')}`, exitCode: 2 };
       if (input.plan && !input.goal) return { ok: false, summary: '--plan needs --goal', exitCode: 2 };
@@ -189,9 +191,13 @@ export const commands = [
           runSync(ctx, {});
           return runWorker(ctx, task, opts);
         }
+        const before = heads(root);
         const single = await runLoop(ctx, { ...opts, goal, task });
         count(root, single.ok ? 'landed' : 'stopped');
-        if (single.ok) tasteSample(root, log);
+        if (single.ok) {
+          tasteSample(root, log);
+          await afterMerge(ctx, agent, task?.group ?? DEFAULT_GROUP, { title: task?.title ?? goal?.split('\n')[0] ?? 'autopilot', before, after: heads(root) }, log);
+        }
         return single;
       })();
       setStatus(root, { state: r.ok ? 'landed' : 'stopped', summary: r.summary.split('\n')[0], agent: null });

@@ -101,6 +101,18 @@ It stops when stuck and blocks that step; press `r` to retry or `s` to skip. Res
 
 **It never commits to `main`, `master`, `develop`, `stage`, `release/*` or similar.** A run started on one of those branches out first: a new branch named the way the repo names branches (`feature/…`, `fix/…`, `perf/…`), or, when resuming a plan, that plan's branch. The same happens on a detached HEAD. Before every commit and merge it checks again, so an agent that switches back to `main` mid-run cannot get its work committed there. Set your own list in `autopilot.protectedBranches`.
 
+**When you can't push to `main`.** `autopilot.deploy` is the only way work leaves the run, after every landing: a lone goal, each serial step, each parallel merge. To ship through pull requests, push the branch and open its PR, or update it if one is open:
+
+```json
+"deploy": { "run": "git push -u origin HEAD && (gh pr view >/dev/null 2>&1 || gh pr create --fill)" }
+```
+
+Make CI's `wololo gate --pr` a required check (`wololo init` writes the workflow): it runs every check in full, plus the `"when": "pr"` ones. GitHub merges to `main` once the repo's rules pass, by hand, or by itself if `run` ends with `&& gh pr merge --auto --squash`. On a repo you own that deploys on push (GitHub Pages, say), push to `main` and check it is live:
+
+```json
+"deploy": { "run": "git push origin HEAD:main", "check": "node tools/smoke-live.js" }
+```
+
 Headless agents run with full permissions (e.g. Claude `bypassPermissions`). Use autopilot only on code and machines you're willing to let an agent change.
 
 ### Showcase: Hollowmere, a town sim wololo is building

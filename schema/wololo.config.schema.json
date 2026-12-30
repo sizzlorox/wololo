@@ -88,7 +88,7 @@
         "cpus": { "type": "integer", "minimum": 1, "description": "Cores everything autopilot starts may use, together (default: a sixth of the machine). The run and all it starts also run below normal priority, so the person's own apps keep the machine." },
         "maxProcessGB": { "type": "number", "exclusiveMinimum": 0, "description": "Memory any one process the run starts may use before it is killed and logged to .wololo/state/killed.jsonl (default 6): a leak fails one check instead of taking the person's machine." },
         "workers": { "type": "integer", "minimum": 1, "maximum": 8, "description": "How many plan steps autopilot builds at once, each by its own agent in its own git worktree, merged back one at a time through the gate (default 1). Agents share one model server: on a local GPU more workers split its context and speed." },
-        "mergeCommand": { "type": "string" },
+        "mergeCommand": { "not": {}, "errorMessage": "autopilot.mergeCommand was removed: autopilot ships only through autopilot.deploy, after every merge that lands green and tastes clean. Move the command to autopilot.deploy.run." },
         "contextWindow": { "type": "integer", "minimum": 1000, "description": "Agent context window in tokens. Sizes planned tasks and caps the output handed to agents." },
         "stuckAfter": { "type": "integer", "minimum": 1, "description": "Stop when the same gate failure survives this many fix attempts (default 2)." },
         "agentTimeoutMinutes": { "type": "number", "minimum": 0, "description": "Kill an agent run (and everything it spawned) after this many minutes, then let the gate decide what happens next (default 45; 0 = no limit)." },

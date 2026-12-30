@@ -3,7 +3,6 @@ import { raise } from '../guard/lock.js';
 import { listShots } from '../verify/app/run.js';
 import { goalText, mcpMentions, missingServers, stepTools, unusedServers } from '../guard/tools.js';
 import { aheadOfMainHeads, changedSince, commitAll, commitsSince as since, dirty, forkPoints, heads, listRepos, repoDir, snapshot } from '../../core/repos.js';
-import { sh } from '../../core/exec.js';
 import { CONFIG_FILE, recordEvent } from '../../core/state.js';
 import { shortHash, tail } from '../../core/text.js';
 import { commands as boardCommands } from '../board/command.js';
@@ -142,7 +141,6 @@ export const gateFailures = (gate) => gate.parts.filter((p) => !p.ok).flatMap((p
  * @property {string} agent
  * @property {string[]} focuses
  * @property {number} max
- * @property {boolean} [merge]
  * @property {string} [goal]       build this first
  * @property {string} [judgeGoal]  what the judge scores the work against when there is no goal to build
  *   (a merger's fix-up loop): without it every round was red on "pending judgment"
@@ -290,14 +288,9 @@ async function stepLoop(ctx, opts) {
     // Not from a step's worktree either (a merger's fixer loop): v-sim-v2, the lock took step -122's tree,
     // its merge then failed, and every later step failed the ratchet on tests main never had.
     if (!process.env.WOLOLO_WORKER && ctx.stage !== 'step') raise(ctx, `autopilot: ${task?.id ?? 'goal'}`);
-    let merged = '';
-    if (opts.merge) {
-      const m = await sh(config.autopilot.mergeCommand, { cwd: root });
-      merged = m.code === 0 ? 'merged' : `merge failed: ${tail(m.stderr, 5)}`;
-    }
     // what it looked like when it landed, for a human sampling the work (Review tab, or open the file)
     const shots = listShots(root).filter((f) => statSync(f).mtimeMs >= started);
-    const summary = `landed after ${i} iteration(s), ${findings} verifier finding(s)${caveat ? ` (${caveat})` : ''}${merged ? `; ${merged}` : ''}${shots.length ? `; screenshots: ${shots.join(', ')}` : ''}`;
+    const summary = `landed after ${i} iteration(s), ${findings} verifier finding(s)${caveat ? ` (${caveat})` : ''}${shots.length ? `; screenshots: ${shots.join(', ')}` : ''}`;
     recordEvent(root, { type: 'autopilot', ok: true, iterations: i, findings, agent: opts.agent });
     await onTask('task done', { note: `autopilot: ${summary}` });
     return { ok: true, summary, data: { iterations: i, findings } };

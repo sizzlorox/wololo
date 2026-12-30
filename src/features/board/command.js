@@ -4,6 +4,9 @@ import { isAgent } from '../guard/lock.js';
 import { post } from './inbox.js';
 import { lock, readTask, readTasks, removeTask, unlock, writeTask } from './store.js';
 
+/** Where a task goes when nothing names a group. */
+export const DEFAULT_GROUP = 'general';
+
 /** @param {import('./store.js').Task} t */
 const line = (t) =>
   `${t.id} [${t.group}] ${t.status}${t.agent ? ` by ${t.agent}` : ''}${t.blockedOn ? ` on ${t.blockedOn}` : ''} — ${truncate(t.title, 80)} (${age(Date.now() - Date.parse(t.updated))})`;
@@ -42,7 +45,7 @@ export const commands = [
     summary: 'Create a task under a coordinator group. Refuses near-duplicates so agents never double up.',
     args: [{ name: 'title', description: 'What outcome is wanted', required: true }],
     options: {
-      group: { type: 'string', description: 'Coordinator group (one coordinator per group)', default: 'general' },
+      group: { type: 'string', description: 'Coordinator group (one coordinator per group)', default: DEFAULT_GROUP },
       body: { type: 'string', description: 'Intent, constraints, definition of done' },
       fromQueue: { type: 'string[]', description: 'Queue item ids this task absorbs' },
       force: { type: 'boolean', description: 'Create even if a similar open task exists' },

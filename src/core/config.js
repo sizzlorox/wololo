@@ -30,7 +30,7 @@ export const HARNESSES = /** @type {const} */ (['claude', 'codex', 'copilot', 'c
  * @property {string[]} ignore
  * @property {{ steps: VerifyStep[], timeoutSec: number, slowSec?: number }} verify
  * @property {{ minScore: number, requireJudgment: boolean }} gate
- * @property {{ agent: string, command?: string[], verifiers: number, hunters?: number, maxIterations: number, verifierRounds?: number, workers?: number, cpus?: number, maxProcessGB?: number, models?: Record<string, string>, learn?: 'auto' | 'suggest' | 'off', hillClimb?: number, hillClimbVisual?: number, protectedBranches?: string[], base?: string, repos?: Record<string, { base?: string, verify?: VerifyStep[] }>, mergeCommand: string, contextWindow?: number, stuckAfter?: number, agentTimeoutMinutes?: number, budget?: { tokens: number, hours?: number }, stallMinutes?: number, gapRounds?: number, goalCheck?: string, deploy?: { run: string, check?: string, timeoutSec?: number }, thinking?: string, lean?: boolean, roles?: Partial<Record<import('../features/autopilot/roles.js').Role, { models?: Record<string, string>, thinking?: string }>>, env?: Record<string, string> }} autopilot
+ * @property {{ agent: string, command?: string[], verifiers: number, hunters?: number, maxIterations: number, verifierRounds?: number, workers?: number, cpus?: number, maxProcessGB?: number, models?: Record<string, string>, learn?: 'auto' | 'suggest' | 'off', hillClimb?: number, hillClimbVisual?: number, protectedBranches?: string[], base?: string, repos?: Record<string, { base?: string, verify?: VerifyStep[] }>, contextWindow?: number, stuckAfter?: number, agentTimeoutMinutes?: number, budget?: { tokens: number, hours?: number }, stallMinutes?: number, gapRounds?: number, goalCheck?: string, deploy?: { run: string, check?: string, timeoutSec?: number }, thinking?: string, lean?: boolean, roles?: Partial<Record<import('../features/autopilot/roles.js').Role, { models?: Record<string, string>, thinking?: string }>>, env?: Record<string, string> }} autopilot
  * @property {{ tools?: string[] }} [mcp]
  * @property {Source[]} sources
  * @property {{ provider: 'github' | 'none', setup: string[] }} ci
@@ -45,7 +45,7 @@ export function defaultConfig(root) {
     ignore: ['.git/**', '**/node_modules/**', 'dist/**', 'build/**', 'coverage/**', 'vendor/**', '.venv/**', 'target/**'],
     verify: { steps: [], timeoutSec: 900 },
     gate: { minScore: 0.8, requireJudgment: false },
-    autopilot: { agent: 'claude', verifiers: 1, maxIterations: 5, mergeCommand: 'gh pr merge --auto --squash', workers: 1 },
+    autopilot: { agent: 'claude', verifiers: 1, maxIterations: 5, workers: 1 },
     sources: [],
     ci: { provider: 'github', setup: [] },
   };
