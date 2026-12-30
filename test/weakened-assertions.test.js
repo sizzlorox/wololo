@@ -75,7 +75,7 @@ test('a deleted test file lost every assertion it had', () => {
 });
 
 test('no range (nothing merged) flags nothing', () => {
-  const r = repo({ 'a.test.js': 'expect(1).toBe(1);\n' });
+  const r = repo({ 'a.test.js': 'expect(f()).toBe(1);\n' });
   assert.deepEqual(weakenedAssertions(r.root, r.first, r.first), []);
   r.done();
 });
