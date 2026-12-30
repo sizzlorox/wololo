@@ -302,7 +302,7 @@ export function plannerPrompt(bin, goal, planPath, opts) {
  * @param {string[]} done  titles of the steps that landed
  * @param {string[]} markers  unfinished-work markers found by `git grep` (file:line: text)
  * @param {string} gapsPath
- * @param {{ window?: string, maxTasks: number, rules?: string[], size?: string, waiting?: string[], planned?: string[], shots?: string[] }} opts  waiting: steps blocked on a person, with why; planned: other open steps; shots: what the app showed
+ * @param {{ window?: string, maxTasks: number, rules?: string[], size?: string, waiting?: string[], planned?: string[], shots?: string[], goalCheck?: string, unmet?: string }} opts  waiting: steps blocked on a person, with why; planned: other open steps; shots: what the app showed; goalCheck, unmet: the project's goal check and what it still finds missing
  */
 export function gapReviewPrompt(bin, goal, done, markers, gapsPath, opts) {
   return [
@@ -326,6 +326,14 @@ export function gapReviewPrompt(bin, goal, done, markers, gapsPath, opts) {
       : []),
     ...(opts.waiting?.length ? ['Steps waiting on a person (do not add them again or work around them; they resume when the person acts):', ...opts.waiting.map((w) => `- ${w}`), ''] : []),
     ...(opts.planned?.length ? ['Steps already planned or being built (do not add them again, under any title):', ...opts.planned.map((w) => `- ${w}`), ''] : []),
+    ...(opts.unmet
+      ? [
+          `The goal is NOT met: \`${opts.goalCheck}\` decides that, not you, and it still fails. What it printed:`,
+          opts.unmet,
+          'Plan the steps that make it pass for real, in the order they depend on each other. Never plan a step that changes the check, or only its records, to make it pass.',
+          '',
+        ]
+      : []),
     'Compare the goal with what the repo actually does. Find what is missing or only half built: features the goal names that do not exist, stubs and placeholders, markers above, flows that do not work end to end. Run the app or its tests if that tells you more.',
     'Search and sample; do not read everything.',
     ...(opts.window ? [`Your context is small (${opts.window}): look at git log --oneline and targeted searches, and write the findings file early.`, ...(opts.rules ?? [])] : []),
@@ -333,7 +341,7 @@ export function gapReviewPrompt(bin, goal, done, markers, gapsPath, opts) {
     `Each gap becomes a step built by a fresh agent, so make each one small (${opts.size ?? 'a few files, one behaviour'}), verifiable on its own and ordered. At most ${opts.maxTasks}; the most important first.`,
     '',
     `Write your findings to ${gapsPath} as JSON: {"tasks": [{"title": "imperative, under 80 chars", "body": "what is missing, how done is verified"}]}`,
-    'If the goal is fully met, write {"tasks": []}.',
+    ...(opts.unmet ? [] : ['If the goal is fully met, write {"tasks": []}.']),
     `Do not create board tasks yourself and do not commit; wololo (${bin}) reads the file.`,
   ].join('\n');
 }

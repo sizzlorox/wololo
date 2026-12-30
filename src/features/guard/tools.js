@@ -40,11 +40,13 @@ export function mcpMentions(text) {
 }
 
 /**
- * A goal plus the documents it points at (a BRIEF.md, a spec): requirements often live there.
+ * A goal plus the documents it points at (a BRIEF.md, a spec): requirements often live there. Not the
+ * harness's own files: they say how agents work here, and the seeded verify-app skill's "e.g. Playwright
+ * MCP" stopped a goal that only pointed at it.
  * @param {string} root @param {string} goal
  */
 export function goalText(root, goal) {
-  const docs = [...new Set(goal.match(/[\w./-]+\.(md|txt)\b/g) ?? [])].map((f) => join(root, f)).filter((f) => existsSync(f));
+  const docs = [...new Set(goal.match(/[\w./-]+\.(md|txt)\b/g) ?? [])].filter((f) => !/^(\.\/)?\.wololo\//.test(f)).map((f) => join(root, f)).filter((f) => existsSync(f));
   return [goal, ...docs.map((f) => readFileSync(f, 'utf8'))].join('\n\n');
 }
 

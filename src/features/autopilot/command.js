@@ -2,7 +2,8 @@ import { reapRecorded } from '../../core/exec.js';
 import { basename, dirname, join, resolve } from 'node:path';
 import { readText } from '../../core/files.js';
 import { startKeeper, throttle } from '../../core/throttle.js';
-import { appBlocker, startBlocker } from './preflight.js';
+import { appBlocker, failingApps, startBlocker } from './preflight.js';
+import { addAppRepair } from './screens.js';
 import { recordSelf } from '../guard/self.js';
 import { gitOut } from '../../core/git.js';
 import { launch } from '../watch/actions.js';
@@ -54,6 +55,7 @@ export const commands = [
       verifiers: { type: 'number', description: 'Verifier passes per green gate (tune to cost)' },
       max: { type: 'number', description: 'Max iterations per task' },
       merge: { type: 'boolean', description: 'Run autopilot.mergeCommand when landed' },
+      fixApp: { type: 'boolean', description: 'When an app step already fails, start anyway: with --plan or --group, repairing it is the first step' },
       dryRun: { type: 'boolean', description: 'Show what would run without spawning agents' },
     },
     async run(input, ctx) {
@@ -158,7 +160,12 @@ export const commands = [
         return { ok: false, summary: blocked, exitCode: 2 };
       }
       // the app opens before anyone builds on it: an error page found at the gate costs every visual step
-      const unopened = process.env.WOLOLO_WORKER ? undefined : await appBlocker(ctx, log);
+      const failing = process.env.WOLOLO_WORKER ? [] : await failingApps(ctx, log);
+      const unopened = input.fixApp ? undefined : appBlocker(ctx, failing);
+      const repairFirst = (/** @type {string} */ group) => {
+        const step = input.fixApp && addAppRepair(ctx, group, failing);
+        if (step) log(`app steps fail before anything is built: "${step.title}" comes first; every other step waits on it`);
+      };
       if (unopened) {
         setStatus(root, { state: 'stopped', summary: unopened.split('\n')[0], agent: null });
         return { ok: false, summary: unopened, exitCode: 2 };
@@ -169,9 +176,13 @@ export const commands = [
           if (!planned.ok) return { ok: false, summary: `planning failed: ${planned.error}` };
           setStatus(root, { group: planned.group });
           rememberBranch(root, planned.group, gitOut(root, ['rev-parse', '--abbrev-ref', 'HEAD']));
+          repairFirst(planned.group);
           return buildGroup(ctx, planned.group, opts);
         }
-        if (input.group) return buildGroup(ctx, input.group, opts);
+        if (input.group) {
+          repairFirst(input.group);
+          return buildGroup(ctx, input.group, opts);
+        }
         if (process.env.WOLOLO_WORKER && task) {
           // a worktree has only what was committed: generate the harness files here (hooks, settings,
           // CLAUDE.md), or the worker's agent runs without wololo's checks and its gate sees drift

@@ -266,6 +266,15 @@ test('terminal apps: what they print is the screen; crashes, silence and missing
   assert.match((await runAppCheck({}, where('nothing'))).problems.join(), /nothing to run/);
 });
 
+test('a command that has not shown what it must is waited for past waitMs, up to settleMs', { timeout: 60_000 }, async () => {
+  // mechlore: checks that load a level in a running editor were killed at the default 3 s
+  const slow = (/** @type {number} */ ms) => `node -e "console.log('loading'); setTimeout(() => console.log('KIT: OK'), ${ms})"`;
+  const r = await runAppCheck({ start: slow(2000), expect: 'KIT: OK', waitMs: 200 }, where('cli-slow'));
+  assert.deepEqual(r.problems, []);
+  const cut = await runAppCheck({ start: slow(20_000), expect: 'KIT: OK', waitMs: 200, settleMs: 500 }, where('cli-too-slow'));
+  assert.match(cut.problems.join('\n'), /never shows "KIT: OK"/, 'the wait ends');
+});
+
 test('a failed terminal step keeps what it printed: the last lines in the message, the whole screen apart from the next run', { timeout: 60_000 }, async () => {
   // mechlore: mech-editor printed nothing twice and turn-editor failed once; neither left anything that said why
   const at = where('cli-kept');

@@ -4,6 +4,7 @@ import { seenByPeople, uiFile } from '../guard/coverage.js';
 import { detect } from '../init/detect.js';
 import { allSteps } from '../verify/command.js';
 import { findBrowser } from '../verify/app/web.js';
+import { clip } from './budget.js';
 
 /**
  * A step that changes what people see cannot land until a verify step opens the app (the gate's
@@ -113,4 +114,46 @@ export function addAppSetup(ctx, group) {
   writeTask(ctx.root, setup);
   for (const t of visual) writeTask(ctx.root, { ...t, deps: [...new Set([...(t.deps ?? []), id])] });
   return setup;
+}
+
+/**
+ * --fix-app: the app steps that fail before anything is built become the group's first step, and every
+ * open step waits on it. mechlore: a project moved to another computer could not start the very plan
+ * that was to get its app checks passing there. One step per group: a later failure reopens it.
+ * @param {import('../../core/types.js').Ctx} ctx @param {string} group
+ * @param {{ name: string, why: string }[]} failed
+ * @returns {import('../board/store.js').Task | undefined} the step, unless it is already open
+ */
+export function addAppRepair(ctx, group, failed) {
+  const tasks = readTasks(ctx.root).filter((t) => t.group === group);
+  const id = `${group}-app-repair`;
+  const earlier = tasks.find((t) => t.id === id);
+  if (!failed.length || !tasks.length || (earlier && earlier.status !== 'done')) return undefined;
+  const now = new Date().toISOString();
+  const names = failed.map((f) => f.name);
+  /** @type {import('../board/store.js').Task} */
+  const repair = {
+    id,
+    title: `Make the app checks pass: ${names.join(', ')}`,
+    group,
+    body: [
+      'These app steps fail before anything is built, so no step could pass the gate:',
+      ...failed.map((f) => `- ${f.name}: ${clip(f.why, 2000)}`),
+      '',
+      'Find why each one fails here (this computer, its data, its timing) and fix the cause. Never remove a check, loosen it or skip it.',
+      ...names.map((n) => `Check it: ${ctx.config.bin} verify --step "${n}"`),
+    ].join('\n'),
+    status: 'todo',
+    queue: [],
+    notes: [...(earlier?.notes ?? []), `${now} added by wololo: --fix-app`],
+    seq: earlier?.seq ?? Math.min(...tasks.map((t) => t.seq ?? 0)) - 0.5,
+    deps: [],
+    touches: [],
+    goal: tasks.find((t) => t.goal)?.goal,
+    created: earlier?.created ?? now,
+    updated: now,
+  };
+  writeTask(ctx.root, repair);
+  for (const t of tasks.filter((t) => t.status !== 'done')) writeTask(ctx.root, { ...t, deps: [...new Set([...(t.deps ?? []), id])] });
+  return repair;
 }

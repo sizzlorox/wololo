@@ -5,16 +5,21 @@ const ANSI = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|\x1b[()][\w]/g;
 
 /**
  * A CLI or terminal app: run it; what it prints is its screen. A program that ends must exit 0;
- * one that keeps running (a TUI, a server) is stopped after waitMs and judged on what it showed.
+ * one that keeps running (a TUI, a server) is stopped after waitMs and judged on what it showed. While it
+ * runs without having shown `expect` it gets settleMs more, as a web page does (mechlore: checks that
+ * wait on a busy editor were cut off at 3 s, in the middle of loading a level).
  * Fails on a crash, on nothing printed, or on missing expected text.
  * @param {import('./index.js').AppCheck} check @param {import('./index.js').Where} where
  * @returns {Promise<import('./index.js').AppResult>}
  */
 export async function runTerminal(check, where) {
   const app = startApp(/** @type {string} */ (check.start), where.cwd);
+  const shown = () => app.output().replace(ANSI, '').replace(/\r(?!\n)/g, '\n');
   await Promise.race([app.exited, sleep(check.waitMs ?? 3000)]);
+  const until = Date.now() + (check.settleMs ?? 60_000);
+  while (check.expect && app.exit() === null && !shown().includes(check.expect) && Date.now() < until) await Promise.race([app.exited, sleep(200)]);
   app.stop();
-  const screen = app.output().replace(ANSI, '').replace(/\r(?!\n)/g, '\n');
+  const screen = shown();
   const file = shotPath(where, 'txt');
   writeFileSync(file, screen);
   const allowed = (/** @type {string} */ s) => (check.allow ?? []).some((a) => s.includes(a));

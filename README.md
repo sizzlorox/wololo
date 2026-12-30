@@ -87,6 +87,10 @@ Open Hillclimb directly with `wololo tui --tab hillclimb`. The top line follows 
 2. Fresh agents build each step: builder, then fixers until the gate is green, then verifiers.
 3. A gap reviewer adds whatever is still missing.
 
+**Goals bigger than one plan:** set `autopilot.goalCheck` to a command that exits 0 only when the goal is met, for example a script that lists every line of your spec no test proves yet. It decides, not the reviewer: gap reviews keep adding steps until it passes, and the run stops as unmet after `gapRounds` reviews in a row that change nothing.
+
+**App checks that already fail** stop a run before it starts. `--fix-app` starts anyway and makes repairing them the first step.
+
 A step that passes also gets hill-climbed (`autopilot.hillClimb`, 1 round by default) against `.wololo/rubric.json`: a judge scores it, an improver works on the weakest criterion, and the change stays only if the gate is green and the score went up.
 
 After each step lands, a share of its commits is sampled for you to review (the Review tab), at the trust ladder's rate. Reviews never block the run.
@@ -243,7 +247,8 @@ The Transcript tab shows what is sent: prompts, tool results (including file con
 | `verifierRounds` | – | Most verifier rounds that fix something, per step; then a green gate lands it. For small apps set 1, not a low `maxIterations`: a red first gate uses up that one round and the step lands with no verifier |
 | `verifiers` | 1 | Verifier passes per green gate |
 | `hunters` | 0 | Verifiers that look at once instead (up to 5), each with its own focus in its own throwaway worktree; one fixer then fixes everything they found. Less waiting per round, more tokens. They run `roles.verifier`, the fixer `roles.fixer` |
-| `gapRounds` | 3 | Gap reviews after a plan lands |
+| `gapRounds` | 3 | Gap reviews after a plan lands; with `goalCheck`, how many in a row may change nothing |
+| `goalCheck` | – | Command that decides whether the goal is met (exit 0). Until then gap reviews keep adding steps. It should print only what is missing |
 | `agentTimeoutMinutes` / `stallMinutes` | 45 / 20 | Kill limits |
 | `budget` | – | Tokens for all agents together, e.g. `{"tokens": 3000000, "hours": 5}`: a new agent waits until the last 5h spent less. Cache reads count a tenth; a running agent is never cut off |
 

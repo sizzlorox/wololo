@@ -382,6 +382,8 @@ test('tools: what a goal and its steps need, what is configured, and whether a s
   const p = project();
   p.w('BRIEF.md', 'Art comes from the `pixellab` MCP server.');
   assert.match(goalText(p.root, 'Read BRIEF.md and build it'), /pixellab/, 'documents the goal points at count');
+  p.w('.wololo/skills/verify-app/SKILL.md', 'TODO(wololo): how to drive it like a user. e.g. Playwright MCP against http://localhost:3000');
+  assert.deepEqual(mcpMentions(goalText(p.root, 'Read BRIEF.md and .wololo/skills/verify-app/SKILL.md, then build it')), ['pixellab'], 'wololo\'s own files name no tool the goal needs');
   const home = mkdtempSync(join(tmpdir(), 'wololo-home-'));
   const was = { USERPROFILE: process.env.USERPROFILE, HOME: process.env.HOME };
   process.env.USERPROFILE = process.env.HOME = home;

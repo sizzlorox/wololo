@@ -35,20 +35,29 @@ export function startBlocker(root, config, agent) {
  * fixers cannot fix seed data they never see. Better said up front, while a person is there.
  * @param {import('../../core/types.js').Ctx} ctx
  * @param {(msg: string) => void} log
- * @returns {Promise<string | undefined>} why the run must not start
+ * @returns {Promise<{ name: string, why: string }[]>} the app steps that fail, with what they said
  */
-export async function appBlocker(ctx, log) {
+export async function failingApps(ctx, log) {
   const failed = [];
   for (const step of allSteps(ctx).filter((s) => s.app)) {
     const app = /** @type {import('../verify/app/index.js').AppCheck} */ (step.app);
     if (app.url && !app.expect) log(`warning: app step ${step.name} has no expect: any page passes it, an error page too. Set one: an element the screen must show`);
     const r = await runAppCheck(app, { cwd: step.cwd, root: ctx.root, name: step.name });
-    if (!r.ok) failed.push(`${step.name}: ${r.problems.join('\n    ')}`);
+    if (!r.ok) failed.push({ name: step.name, why: r.problems.join('\n    ') });
   }
+  return failed;
+}
+
+/**
+ * @param {import('../../core/types.js').Ctx} ctx
+ * @param {{ name: string, why: string }[]} failed
+ * @returns {string | undefined} why the run must not start
+ */
+export function appBlocker(ctx, failed) {
   if (!failed.length) return undefined;
   return [
     'not started: an app step fails before anything is built, so every step that changes what people see would fail the gate:',
-    ...failed.map((f) => `  ${f}`),
-    `Fix the local stack (seed data, env, the dev server) or the step, check it with ${ctx.config.bin} verify --step "<name>", then start again.`,
+    ...failed.map((f) => `  ${f.name}: ${f.why}`),
+    `Fix the local stack (seed data, env, the dev server) or the step, check it with ${ctx.config.bin} verify --step "<name>", then start again. Or start with --fix-app: agents repair it as the first step.`,
   ].join('\n');
 }

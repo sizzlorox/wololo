@@ -19,7 +19,7 @@ import { runWindow } from './window.js';
  * @property {string} [window]   title of the window the app opens ("*": any window it opens)
  * @property {string} [expect]   url: CSS selector that must be on screen and not blank (default body); terminal: text the output must contain
  * @property {number} [waitMs]   how long to let it run before looking (default 3000; window 5000)
- * @property {number} [settleMs] url: after waitMs, keep looking this long for `expect` drawn before failing (default 60000)
+ * @property {number} [settleMs] url, terminal: after waitMs, keep looking this long for `expect` before failing (default 60000)
  * @property {number} [watchMs]  url: keep watching this long after the first screenshot, taking `frames` evenly spread frames (<name>-t<N>s.png), so judges see behaviour over time (default 30000 when expect is a canvas, else 0)
  * @property {number} [frames]   url: how many frames over watchMs (default 6)
  * @property {number} [burst]    url: then this many consecutive frames 0.1 s apart (<name>-b<N>.png), to see how things move (default 4 when watching)

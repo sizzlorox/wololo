@@ -6,7 +6,7 @@ import { loadConfig } from '../src/core/config.js';
 import { readTasks } from '../src/features/board/store.js';
 import { plan } from '../src/features/autopilot/plan.js';
 import { appSetupBlocker } from '../src/features/autopilot/screens.js';
-import { appBlocker } from '../src/features/autopilot/preflight.js';
+import { appBlocker, failingApps } from '../src/features/autopilot/preflight.js';
 import { findBrowser } from '../src/features/verify/app/web.js';
 import { LOG, prompts, repo, scratch, setup, wololo } from './helpers/autopilot-fixture.js';
 
@@ -77,11 +77,11 @@ test('preflight: an app step whose page redirects to an error page is reported b
 }).listen(5297);`,
   );
   setup({}, { verify: { steps: [{ name: 'test', run: 'npm test' }, { name: 'details', app: { start: 'node server.cjs', url: 'http://127.0.0.1:5297/items/1', expect: 'h1', waitMs: 200 } }] } });
-  const no = await appBlocker(ctx(), () => {});
+  const no = appBlocker(ctx(), await failingApps(ctx(), () => {}));
   assert.match(no ?? '', /^not started: an app step fails/);
   assert.match(no ?? '', /details: redirected from http:\/\/127\.0\.0\.1:5297\/items\/1 to http:\/\/127\.0\.0\.1:5297\/errors\/x/);
   setup({}, { verify: { steps: [{ name: 'test', run: 'npm test' }] } });
-  assert.equal(await appBlocker(ctx(), () => {}), undefined, 'no app step: nothing to open');
+  assert.equal(appBlocker(ctx(), await failingApps(ctx(), () => {})), undefined, 'no app step: nothing to open');
 });
 
 test('an app step that fails at preflight stops the run before any agent is spawned', () => {
