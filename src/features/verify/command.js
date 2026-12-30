@@ -14,7 +14,7 @@ import { remoteCommand } from './remote.js';
 import { repoSteps } from './steps.js';
 import { approvable, notHuman } from '../guard/lock.js';
 import { adoptMissing } from '../guard/coverage.js';
-import { changeBase, changedFiles, outsideRadius, passKey, passedAt, rememberPass } from './blast.js';
+import { changeBase, changedFiles, outsideRadius, passKey, passedAt, rememberPass, untraced } from './blast.js';
 
 /**
  * @typedef {{ name: string, ok: boolean, code: number, ms: number, output: string, timedOut: boolean, screenshot?: string, cached?: string }} StepResult  screenshot: what an app step saw, kept for the judge and a human; cached: when it passed on this same tree (not run again)
@@ -106,8 +106,10 @@ export async function runVerify(ctx, opts) {
       const started = Date.now();
       // blast radius: measured from where this change began; the PR gate (no base) runs everything in full
       const base = step.repo ? bases[step.repo] : undefined;
-      const narrows = !!(base && (step.paths?.length || step.related));
-      if (narrows && base && outsideRadius(step.paths, changedFiles(step.cwd, base))) {
+      const changed = base && (step.paths?.length || step.related) ? changedFiles(step.cwd, base) : undefined;
+      const related = step.related && !untraced(step.cwd, changed).length ? step.related : undefined;
+      const narrows = !!(base && (step.paths?.length || related));
+      if (narrows && base && outsideRadius(step.paths, changed)) {
         skipped.push({ name: step.name, why: `no changed file is in its blast radius (${step.paths?.join(', ')})` });
         continue;
       }
@@ -115,7 +117,7 @@ export async function runVerify(ctx, opts) {
       // naming a step (--step) always runs it: that is how a person re-runs a check to see it for themselves
       // the base is part of the key only where it changes what runs (a related command); a step run in full
       // passes the same on a tree whatever base it was measured from, so the landing gate reuses an agent's pass
-      const key = opts.steps?.length ? undefined : passKey(def, step.cwd, narrows && step.related ? base : undefined);
+      const key = opts.steps?.length ? undefined : passKey(def, step.cwd, narrows && related ? base : undefined);
       const at = passedAt(root, key);
       if (at) {
         results.push({ name: step.name, ok: true, code: 0, ms: 0, timedOut: false, output: '', cached: at });
@@ -126,7 +128,7 @@ export async function runVerify(ctx, opts) {
         results.push({ name: step.name, ok: w.ok, code: w.ok ? 0 : 1, ms: Date.now() - started, timedOut: false, output: w.ok ? '' : w.problems.join('\n'), screenshot: w.screenshot });
       } else if (!step.run) results.push({ name: step.name, ok: false, code: 1, ms: 0, timedOut: false, output: 'this step has neither run (a command) nor app (something to open and look at)' });
       else {
-        const cmd = narrows && base && step.related ? step.related.replaceAll('{{base}}', base) : step.run;
+        const cmd = narrows && base && related ? related.replaceAll('{{base}}', base) : step.run;
         const locked = /^pytest(?:\s|$)/.test(cmd) && existsSync(join(step.cwd, 'uv.lock'));
         const run = remoteCommand(step, locked ? `uv run --locked ${cmd}` : cmd);
         // a script that opens its own browser (Playwright) takes the run's browser turn like an app check:

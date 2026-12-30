@@ -71,6 +71,26 @@ export function changedFiles(cwd, base) {
   return [...new Set(runs.flatMap((r) => (r.stdout ?? '').split('\0').filter(Boolean)))];
 }
 
+/** Source a related command (vitest --changed, jest --findRelatedTests) traces through imports. */
+const MODULE = /\.(?:[cm]?[jt]sx?|vue|svelte|py)$/;
+const TEST_FILES = [':(glob)**/*.test.*', ':(glob)**/*.spec.*', ':(glob)**/test_*.py', ':(glob)**/*_test.*'];
+
+/**
+ * Changed files a related command cannot see: not a module, yet a test names it (read with readFileSync,
+ * open(), a path join). Any such file means the related command would miss a test this change can break.
+ * ponytail: matches the base name anywhere in a test file, so a common name (index.md) runs the full command
+ * more often than needed.
+ * @param {string} cwd @param {string[] | undefined} files  undefined: not known
+ */
+export function untraced(cwd, files) {
+  if (!files) return [];
+  return files.filter((f) => {
+    if (MODULE.test(f)) return false;
+    const name = f.split('/').pop() ?? f;
+    return git(cwd, ['grep', '-q', '--untracked', '-F', '-e', name, '--', ...TEST_FILES]).status === 0;
+  });
+}
+
 /**
  * The step's blast radius misses this change: it lists paths (globs) and no changed file matches one.
  * @param {string[] | undefined} paths @param {string[] | undefined} files  undefined: not known, so the step runs

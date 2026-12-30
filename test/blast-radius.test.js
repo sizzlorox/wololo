@@ -48,6 +48,25 @@ test('a worker runs only its blast radius: paths skip a check the change cannot 
   w.done();
 });
 
+test('a related command runs in full when a test reads a changed file no import reaches', async () => {
+  // Hollowmere: a merger rewrote package.json, which tests/gate-browser-checks.test.ts reads with readFileSync;
+  // vitest --changed follows imports only, so the merge gate passed and the branch was left red
+  const w = worker();
+  const g = (/** @type {string[]} */ a) => spawnSync('git', a, { cwd: w.wt, encoding: 'utf8' });
+  mkdirSync(join(w.wt, 'tests'), { recursive: true });
+  writeFileSync(join(w.wt, 'tests', 'hygiene.test.js'), "readFileSync('docs/notes.md')\n");
+  g(['add', '-A']);
+  g(['commit', '-qm', 'test']);
+  const steps = [{ name: 'tests', run: FAIL, related: 'node -e "process.exit(0)" {{base}}' }];
+  const read = await runVerify(w.ctx(steps), { stage: 'merge', record: false });
+  assert.equal(read.results[0].ok, false, 'docs/notes.md changed and a test names it: the full command ran');
+  writeFileSync(join(w.wt, 'tests', 'hygiene.test.js'), "readFileSync('other.md')\n");
+  g(['commit', '-qam', 'unread']);
+  const unread = await runVerify(w.ctx(steps), { stage: 'merge', record: false });
+  assert.equal(unread.results[0].ok, true, 'no test names a changed non-code file: still narrowed');
+  w.done();
+});
+
 test('a one-worker step in the main checkout runs only its blast radius, from the commit the step began at', async () => {
   // mechlore: one worker, no worktree, so no base was known and all 16 Unreal checks ran at every gate (59 gates in a day)
   const { markStepBase, clearStepBase } = await import('../src/features/verify/blast.js');
