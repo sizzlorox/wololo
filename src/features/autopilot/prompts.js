@@ -347,6 +347,30 @@ export function gapReviewPrompt(bin, goal, done, markers, gapsPath, opts) {
 }
 
 /**
+ * @param {string} bin
+ * @param {{ title: string, ranges: string[], flagged: import('./weakened.js').Weakened[] }} merge  the step that merged, how to see its diff, and the assertion lines it removed or changed per test file
+ * @param {string} findingsPath
+ */
+export function tasterPrompt(bin, merge, findingsPath) {
+  return [
+    'You are the taster in an autopilot loop: a step just merged with its gate green, and it removed or changed test assertions. Do not write any code.',
+    '',
+    `Step: ${merge.title}`,
+    `Its diff: ${merge.ranges.join('; ')}`,
+    '',
+    'Assertions it removed or changed, per test file, with the assertion lines it added to that file:',
+    ...merge.flagged.flatMap((f) => ['', `${f.file}`, ...f.removed.map((l) => `- before: ${l}`), ...(f.added.length ? f.added.map((l) => `+ after:  ${l}`) : ['+ after:  (no assertion added in this file)'])]),
+    '',
+    'For each one, read the test and the code it guards, and answer: when the behaviour it guards breaks, can the test as it is now still fail? A bound loosened until it always holds, an assertion on a value the test computed itself, a check moved behind a condition that never runs, or a test deleted with nothing in its place are weakenings. A rename, a refactor that keeps the same guarantee, or a test replaced by a stronger one elsewhere is fine: say nothing about those.',
+    'A weakening in the project is a "product" finding: say what it no longer catches and how to make it able to fail again, without loosening anything else. A weakness in how the harness let it through (its gate or ratchet should have caught it) is a "harness" finding.',
+    '',
+    `Write your findings to ${findingsPath} as JSON: {"findings": [{"kind": "product" | "harness", "title": "imperative, under 80 chars", "body": "what it no longer catches, before and after, how to fix it"}]}`,
+    'If every change still guards what it did, write {"findings": []}.',
+    `Do not create board tasks or queue items yourself and do not commit; wololo (${bin}) reads the file.`,
+  ].join('\n');
+}
+
+/**
  * @param {{ goal: string, title: string, body: string, why: string, dirty: string[], failures: string }} step
  * @param {{ window?: string, maxSteps: number, rules?: string[], size?: string }} opts
  */

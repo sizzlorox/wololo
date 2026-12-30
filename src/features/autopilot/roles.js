@@ -3,7 +3,7 @@
  * lists exactly these, so a misspelled role is a config error, not a setting that silently does
  * nothing) and what every agent run is started with.
  */
-export const ROLES = /** @type {const} */ (['planner', 'builder', 'fixer', 'verifier', 'judge', 'improver', 'merger', 'gap reviewer', 'annotator', 'splitter', 'skill writer']);
+export const ROLES = /** @type {const} */ (['planner', 'builder', 'fixer', 'verifier', 'judge', 'improver', 'merger', 'gap reviewer', 'taster', 'annotator', 'splitter', 'skill writer']);
 
 /** @typedef {typeof ROLES[number]} Role */
 
