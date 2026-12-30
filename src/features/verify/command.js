@@ -107,7 +107,7 @@ export async function runVerify(ctx, opts) {
       // blast radius: measured from where this change began; the PR gate (no base) runs everything in full
       const base = step.repo ? bases[step.repo] : undefined;
       const changed = base && (step.paths?.length || step.related) ? changedFiles(step.cwd, base) : undefined;
-      const related = step.related && !untraced(step.cwd, changed).length ? step.related : undefined;
+      const related = step.related && !untraced(step.cwd, changed, step.fullWhen).length ? step.related : undefined;
       const narrows = !!(base && (step.paths?.length || related));
       if (narrows && base && outsideRadius(step.paths, changed)) {
         skipped.push({ name: step.name, why: `no changed file is in its blast radius (${step.paths?.join(', ')})` });

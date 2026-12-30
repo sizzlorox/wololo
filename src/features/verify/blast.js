@@ -80,11 +80,14 @@ const TEST_FILES = [':(glob)**/*.test.*', ':(glob)**/*.spec.*', ':(glob)**/test_
  * open(), a path join). Any such file means the related command would miss a test this change can break.
  * ponytail: matches the base name anywhere in a test file, so a common name (index.md) runs the full command
  * more often than needed.
+ * A test that lists a folder names no file in it: the step says so with fullWhen globs.
  * @param {string} cwd @param {string[] | undefined} files  undefined: not known
+ * @param {string[]} [fullWhen]  the step's: a changed file matching one runs the full command
  */
-export function untraced(cwd, files) {
+export function untraced(cwd, files, fullWhen = []) {
   if (!files) return [];
   return files.filter((f) => {
+    if (fullWhen.some((g) => matchesGlob(f, g))) return true;
     if (MODULE.test(f)) return false;
     const name = f.split('/').pop() ?? f;
     return git(cwd, ['grep', '-q', '--untracked', '-F', '-e', name, '--', ...TEST_FILES]).status === 0;

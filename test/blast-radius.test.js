@@ -67,6 +67,21 @@ test('a related command runs in full when a test reads a changed file no import 
   w.done();
 });
 
+test('a related command runs in full when a changed file matches the step\'s fullWhen globs', async () => {
+  // a test that lists a folder (readdirSync('scripts')) names no file in it: a new scripts/check-x.mjs is a
+  // module no import reaches, so only the step can say that folder is read
+  const w = worker();
+  writeFileSync(join(w.wt, 'docs', 'check-x.mjs'), 'export const run = () => {};\n');
+  spawnSync('git', ['add', '-A'], { cwd: w.wt });
+  spawnSync('git', ['commit', '-qm', 'check'], { cwd: w.wt });
+  const step = { name: 'tests', run: FAIL, related: 'node -e "process.exit(0)" {{base}}' };
+  const narrowed = await runVerify(w.ctx([step]), { stage: 'merge', record: false });
+  assert.equal(narrowed.results[0].ok, true, 'without fullWhen the related command runs');
+  const full = await runVerify(w.ctx([{ ...step, fullWhen: ['docs/*.mjs'] }]), { stage: 'merge', record: false });
+  assert.equal(full.results[0].ok, false, 'docs/check-x.mjs matches fullWhen: the full command ran');
+  w.done();
+});
+
 test('a one-worker step in the main checkout runs only its blast radius, from the commit the step began at', async () => {
   // mechlore: one worker, no worktree, so no base was known and all 16 Unreal checks ran at every gate (59 gates in a day)
   const { markStepBase, clearStepBase } = await import('../src/features/verify/blast.js');
