@@ -39,6 +39,7 @@ import { ensureBranch, protectedHere, repoBases } from './branch.js';
 export { hotspot };
 import { learn } from '../learn/learn.js';
 import { tasteSample } from './taste.js';
+import { afterMerge } from './outer.js';
 import { count, readStatus, setStatus } from './status.js';
 
 const board = Object.fromEntries(boardCommands.map((c) => [c.name, c]));
@@ -374,7 +375,9 @@ export async function runParallel(ctx, group, opts) {
     publish();
     if (unmerged.length) {
       const id = unmerged[0];
+      const before = heads(root);
       const ok = await mergeOne(id);
+      const after = heads(root);
       unmerged.shift();
       delete mergeState[id];
       const t = readTask(root, id);
@@ -384,6 +387,7 @@ export async function runParallel(ctx, group, opts) {
         if (afterSeam(root, group)) await annotate(ctx, opts.agent, group);
         await learn(ctx, opts.agent, log);
         tasteSample(root, log);
+        await afterMerge(ctx, opts.agent, group, { title: t?.title ?? id, before, after }, log);
       }
       publish();
       continue;

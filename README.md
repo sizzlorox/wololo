@@ -89,6 +89,8 @@ Open Hillclimb directly with `wololo tui --tab hillclimb`. The top line follows 
 
 **Goals bigger than one plan:** set `autopilot.goalCheck` to a command that exits 0 only when the goal is met, for example a script that lists every line of your spec no test proves yet. It decides, not the reviewer: gap reviews keep adding steps until it passes, and the run stops as unmet after `gapRounds` reviews in a row that change nothing.
 
+**After each merge** wololo tastes it the way a person reading the diff would. A probe lists the test assertions the merge removed or changed (a bound loosened until it always holds keeps the assertion count, so the ratchet cannot see it). Only when it lists some does a taster agent check each one can still fail; a weakened test becomes an urgent step (new steps wait for it), a gap in the harness a queue finding. A merge that tastes clean is shipped by `autopilot.deploy`, for example `{"run": "git push origin HEAD:master", "check": "node tools/smoke-live.js"}`, run in the main checkout. A failing deploy or check is queued and the run goes on; a merge with findings, or one the taster could not judge, is not deployed.
+
 **App checks that already fail** stop a run before it starts. `--fix-app` starts anyway and makes repairing them the first step.
 
 A step that passes also gets hill-climbed (`autopilot.hillClimb`, 1 round by default) against `.wololo/rubric.json`: a judge scores it, an improver works on the weakest criterion, and the change stays only if the gate is green and the score went up.
@@ -170,7 +172,7 @@ Worktrees isolate tracked edits but share Git and installed dependencies. Use tr
 Agent tokens are almost all input: every turn re-sends the whole context. Output is about 1%, so making agents terser (caveman and the like) barely helps. What helps is a smaller fixed context, fewer agents, and cheaper models for routine roles.
 
 - **Lean agents (on by default).** Headless Claude Code loads only project settings, this project's MCP servers (wololo serving just the tools agents use) and core tools. That leaves out your plugins, hooks, global CLAUDE.md and personal skills. Measured in this repo: 51.6k → 15k tokens before the agent does anything, saved again on every turn. `wololo autopilot measure` measures your own setup with the real agent, and names the MCP servers lean leaves out. Auth settings (`env`, `apiKeyHelper`) are kept. `"lean": false` starts agents like your own sessions.
-- **A model and thinking level per role:** `"roles": {"verifier": {"models": {"claude": "haiku"}, "thinking": "low"}, "judge": {"models": {"claude": "sonnet"}}}`. Models are per agent CLI, like `autopilot.models`. The roles are planner, builder, fixer, verifier, judge, improver, merger, gap reviewer, annotator, splitter and skill writer; a misspelled role is a config error.
+- **A model and thinking level per role:** `"roles": {"verifier": {"models": {"claude": "haiku"}, "thinking": "low"}, "judge": {"models": {"claude": "sonnet"}}}`. Models are per agent CLI, like `autopilot.models`. The roles are planner, builder, fixer, verifier, judge, improver, merger, gap reviewer, taster, annotator, splitter and skill writer; a misspelled role is a config error.
 - **Fewer agents per step.** Each agent pays the fixed cost and rebuilds its context. `verifiers: 0`, `hillClimb: 0` (a judge plus an improver each round; keep `hillClimbVisual` for steps people see), `gapRounds: 0` and `learn: "off"` (the skill writer) cut a step down to builder and fixers.
 - **A compressing proxy:** `"env": {"ANTHROPIC_BASE_URL": "http://127.0.0.1:8787"}` sends every agent through headroom or a similar proxy.
 
@@ -249,6 +251,7 @@ The Transcript tab shows what is sent: prompts, tool results (including file con
 | `hunters` | 0 | Verifiers that look at once instead (up to 5), each with its own focus in its own throwaway worktree; one fixer then fixes everything they found. Less waiting per round, more tokens. They run `roles.verifier`, the fixer `roles.fixer` |
 | `gapRounds` | 3 | Gap reviews after a plan lands; with `goalCheck`, how many in a row may change nothing |
 | `goalCheck` | – | Command that decides whether the goal is met (exit 0). Until then gap reviews keep adding steps. It should print only what is missing |
+| `deploy` | – | `{run, check?, timeoutSec?}`: ship each merge that tastes clean (`run`), then confirm it is live (`check`). Each limited to `timeoutSec` (default `verify.timeoutSec`). Failures are queued, never stop the run |
 | `agentTimeoutMinutes` / `stallMinutes` | 45 / 20 | Kill limits |
 | `budget` | – | Tokens for all agents together, e.g. `{"tokens": 3000000, "hours": 5}`: a new agent waits until the last 5h spent less. Cache reads count a tenth; a running agent is never cut off |
 

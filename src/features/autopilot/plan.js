@@ -16,6 +16,8 @@ import { agentArgv } from './argv.js';
 import { runAgent } from './agent.js';
 import { learn } from '../learn/learn.js';
 import { tasteSample } from './taste.js';
+import { afterMerge } from './outer.js';
+import { heads } from '../../core/repos.js';
 import { addAppSetup, appSetupBlocker } from './screens.js';
 
 const MAX_TASKS = 30;
@@ -203,6 +205,7 @@ export async function drain(ctx, group, opts) {
     };
     log(`task ${next.id}: ${next.title}`);
     const taskStarted = Date.now();
+    const before = heads(ctx.root);
     setStatus(ctx.root, { group, task: { id: next.id, title: next.title, started: new Date(taskStarted).toISOString() } });
     const r = await runLoop(ctx, { ...opts, goal: [next.title, next.body].filter(Boolean).join('\n\n'), task: next, handoff, split: true });
     if (r.data?.split) {
@@ -212,8 +215,10 @@ export async function drain(ctx, group, opts) {
     if (r.ok) {
       count(ctx.root, 'landed');
       count(ctx.root, 'landedMs', Date.now() - taskStarted);
+      const after = heads(ctx.root);
       await learn(ctx, opts.agent, log);
       tasteSample(ctx.root, log);
+      await afterMerge(ctx, opts.agent, group, { title: next.title, before, after }, log);
     } else count(ctx.root, 'stopped');
     details.push(`${next.title}: ${r.summary}`);
     log(`task ${next.id} ${r.ok ? 'landed' : 'stopped'}: ${r.summary}`);
