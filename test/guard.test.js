@@ -430,6 +430,8 @@ test('tools: what a goal and its steps need, what is configured, and whether a s
   run('t2', 'mcp__pixellab__create_character');
   assert.deepEqual(unusedServers(p.root, ['pixellab'], { task: 't1', since }), ['pixellab'], "another step's call does not count");
   assert.deepEqual(unusedServers(p.root, ['pixellab'], { task: 't2', since }), []);
+  assert.deepEqual(unusedServers(p.root, ['pixellab'], { task: 't2', since: Date.now() + 60_000 }), [], 'a call before the step was stopped and resumed still counts');
+  assert.deepEqual(unusedServers(p.root, ['pixellab'], { since: Date.now() + 60_000 }), ['pixellab'], "a lone goal has no id: another run's call does not count");
 
   // a project script that talks to an HTTP server, through a sibling it imports, is a use of it
   writeFileSync(join(p.root, '.mcp.json'), JSON.stringify({ mcpServers: { 'unreal-mcp': { type: 'http', url: 'http://127.0.0.1:8000/mcp' } } }));

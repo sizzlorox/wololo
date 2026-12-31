@@ -146,11 +146,12 @@ const commandOf = (text) => {
 
 /**
  * Servers no agent of this step called, judged from the transcripts of its runs: an mcp__ call, or a
- * shell command that runs a repo script reaching the server's URL.
+ * shell command that runs a repo script reaching the server's URL. A board task is every run with its id,
+ * also from before a stop and a resume; a lone goal has no id, so it is every run since it started.
  * @param {string} root @param {string[]} servers @param {{ task?: string, since: number, agent?: string, lean?: boolean }} scope
  */
 export function unusedServers(root, servers, scope) {
-  const runs = readRuns(root).map((r) => /** @type {any} */ (r)).filter((r) => (scope.task ? r.task === scope.task : true) && Date.parse(String(r.ts)) >= scope.since - 1000);
+  const runs = readRuns(root).map((r) => /** @type {any} */ (r)).filter((r) => (scope.task ? r.task === scope.task : Date.parse(String(r.ts)) >= scope.since - 1000));
   const calls = runs.flatMap((r) => readRun(root, String(r.transcript ?? r.id)).filter((e) => e.kind === 'call'));
   const configs = Object.entries(scope.agent ? agentMcpServers(root, scope.agent, { lean: scope.lean }) : {});
   const urlOf = (/** @type {string} */ s) => configs.find(([name]) => norm(name) === norm(s))?.[1]?.url;
