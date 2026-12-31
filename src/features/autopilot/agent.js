@@ -14,6 +14,7 @@ import { verifying } from '../verify/running.js';
 import { entriesOf, recorder } from './transcript.js';
 import { ownWololoPath } from './own-bin.js';
 import { accountDown, markAccountDown } from './account.js';
+import { markLimit, untilReset, usageLimit } from './limit.js';
 
 export const DEFAULT_TIMEOUT_MINUTES = 45;
 export const DEFAULT_STALL_MINUTES = 20;
@@ -120,6 +121,34 @@ async function underBudget(ctx, role, log) {
  * @returns {Promise<import('../../core/exec.js').ExecResult & { unfinished?: string, raw: string, cutoff?: number, waitingOn?: string }>}  `unfinished` says why the agent did not end on its own; `raw` is stdout before streamed JSON became the answer; `cutoff` is the most output tokens a cut-off reply had
  */
 export async function runAgent(ctx, argv, role, log, meta = {}) {
+  const base = heads(meta.cwd ?? ctx.root);
+  for (let next = argv; ; next = afterLimit(argv, meta.cwd ?? ctx.root, base)) {
+    const waited = await untilReset(ctx.root, ({ until, why }) => {
+      const when = new Date(until).toLocaleString('sv').slice(0, 16);
+      log(`${role} waits: the usage limit is reached (${why}). It starts again at ${when}`);
+      setStatus(ctx.root, { summary: `waiting for the usage limit to reset at ${when}` });
+    });
+    if (waited) setStatus(ctx.root, { summary: undefined });
+    const r = await runOnce(ctx, next, role, log, meta);
+    const limit = usageLimit({ code: r.code, stdout: r.raw, stderr: r.stderr }, Date.now());
+    if (!limit) return r;
+    markLimit(ctx.root, limit);
+    count(ctx.root, 'usage limit');
+  }
+}
+
+/**
+ * The same agent again, told what the one before it left behind.
+ * @param {string[]} argv @param {string} at @param {string} base  HEAD when the first one started
+ */
+function afterLimit(argv, at, base) {
+  const prompt = argv.reduce((a, b) => (b.length > a.length ? b : a), '');
+  const note = `\n\nAn agent with this same task was cut off by the account's usage limit (${progress(at, base)}). Its work is on disk: look at \`git status\` and \`git log\`, keep what is right and go on from there.`;
+  return dirty(at).length || (base && commitsSince(at, base).length) ? argv.map((a) => (a === prompt ? a + note : a)) : argv;
+}
+
+/** @type {(ctx: import('../../core/types.js').Ctx, argv: string[], role: string, log: (msg: string) => void, meta: NonNullable<Parameters<typeof runAgent>[4]>) => ReturnType<typeof runAgent>} */
+async function runOnce(ctx, argv, role, log, meta) {
   const at = meta.cwd ?? ctx.root;
   // the error is the CLI's own words, so callers read it as they would from the CLI
   const down = accountDown(ctx.root);

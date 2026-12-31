@@ -22,6 +22,7 @@ import { judgedScores } from './climb.js';
 import { agentArgv } from './argv.js';
 import { DEFAULT_STALL_MINUTES, SPAWNED } from './agent.js';
 import { clearAccountDown } from './account.js';
+import { clearLimit } from './limit.js';
 import { contextRules, windowLabel } from './budget.js';
 import { gateFailures, log, runLoop } from './loop.js';
 import { detectWindow } from './window.js';
@@ -143,6 +144,7 @@ export const commands = [
         if ('error' in on) return { ok: false, summary: `autopilot never commits to a protected branch, and could not leave this one: ${on.error}`, exitCode: 2 };
         for (const note of on.notes) log(note);
         clearAccountDown(root);
+        clearLimit(root);
       }
       startStatus(root, { goal, group: input.group, task: task && { id: task.id, title: task.title, started: new Date().toISOString() }, contextWindow: window, agentCli: agent, workers: config.autopilot.workers ?? 1, version: VERSION, stallMinutes: config.autopilot.stallMinutes ?? DEFAULT_STALL_MINUTES });
       log(`watch it live: ${config.bin} watch`);

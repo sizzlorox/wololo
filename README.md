@@ -267,6 +267,8 @@ The Transcript tab shows what is sent: prompts, tool results (including file con
 | `agentTimeoutMinutes` / `stallMinutes` | 45 / 20 | Kill limits |
 | `budget` | – | Tokens for all agents together, e.g. `{"tokens": 3000000, "hours": 5}`: a new agent waits until the last 5h spent less. Cache reads count a tenth; a running agent is never cut off |
 
+At a usage limit of the account (Claude Code's 5-hour or weekly limit, Codex's) autopilot waits until it resets and goes on with the same step. The limit counts as no failed attempt. Restart autopilot to try sooner.
+
 Other keys: `verify.steps`, `gate.minScore`, `harnesses`, `mcp.tools`, `sources`. See `schema/wololo.config.schema.json`.
 
 ## Housekeeping
