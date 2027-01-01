@@ -453,6 +453,12 @@ test('tools: what a goal and its steps need, what is configured, and whether a s
   assert.deepEqual(unusedServers(p.root, ['unreal-mcp'], scope('t5')), [], 'a script that reaches it through an import counts');
   const { reachesServer } = await import('../src/features/guard/tools.js');
   const url = 'http://127.0.0.1:8000/mcp';
+  for (const cmd of ['(time timeout 3000 python3 Tools/check.py) 2>&1 | tail -40', 'PYTHONUTF8=1 python3 -u Tools/check.py', 'timeout -k 5 60 python3 Tools/check.py > out.txt', 'nohup python3 Tools/check.py &']) {
+    assert.equal(reachesServer(p.root, cmd, url), true, cmd);
+  }
+  for (const cmd of ['time cat Tools/check.py', 'echo python3 Tools/check.py', 'timeout 5 grep python3 Tools/check.py', 'python3 -m json.tool Tools/check.py', 'python3 -c pass Tools/check.py']) {
+    assert.equal(reachesServer(p.root, cmd, url), false, cmd);
+  }
   assert.equal(reachesServer(p.root, 'cat Tools/check.py', url), false, 'reading the script is not running it');
   assert.equal(reachesServer(p.root, 'cd Tools && python3 check.py', url), false, 'only scripts named from the repo root');
   writeFileSync(join(p.root, 'Tools', 'near.py'), "URL = 'http://localhost:8000/mcp'\n");

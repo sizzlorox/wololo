@@ -95,11 +95,25 @@ const endpoint = (s) => {
   return { host: u.hostname, port: u.port || (u.protocol === 'https:' ? '443' : '80') };
 };
 
+/** What may stand before the program itself: a variable, or a wrapper that runs the rest of the line. */
+const ASSIGNMENT = /^[A-Za-z_]\w*=/;
+const WRAPPER = /^(?:time|timeout|nohup|env|nice|exec)$/;
+/** an interpreter option after which the next word is not a script it runs */
+const NO_SCRIPT = /^-[cem]$/;
+
 /** Scripts a command runs: argv[0] of a segment, or an interpreter's first argument. @param {string} command */
-const ranScripts = (command) => command.split(/&&|\|\||[;|\n]/).flatMap((seg) => {
-  const [first, second] = seg.trim().split(/\s+/);
-  if (first && SCRIPT.test(first)) return [first];
-  return first && second && INTERPRETER.test(basename(first)) && SCRIPT.test(second) ? [second] : [];
+const ranScripts = (command) => command.split(/&&|\|\||[;|&()\n]/).flatMap((seg) => {
+  const words = seg.trim().split(/\s+/);
+  while (words.length && (ASSIGNMENT.test(words[0]) || WRAPPER.test(words[0]))) {
+    const wrapper = words.shift() ?? '';
+    // the wrapper's own options and numbers: timeout -k 5 60
+    while (WRAPPER.test(wrapper) && /^(?:-|\d)/.test(words[0] ?? '')) words.shift();
+  }
+  const [first = '', ...rest] = words;
+  if (SCRIPT.test(first)) return [first];
+  if (!INTERPRETER.test(basename(first))) return [];
+  const at = rest.findIndex((w) => !w.startsWith('-') || NO_SCRIPT.test(w));
+  return at >= 0 && SCRIPT.test(rest[at]) ? [rest[at]] : [];
 });
 
 /**
